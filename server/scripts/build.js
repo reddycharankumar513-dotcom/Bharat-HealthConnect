@@ -37,6 +37,21 @@ if (isPostgres) {
 console.log('🔨 Generating Prisma Client...');
 execSync(`npx prisma generate --schema=${schemaPath}`, { stdio: 'inherit' });
 
+if (isPostgres) {
+  try {
+    const countOut = execSync(
+      'node -e "const { PrismaClient } = require(\'@prisma/client\'); const p = new PrismaClient(); p.user.count().then(c => { console.log(c); process.exit(0); }).catch(() => process.exit(1));"',
+      { encoding: 'utf-8' }
+    ).trim();
+    if (countOut === '0') {
+      console.log('🌱 Empty PostgreSQL database detected — running initial idempotent seed...');
+      execSync('npx tsx prisma/seed.ts', { stdio: 'inherit' });
+    }
+  } catch (err) {
+    console.warn('⚠️ Initial seed check deferred:', err.message);
+  }
+}
+
 console.log('⚙️ Compiling TypeScript...');
 execSync('npx tsc', { stdio: 'inherit' });
 
