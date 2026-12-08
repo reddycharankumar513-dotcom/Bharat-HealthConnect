@@ -1,5 +1,5 @@
-import { execSync } from 'child_process';
-import fs from 'fs';
+const { execSync } = require('child_process');
+const fs = require('fs');
 
 console.log('-------------------------------------------------------');
 console.log('🚀 Bharat HealthConnect Server Build');
@@ -19,8 +19,8 @@ if (!dbUrl && fs.existsSync('.env')) {
 }
 
 const isPostgres = dbUrl.startsWith('postgresql://') || dbUrl.startsWith('postgres://');
-const schemaPath = isPostgres 
-  ? 'prisma/schema.prisma' 
+const schemaPath = isPostgres
+  ? 'prisma/schema.prisma'
   : (fs.existsSync('prisma/schema.sqlite.prisma') ? 'prisma/schema.sqlite.prisma' : 'prisma/schema.prisma');
 
 console.log(`📡 Database target: ${isPostgres ? 'PostgreSQL' : 'SQLite'} (schema: ${schemaPath})`);

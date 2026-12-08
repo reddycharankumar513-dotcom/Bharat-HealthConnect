@@ -1,3 +1,3 @@
-import app from '../dist/index.js';
+const mod = require('../dist/index.js');
 
-export default app;
+module.exports = mod.default || mod;

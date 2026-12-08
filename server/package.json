@@ -1,7 +1,6 @@
 {
   "name": "bharat-healthconnect-server",
   "version": "1.0.0",
-  "type": "module",
   "description": "Backend API for Bharat HealthConnect Healthcare Platform",
   "main": "src/index.ts",
   "scripts": {
