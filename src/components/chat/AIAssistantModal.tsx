@@ -80,16 +80,11 @@ export const AIAssistantModal: React.FC = () => {
 
     try {
       if (isAuthenticated) {
-        const res: any = await api.post('/ai/assistant/message', {
-          sessionId,
+        const res: any = await api.post('/ai/orchestrator/chat', {
           message: text,
           inputMode,
-          consentHistoryUsed: consentHistory,
-          symptomDuration: duration,
-          severity,
         });
         if (res.success && res.message) {
-          setSessionId(res.sessionId || sessionId);
           if (res.redFlagTriggered) setEmergencyLocked(true);
           const aiContent = typeof res.message === 'string' ? res.message : res.message.content;
           const aiId = typeof res.message === 'object' && res.message?.id ? res.message.id : `ai-${Date.now()}`;
@@ -100,8 +95,10 @@ export const AIAssistantModal: React.FC = () => {
               sender: 'assistant',
               text: aiContent,
               redFlag: Boolean(res.redFlagTriggered),
-              followUps: res.followUpQuestions || [],
-              links: res.links || [],
+              links: [
+                { label: 'Open Full Multi-Agent Copilot Console (/assistant)', path: '/assistant' },
+                ...(res.redFlagTriggered ? [{ label: 'EMERGENCY SOS DISPATCH (112/108)', path: '/emergency' }] : []),
+              ],
               timestamp: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
             },
           ]);

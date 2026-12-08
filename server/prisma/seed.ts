@@ -1,3 +1,5 @@
+import { SPECIALIST_AGENTS } from '../src/ai/agentRegistry.js';
+import { getModelConfigurations } from '../src/ai/providerRegistry.js';
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { ROLE_MATRIX } from '../src/config/rbac.js';
@@ -3733,6 +3735,126 @@ async function main() {
           { primaryUserId: patient1User.id, fullName: 'Lakshmi Devi Sharma', relationship: 'PARENT', ageYears: 62, bloodGroup: 'O+', chronicConditions: 'Type 2 Diabetes, Mild Hypertension' },
           { primaryUserId: patient1User.id, fullName: 'Aarav Sharma', relationship: 'CHILD', ageYears: 8, bloodGroup: 'B+', chronicConditions: 'None — Up to date on immunizations' },
         ],
+      });
+    }
+  }
+
+  // ==========================================
+  // MULTI-AGENT ASSISTANT SEED: 15 SPECIALISTS, MODELS, KNOWLEDGE & CONSENTS
+  // ==========================================
+  console.log('🤖 Seeding Multi-Agent Assistant Registry, Models & Clinical Knowledge Sources...');
+  for (const agent of SPECIALIST_AGENTS) {
+    await prisma.aIAgent.upsert({
+      where: { id: agent.id },
+      update: {
+        name: agent.name,
+        description: agent.description,
+        supportedTasksJson: JSON.stringify(agent.supportedTasks),
+        inputSchemaJson: JSON.stringify(agent.inputSchema),
+        outputSchemaJson: JSON.stringify(agent.outputSchema),
+        permittedToolsJson: JSON.stringify(agent.permittedTools),
+        allowedRolesJson: JSON.stringify(agent.allowedRoles),
+        timeoutMs: agent.timeoutMs,
+      },
+      create: {
+        id: agent.id,
+        code: agent.code,
+        name: agent.name,
+        description: agent.description,
+        supportedTasksJson: JSON.stringify(agent.supportedTasks),
+        inputSchemaJson: JSON.stringify(agent.inputSchema),
+        outputSchemaJson: JSON.stringify(agent.outputSchema),
+        permittedToolsJson: JSON.stringify(agent.permittedTools),
+        allowedRolesJson: JSON.stringify(agent.allowedRoles),
+        timeoutMs: agent.timeoutMs,
+        isEnabled: true,
+      },
+    });
+    await prisma.aIAgentVersion.upsert({
+      where: { agentId_version: { agentId: agent.id, version: agent.version } },
+      update: {},
+      create: {
+        agentId: agent.id,
+        version: agent.version,
+        systemPolicy: agent.systemPolicy,
+        clinicalReviewedBy: agent.clinicalReviewedBy,
+        isActive: true,
+      },
+    });
+  }
+
+  for (const cfg of getModelConfigurations()) {
+    await prisma.aIModelConfiguration.upsert({
+      where: { capability: cfg.capability },
+      update: {
+        providerName: cfg.providerName,
+        modelId: cfg.modelId,
+        envKeyName: cfg.envKeyName,
+        isConfigured: cfg.isConfigured,
+        timeoutMs: cfg.timeoutMs,
+        maxTokens: cfg.maxTokens,
+      },
+      create: {
+        capability: cfg.capability,
+        providerName: cfg.providerName,
+        modelId: cfg.modelId,
+        envKeyName: cfg.envKeyName,
+        isConfigured: cfg.isConfigured,
+        timeoutMs: cfg.timeoutMs,
+        maxTokens: cfg.maxTokens,
+      },
+    });
+  }
+
+  const ksCount = await prisma.aIKnowledgeSource.count();
+  if (ksCount === 0) {
+    await prisma.aIKnowledgeSource.createMany({
+      data: [
+        {
+          title: 'MoHFW Standard Treatment & Emergency Triage Guidelines (India)',
+          category: 'TRIAGE_GUIDELINE',
+          authority: 'Ministry of Health & Family Welfare (GoI)',
+          versionDate: '2026-06-15',
+          summary: 'Immediate escalation (112/108) required for acute chest pain, airway compromise, focal stroke deficits, severe trauma hemorrhage, or altered consciousness.',
+        },
+        {
+          title: 'ABDM HL7 FHIR R4 Implementation Guide for India',
+          category: 'ABDM_STANDARD',
+          authority: 'National Health Authority (NHA)',
+          versionDate: '2026-04-01',
+          summary: 'Consent-first exchange for Patient, Condition, MedicationRequest, DiagnosticReport, and Immunization FHIR R4 bundles.',
+        },
+        {
+          title: 'Schedule H / H1 Dispensing & Pharmacist Authorization Norms',
+          category: 'PHARMACY_SAFETY',
+          authority: 'CDSCO India',
+          versionDate: '2026-02-10',
+          summary: 'Schedule H medications require verified digital prescription upload and pharmacist authorization prior to dispatch.',
+        },
+        {
+          title: 'NABL ISO 15189 Quantitative Analyte Reporting Standards',
+          category: 'LAB_REFERENCE',
+          authority: 'NABL India',
+          versionDate: '2026-03-20',
+          summary: 'Numeric pathology measurements must only be interpreted alongside verified measurement units and laboratory-specific reference intervals.',
+        },
+      ],
+    });
+  }
+
+  if (patient1User) {
+    const scopes = ['SYMPTOM_HISTORY', 'MEDICAL_RECORDS', 'REPORT_ANALYSIS', 'VOICE_TRANSCRIPTION'];
+    for (const sc of scopes) {
+      await prisma.aIConsentRecord.upsert({
+        where: { userId_scope: { userId: patient1User.id, scope: sc } },
+        update: {},
+        create: {
+          userId: patient1User.id,
+          scope: sc,
+          granted: true,
+          retentionDays: 90,
+          grantedAt: new Date(),
+        },
       });
     }
   }

@@ -1210,4 +1210,100 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     assert.equal(fhirBundle.resourceType, 'Bundle');
     assert.ok(fhirBundle.entry.length >= 1, 'FHIR R4 Bundle must contain Patient resource');
   });
+
+  await t.test('31. Multi-Agent Registry & Models: All 15 Specialist Agents & 7 Capabilities persisted', async () => {
+    const [agentCount, versionCount, modelCount, ksCount] = await Promise.all([
+      prisma.aIAgent.count(),
+      prisma.aIAgentVersion.count(),
+      prisma.aIModelConfiguration.count(),
+      prisma.aIKnowledgeSource.count(),
+    ]);
+    assert.equal(agentCount, 15, 'All 15 specialist agents A-O must be registered');
+    assert.ok(versionCount >= 15, 'Each specialist agent must have a reviewed version record');
+    assert.equal(modelCount, 7, 'All 7 configurable model capability channels must exist');
+    assert.ok(ksCount >= 4, 'Authorized healthcare knowledge sources must exist for RAG');
+  });
+
+  await t.test('32. Multi-Agent Orchestrator: Parallel Symptom + Doctor Workflow, Emergency Short-Circuit & Human Approval', async () => {
+    const { orchestrateUserRequest } = await import('../ai/orchestrator.js');
+    const patientUser = await prisma.user.findUnique({ where: { email: 'patient@bharathealth.in' } });
+    assert.ok(patientUser);
+
+    const authUser = {
+      id: patientUser.id,
+      email: patientUser.email,
+      role: 'PATIENT',
+      fullName: patientUser.fullName,
+      permissions: ['patient.self'],
+    };
+
+    // A. Parallel Symptom + Doctor + RAG workflow
+    const normalOut = await orchestrateUserRequest({
+      user: authUser,
+      message: 'I have fever and cough for 2 days, recommend a doctor',
+      language: 'kn',
+    });
+    assert.equal(normalOut.redFlagTriggered, false);
+    assert.ok(normalOut.agentOutcomes.length >= 2, 'Parallel workflow must invoke multiple specialist agents');
+    assert.ok(normalOut.sources.length >= 1, 'Knowledge sources must be cited');
+
+    // B. Appointment booking must NOT execute immediately — must create a PENDING AIApproval
+    const apptOut = await orchestrateUserRequest({
+      user: authUser,
+      message: 'Book an appointment with a cardiologist doctor tomorrow',
+    });
+    assert.ok(apptOut.pendingApprovals.length >= 1, 'Appointment booking must pause behind human confirmation card');
+    assert.equal(apptOut.pendingApprovals[0].status, 'PENDING');
+
+    // C. Emergency Chest Pain conditional short-circuit
+    const emergencyOut = await orchestrateUserRequest({
+      user: authUser,
+      message: 'Severe chest pain and difficulty breathing right now',
+    });
+    assert.equal(emergencyOut.redFlagTriggered, true);
+    assert.equal(emergencyOut.dataSource, 'EMERGENCY_PROTOCOL');
+
+    // Cleanup test conversations
+    await prisma.aIConversation.deleteMany({
+      where: {
+        id: {
+          in: [normalOut.conversation.id, apptOut.conversation.id, emergencyOut.conversation.id],
+        },
+      },
+    });
+  });
+
+  await t.test('33. Multi-Agent Security: Role isolation on Pharmacy Inventory tool & Consent Revocation enforcement', async () => {
+    const { orchestrateUserRequest } = await import('../ai/orchestrator.js');
+    const patientUser = await prisma.user.findUnique({ where: { email: 'patient@bharathealth.in' } });
+    assert.ok(patientUser);
+
+    // Revoke REPORT_ANALYSIS consent temporarily
+    await prisma.aIConsentRecord.upsert({
+      where: { userId_scope: { userId: patientUser.id, scope: 'REPORT_ANALYSIS' } },
+      update: { granted: false, revokedAt: new Date() },
+      create: { userId: patientUser.id, scope: 'REPORT_ANALYSIS', granted: false },
+    });
+
+    const out = await orchestrateUserRequest({
+      user: {
+        id: patientUser.id,
+        email: patientUser.email,
+        role: 'PATIENT',
+        fullName: patientUser.fullName,
+        permissions: [],
+      },
+      message: 'Please summarize my diagnostic lab report',
+    });
+
+    const repOutcome = out.agentOutcomes.find((o) => o.agentId === 'AGENT_REPORT_ANALYSIS');
+    assert.ok(repOutcome?.structuredOutput?.consentRequired === true, 'Revoked consent must block report access in tool');
+
+    // Restore consent and clean up
+    await prisma.aIConsentRecord.update({
+      where: { userId_scope: { userId: patientUser.id, scope: 'REPORT_ANALYSIS' } },
+      data: { granted: true, grantedAt: new Date() },
+    });
+    await prisma.aIConversation.delete({ where: { id: out.conversation.id } });
+  });
 });

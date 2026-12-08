@@ -54,6 +54,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ className = '' }) => {
   const roleNavItems: Record<string, NavItem[]> = {
     patient: [
       { label: 'Patient Dashboard', path: '/patient', icon: <LayoutDashboard className="w-4 h-4" /> },
+      { label: 'AI Multi-Agent Copilot', path: '/assistant', icon: <Sparkles className="w-4 h-4" /> },
       { label: 'My Appointments', path: '/patient/appointments', icon: <Calendar className="w-4 h-4" />, count: scheduledApts },
       { label: 'Live Queue Tokens', path: '/patient/queues', icon: <Clock className="w-4 h-4" /> },
       { label: 'Inpatient Stay & Beds', path: '/patient/admissions', icon: <BedDouble className="w-4 h-4" /> },
@@ -75,6 +76,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ className = '' }) => {
     ],
     doctor: [
       { label: 'Doctor Dashboard', path: '/doctor', icon: <LayoutDashboard className="w-4 h-4" /> },
+      { label: 'AI Clinical Copilot', path: '/assistant', icon: <Sparkles className="w-4 h-4" /> },
       { label: 'Appointment Calendar', path: '/doctor/appointments', icon: <Calendar className="w-4 h-4" />, count: scheduledApts },
       { label: 'Inpatients & Ward Rounds', path: '/doctor/inpatients', icon: <BedDouble className="w-4 h-4" /> },
       { label: 'Telemedicine Console', path: '/doctor/telemedicine', icon: <Stethoscope className="w-4 h-4" /> },
@@ -82,6 +84,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ className = '' }) => {
     ],
     hospital: [
       { label: 'Hospital Operations', path: '/hospital', icon: <LayoutDashboard className="w-4 h-4" /> },
+      { label: 'AI Ops Copilot', path: '/assistant', icon: <Sparkles className="w-4 h-4" /> },
       { label: 'AI Operations Insights', path: '/hospital/ai-insights', icon: <Sparkles className="w-4 h-4" /> },
       { label: 'Smart Queues & Display', path: '/hospital/queues', icon: <Clock className="w-4 h-4" /> },
       { label: 'Operation Theatres (OT)', path: '/hospital/ot', icon: <HeartPulse className="w-4 h-4" /> },
@@ -106,12 +109,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ className = '' }) => {
     ],
     pharmacy: [
       { label: 'Pharmacy Dashboard', path: '/pharmacy', icon: <LayoutDashboard className="w-4 h-4" /> },
+      { label: 'AI Pharmacy Copilot', path: '/assistant', icon: <Sparkles className="w-4 h-4" /> },
       { label: 'Inventory & QR Sales', path: '/pharmacy/inventory', icon: <Pill className="w-4 h-4" /> },
       { label: 'Stock Movement Ledger', path: '/pharmacy/transactions', icon: <History className="w-4 h-4" /> },
       { label: 'Purchase Orders', path: '/pharmacy/orders', icon: <ShoppingCart className="w-4 h-4" />, count: pendingPOs },
     ],
     laboratory: [
       { label: 'Laboratory Dashboard', path: '/laboratory', icon: <LayoutDashboard className="w-4 h-4" /> },
+      { label: 'AI Lab Copilot', path: '/assistant', icon: <Sparkles className="w-4 h-4" /> },
       { label: 'Diagnostic Test Catalog', path: '/laboratory/catalog', icon: <FlaskConical className="w-4 h-4" /> },
       { label: 'Sample Tracking & Upload', path: '/laboratory/samples', icon: <ClipboardCheck className="w-4 h-4" />, count: activeSamples },
     ],
@@ -156,6 +161,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ className = '' }) => {
     ],
     admin: [
       { label: 'Central Administration', path: '/admin', icon: <LayoutDashboard className="w-4 h-4" /> },
+      { label: 'AI Governance & Eval', path: '/assistant', icon: <Sparkles className="w-4 h-4" /> },
       { label: 'Financial Management', path: '/admin/finance', icon: <CreditCard className="w-4 h-4" /> },
       { label: 'Hospital Beds Network', path: '/hospital/beds', icon: <BedDouble className="w-4 h-4" /> },
       { label: 'Provider Verifications', path: '/admin/verifications', icon: <FileCheck2 className="w-4 h-4" />, count: pendingVerifs },

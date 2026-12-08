@@ -79,6 +79,7 @@ import { FinancialManagementDashboard } from './pages/admin/FinancialManagementD
 
 // Notifications
 import { NotificationCenterPage } from './pages/notifications/NotificationCenterPage';
+import { MultiAgentAssistantPage } from './pages/ai/MultiAgentAssistantPage';
 import { ProtectedRoute } from './components/common/ProtectedRoute';
 
 // Phase 1 Extended Role Portals
@@ -199,6 +200,7 @@ export const App: React.FC = () => {
             <Route path="/hospital/ai-insights" element={<AIInsightsHubPage />} />
 
             {/* Shared Utility */}
+            <Route path="/assistant" element={<MultiAgentAssistantPage />} />
             <Route path="/notifications" element={<NotificationCenterPage />} />
           </Route>
 

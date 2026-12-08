@@ -2013,3 +2013,258 @@ model CaregiverPermission {
 
   @@index([primaryUserId])
 }
+
+// ==========================================
+// HEALTHCARE MULTI-AGENT ASSISTANT SCHEMA
+// ==========================================
+
+model AIConversation {
+  id             String                  @id @default(uuid())
+  userId         String
+  userRole       String
+  organizationId String?
+  title          String                  @default("Healthcare Assistant Session")
+  language       String                  @default("en") // en, hi, te, ta, kn
+  retentionDays  Int                     @default(90)
+  status         String                  @default("ACTIVE") // ACTIVE, ARCHIVED, DELETED
+  createdAt      DateTime                @default(now())
+  updatedAt      DateTime                @updatedAt
+
+  messages       AIConversationMessage[]
+  workflowRuns   AIWorkflowRun[]
+  approvals      AIApproval[]
+  feedback       AIUserFeedback[]
+
+  @@index([userId, status])
+  @@index([organizationId])
+}
+
+model AIConversationMessage {
+  id              String         @id @default(uuid())
+  conversationId  String
+  conversation    AIConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender          String         // USER, ASSISTANT, SYSTEM
+  inputMode       String         @default("TEXT") // TEXT, VOICE, FILE
+  content         String
+  agentId         String?
+  agentName       String?
+  dataSource      String         @default("GENERAL_CLINICAL_GUIDANCE") // LIVE_PLATFORM_DATA, GENERAL_CLINICAL_GUIDANCE, EMERGENCY_PROTOCOL
+  cardsJson       String?
+  sourcesJson     String?
+  redFlagTriggered Boolean       @default(false)
+  createdAt       DateTime       @default(now())
+
+  @@index([conversationId, createdAt])
+}
+
+model AIAgent {
+  id                 String           @id
+  code               String           @unique // A..O
+  name               String
+  description        String
+  supportedTasksJson String
+  inputSchemaJson    String
+  outputSchemaJson   String
+  permittedToolsJson String
+  allowedRolesJson   String
+  timeoutMs          Int              @default(8000)
+  isEnabled          Boolean          @default(true)
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  versions           AIAgentVersion[]
+  tasks              AIAgentTask[]
+  executions         AIAgentExecution[]
+}
+
+model AIAgentVersion {
+  id                 String   @id @default(uuid())
+  agentId            String
+  agent              AIAgent  @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  version            String
+  systemPolicy       String
+  clinicalReviewedBy String?
+  isActive           Boolean  @default(true)
+  createdAt          DateTime @default(now())
+
+  @@unique([agentId, version])
+}
+
+model AIWorkflowRun {
+  id             String         @id @default(uuid())
+  conversationId String
+  conversation   AIConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  userId         String
+  userRole       String
+  organizationId String?
+  intent         String
+  executionMode  String         @default("SEQUENTIAL") // SEQUENTIAL, PARALLEL, CONDITIONAL
+  status         String         @default("RUNNING") // RUNNING, COMPLETED, FAILED, CANCELLED, AWAITING_APPROVAL
+  idempotencyKey String         @unique
+  startedAt      DateTime       @default(now())
+  completedAt    DateTime?
+
+  steps          AIWorkflowStep[]
+  tasks          AIAgentTask[]
+  approvals      AIApproval[]
+
+  @@index([userId, startedAt])
+  @@index([conversationId])
+}
+
+model AIWorkflowStep {
+  id              String        @id @default(uuid())
+  workflowRunId   String
+  workflowRun     AIWorkflowRun @relation(fields: [workflowRunId], references: [id], onDelete: Cascade)
+  stepOrder       Int
+  agentId         String
+  stepName        String
+  dependsOnStepId String?
+  status          String        @default("PENDING") // PENDING, RUNNING, COMPLETED, FAILED, SKIPPED
+  outputJson      String?
+  createdAt       DateTime      @default(now())
+
+  @@index([workflowRunId, stepOrder])
+}
+
+model AIAgentTask {
+  id                String             @id @default(uuid())
+  workflowRunId     String
+  workflowRun       AIWorkflowRun      @relation(fields: [workflowRunId], references: [id], onDelete: Cascade)
+  agentId           String
+  agent             AIAgent            @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  taskType          String
+  inputSummaryJson  String
+  outputSummaryJson String?
+  status            String             @default("PENDING") // PENDING, RUNNING, COMPLETED, FAILED, TIMED_OUT
+  createdAt         DateTime           @default(now())
+
+  executions        AIAgentExecution[]
+
+  @@index([workflowRunId])
+  @@index([agentId])
+}
+
+model AIAgentExecution {
+  id           String            @id @default(uuid())
+  taskId       String
+  task         AIAgentTask       @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  agentId      String
+  agent        AIAgent           @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  durationMs   Int               @default(0)
+  retryCount   Int               @default(0)
+  status       String            // COMPLETED, FAILED, TIMED_OUT
+  errorMessage String?
+  createdAt    DateTime          @default(now())
+
+  toolCalls    AIAgentToolCall[]
+
+  @@index([agentId, createdAt])
+}
+
+model AIAgentToolCall {
+  id                String           @id @default(uuid())
+  executionId       String
+  execution         AIAgentExecution @relation(fields: [executionId], references: [id], onDelete: Cascade)
+  toolName          String
+  userId            String
+  userRole          String
+  organizationId    String?
+  consentChecked    Boolean          @default(false)
+  permissionGranted Boolean          @default(true)
+  inputSummary      String
+  outputSummary     String
+  status            String           // SUCCESS, DENIED, ERROR
+  createdAt         DateTime         @default(now())
+
+  @@index([userId, createdAt])
+  @@index([toolName])
+}
+
+model AIApproval {
+  id                  String         @id @default(uuid())
+  workflowRunId       String
+  workflowRun         AIWorkflowRun  @relation(fields: [workflowRunId], references: [id], onDelete: Cascade)
+  conversationId      String
+  conversation        AIConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  userId              String
+  actionType          String         // BOOK_APPOINTMENT, CANCEL_APPOINTMENT, PLACE_MEDICINE_ORDER, BOOK_LAB_TEST, CREATE_PURCHASE_ORDER, DISPATCH_EMERGENCY, SCHEDULE_REMINDER
+  title               String
+  summary             String
+  payloadJson         String
+  status              String         @default("PENDING") // PENDING, APPROVED, REJECTED, EXECUTED, FAILED
+  executionResultJson String?
+  createdAt           DateTime       @default(now())
+  decidedAt           DateTime?
+
+  @@index([userId, status])
+  @@index([conversationId])
+}
+
+model AIKnowledgeSource {
+  id          String   @id @default(uuid())
+  title       String
+  category    String   // TRIAGE_GUIDELINE, ABDM_STANDARD, PHARMACY_SAFETY, LAB_REFERENCE
+  authority   String
+  versionDate String
+  summary     String
+  url         String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+}
+
+model AIUserFeedback {
+  id             String         @id @default(uuid())
+  conversationId String
+  conversation   AIConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  messageId      String?
+  userId         String
+  rating         Int
+  helpful        Boolean
+  comment        String?
+  createdAt      DateTime       @default(now())
+
+  @@index([userId, createdAt])
+}
+
+model AIModelConfiguration {
+  id           String   @id @default(uuid())
+  capability   String   @unique // GENERAL_CONVERSATION, STRUCTURED_EXTRACTION, MEDICAL_REPORT, EMBEDDINGS_RAG, SPEECH_RECOGNITION, TEXT_TO_SPEECH, VALIDATED_CV
+  providerName String
+  modelId      String
+  envKeyName   String
+  isConfigured Boolean  @default(false)
+  timeoutMs    Int      @default(10000)
+  maxTokens    Int      @default(1024)
+  updatedAt    DateTime @updatedAt
+}
+
+model AIUsageRecord {
+  id               String   @id @default(uuid())
+  workflowRunId    String?
+  userId           String
+  userRole         String
+  agentId          String
+  capability       String
+  promptTokens     Int      @default(0)
+  completionTokens Int      @default(0)
+  latencyMs        Int      @default(0)
+  providerUsed     String
+  createdAt        DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([agentId])
+}
+
+model AIConsentRecord {
+  id            String    @id @default(uuid())
+  userId        String
+  scope         String    // SYMPTOM_HISTORY, MEDICAL_RECORDS, REPORT_ANALYSIS, EMERGENCY_SHARE, VOICE_TRANSCRIPTION
+  granted       Boolean   @default(false)
+  retentionDays Int       @default(90)
+  grantedAt     DateTime?
+  revokedAt     DateTime?
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([userId, scope])
+}

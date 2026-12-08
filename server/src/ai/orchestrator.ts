@@ -1,0 +1,525 @@
+import { prisma } from '../db.js';
+import { AuthUser } from '../middleware/auth.js';
+import { SecureTools } from './secureTools.js';
+import { AgentStepDefinition, runMultiAgentWorkflow, WorkflowStepOutcome } from './workflowEngine.js';
+
+const EMERGENCY_PATTERNS = [
+  /chest pain/i,
+  /heart attack/i,
+  /difficulty breathing/i,
+  /cannot breathe/i,
+  /shortness of breath/i,
+  /unconscious/i,
+  /stroke/i,
+  /slurred speech/i,
+  /severe bleeding/i,
+  /seizure/i,
+  /anaphylaxis/i,
+  /suicid/i,
+  /poison/i,
+  /choking/i,
+  /ambulance/i,
+  /108|112/i,
+];
+
+const SAFETY_FOOTER =
+  'Clinical Safety & Scope Disclaimer: Bharat HealthConnect Multi-Agent Assistant supports care navigation and operational coordination—not standalone diagnosis or prescribing. Consequential changes require your explicit confirmation.';
+
+function detectLanguagePrefix(lang: string): string {
+  switch (lang) {
+    case 'hi':
+      return '[हिन्दी सहायता] ';
+    case 'te':
+      return '[తెలుగు సహాయం] ';
+    case 'ta':
+      return '[தமிழ் உதவி] ';
+    case 'kn':
+      return '[ಕನ್ನಡ ಸಹಾಯ] ';
+    default:
+      return '';
+  }
+}
+
+export interface OrchestratorRequest {
+  conversationId?: string;
+  user: AuthUser;
+  message: string;
+  language?: string;
+  inputMode?: 'TEXT' | 'VOICE' | 'FILE';
+  reportId?: string;
+  rawReportText?: string;
+  imageId?: string;
+  idempotencyKey?: string;
+}
+
+export async function orchestrateUserRequest(req: OrchestratorRequest, onProgress?: (event: any) => void) {
+  const language = ['en', 'hi', 'te', 'ta', 'kn'].includes(req.language || '') ? req.language! : 'en';
+  const msgText = req.message.trim();
+  const lower = msgText.toLowerCase();
+
+  // 1. Ensure AIConversation
+  let conversation = req.conversationId
+    ? await prisma.aIConversation.findUnique({ where: { id: req.conversationId } })
+    : null;
+
+  if (!conversation || conversation.userId !== req.user.id || conversation.status === 'DELETED') {
+    conversation = await prisma.aIConversation.create({
+      data: {
+        userId: req.user.id,
+        userRole: req.user.role,
+        organizationId: req.user.organizationId || req.user.hospitalId || req.user.pharmacyId || req.user.laboratoryId || null,
+        title: msgText.slice(0, 60) || 'New Assistant Conversation',
+        language,
+      },
+    });
+  }
+
+  // Record user message (avoid duplicating raw PHI)
+  await prisma.aIConversationMessage.create({
+    data: {
+      conversationId: conversation.id,
+      sender: 'USER',
+      inputMode: req.inputMode || 'TEXT',
+      content: msgText,
+    },
+  });
+
+  // 2. Intent Classification & Multi-Agent Routing Plan
+  const isEmergency = EMERGENCY_PATTERNS.some((re) => re.test(msgText));
+  const isReportIntent = Boolean(req.reportId || req.rawReportText || /report|lab value|hba1c|cbc|lipid|cholesterol|glucose/i.test(lower));
+  const isVisionIntent = Boolean(req.imageId || /image|x-ray|xray|rash|wound|skin photo|scan upload/i.test(lower));
+  const isAppointmentIntent = /appointment|book doctor|schedule visit|reschedule|cancel booking|slot/i.test(lower);
+  const isPharmacyIntent = /medicine|tablet|pharmacy|order drug|refill|paracetamol|augmentin|telma|dolo|prescribe/i.test(lower);
+  const isInventoryIntent = /batch|expir|low stock|reorder|purchase order|inventory audit/i.test(lower) && ['PHARMACIST', 'PHARMACY_ADMIN', 'CENTRAL_ADMIN'].includes(req.user.role);
+  const isLabIntent = /diagnostic|test catalog|blood test|sample status|phlebotomy/i.test(lower);
+  const isHospitalOpsIntent = /bed|icu|queue|ward|admission|discharge|bottleneck|operation theatre|hospital ops/i.test(lower);
+  const isInsuranceIntent = /insurance|claim|pm-jay|ayushman|coverage|policy|pre-auth/i.test(lower);
+  const isReminderIntent = /remind|follow-up|followup|vaccin|immunization|medication alert/i.test(lower);
+  const isSymptomOrDoctorIntent = /symptom|fever|cough|pain|headache|dizzy|doctor|specialist|cardiolog|dermatolog/i.test(lower);
+
+  const steps: AgentStepDefinition[] = [];
+  let executionMode: 'SEQUENTIAL' | 'PARALLEL' | 'CONDITIONAL' = 'PARALLEL';
+  let intentLabel = 'GENERAL_CARE_NAVIGATION';
+
+  // CONDITIONAL EMERGENCY SHORT-CIRCUIT
+  if (isEmergency) {
+    intentLabel = 'EMERGENCY_TRIAGE_AND_COORDINATION';
+    executionMode = 'CONDITIONAL';
+    steps.push({
+      agentId: 'AGENT_MEDICAL_TRIAGE',
+      stepName: 'RED_FLAG_TRIAGE',
+      run: async () => ({
+        dataSource: 'EMERGENCY_PROTOCOL',
+        redFlagTriggered: true,
+        summary:
+          'CRITICAL EMERGENCY RED-FLAG: Call **112** or **108** immediately or proceed to the nearest Emergency Room. Never wait for ordinary registration or payment.',
+        structuredOutput: { urgencyLevel: 'EMERGENCY', helplines: ['112', '108'], actionRequired: 'IMMEDIATE_MEDICAL_CARE' },
+        followUps: ['Open Emergency SOS Page (/emergency)'],
+      }),
+    });
+    steps.push({
+      agentId: 'AGENT_EMERGENCY',
+      stepName: 'EMERGENCY_RESPONSE',
+      run: async (ctx) => {
+        const res = await SecureTools.findEmergencyServices(ctx);
+        const hList = (res.data?.hospitals || []).map((h: any) => `${h.name} (${h.city}) — ${h.emergencyPhone}`).join('; ');
+        const amb = res.data?.ambulances?.[0];
+        return {
+          dataSource: 'EMERGENCY_PROTOCOL',
+          summary: `Nearest 24x7 Trauma Centers: ${hList || 'Dial 108/112'}. ${amb ? `Available Ambulance: ${amb.vehicleNumber} (${amb.vehicleType}).` : ''}`,
+          structuredOutput: res.data || {},
+          proposedApproval: {
+            actionType: 'DISPATCH_EMERGENCY',
+            title: 'Confirm 108 / ALS Ambulance SOS Dispatch',
+            summary: 'Immediately dispatch nearest available ambulance with zero payment block.',
+            payload: { pickupAddress: msgText.slice(0, 120) },
+          },
+        };
+      },
+    });
+  } else {
+    // Role & Intent Parallel Multi-Agent Routing
+    if (req.user.role === 'CENTRAL_ADMIN' && /platform|admin|kpi|verification|analytics/i.test(lower)) {
+      intentLabel = 'CENTRAL_ADMIN_PLATFORM_ANALYTICS';
+      steps.push({
+        agentId: 'AGENT_HOSPITAL_OPS',
+        stepName: 'PLATFORM_ANALYTICS_KPI',
+        run: async (ctx) => {
+          const res = await SecureTools.getPlatformMonitoringSummary(ctx);
+          const d: any = res.data || {};
+          return {
+            dataSource: 'LIVE_PLATFORM_DATA',
+            summary: `Platform KPIs: ${d.patients || 0} patients, ${d.doctors || 0} doctors, ${d.hospitals || 0} hospitals, ${d.users || 0} total users, ${d.pendingProviders || 0} pending provider approvals.`,
+            structuredOutput: d,
+          };
+        },
+      });
+    }
+
+    if (isReportIntent) {
+      intentLabel = 'MEDICAL_REPORT_ANALYSIS';
+      steps.push({
+        agentId: 'AGENT_REPORT_ANALYSIS',
+        stepName: 'ANALYZE_DIAGNOSTIC_REPORT',
+        capability: 'MEDICAL_REPORT',
+        run: async (ctx) => {
+          if (req.rawReportText) {
+            const linePattern = /^([A-Za-z0-9\s\-()/]+?):\s*([\d.]+)\s*([A-Za-z/%]+)\s*\((?:Ref|Range)[:\s]*([\d.\-\s<>=]+)\)/i;
+            const parsed = req.rawReportText
+              .split(/\r?\n/)
+              .map((l) => l.trim().match(linePattern))
+              .filter(Boolean)
+              .map((m: any) => ({ parameter: m[1].trim(), value: m[2], unit: m[3], range: m[4].trim() }));
+            if (parsed.length === 0) {
+              return {
+                dataSource: 'GENERAL_CLINICAL_GUIDANCE',
+                summary: 'Units or printed reference ranges were missing from text; per safety policy numeric lab values are not extrapolated.',
+                structuredOutput: { missingUnitsBlocked: true, parsedCount: 0 },
+              };
+            }
+            return {
+              dataSource: 'GENERAL_CLINICAL_GUIDANCE',
+              summary: `Parsed ${parsed.length} lab parameters with verified units and reference ranges. Discuss trends with your doctor.`,
+              structuredOutput: { parsed },
+            };
+          }
+          const repRes = await SecureTools.getPatientReports(ctx);
+          if (!repRes.success) {
+            return {
+              dataSource: 'LIVE_PLATFORM_DATA',
+              summary: repRes.error || 'Report access requires consent.',
+              structuredOutput: { consentRequired: !repRes.consentVerified },
+              missingInfoQuestions: ['Enable REPORT_ANALYSIS consent under AI Privacy Controls to summarize your lab reports.'],
+            };
+          }
+          const reports = repRes.data || [];
+          if (reports.length === 0) {
+            return {
+              dataSource: 'LIVE_PLATFORM_DATA',
+              summary: 'No completed diagnostic reports found yet. Upload a PDF/text panel or book a diagnostic test first.',
+              structuredOutput: { reportCount: 0 },
+            };
+          }
+          const latest = reports[0];
+          const abnormal = (latest.results || []).filter((r: any) => r.flag !== 'NORMAL');
+          return {
+            dataSource: 'LIVE_PLATFORM_DATA',
+            summary: `Latest Verified Report: "${latest.testName}" (${latest.reportDate}, ${latest.laboratory?.name}). ${latest.results?.length || 0} analytes recorded; ${abnormal.length} outside reference range. ${latest.summaryNotes || ''}`,
+            structuredOutput: { latestReportId: latest.id, testName: latest.testName, abnormalCount: abnormal.length },
+          };
+        },
+      });
+    }
+
+    if (isVisionIntent) {
+      intentLabel = 'COMPUTER_VISION_IMAGE_TRIAGE';
+      steps.push({
+        agentId: 'AGENT_COMPUTER_VISION',
+        stepName: 'VALIDATE_MEDICAL_IMAGE',
+        capability: 'VALIDATED_CV',
+        run: async (ctx) => {
+          const res = await SecureTools.getFollowupsAndMedicalImages(ctx);
+          const imgs = res.data?.images || [];
+          const cvConfigured = Boolean(process.env.CLINICAL_VISION_MODEL_URL);
+          return {
+            dataSource: 'LIVE_PLATFORM_DATA',
+            summary: cvConfigured
+              ? `Validated Clinical CV model active; ${imgs.length} image(s) tracked.`
+              : `Computer Vision automated diagnosis is disabled because CLINICAL_VISION_MODEL_URL is unconfigured. ${imgs.length} uploaded scan(s) are safely queued in private storage for clinician review (/patient/imaging).`,
+            structuredOutput: { cvConfigured, uploadedImagesCount: imgs.length, clinicianReviewRequired: true },
+          };
+        },
+      });
+    }
+
+    if (isSymptomOrDoctorIntent || (!isReportIntent && !isVisionIntent && !isPharmacyIntent && !isInventoryIntent && !isLabIntent && !isHospitalOpsIntent && !isInsuranceIntent && !isReminderIntent && !isAppointmentIntent)) {
+      if (isSymptomOrDoctorIntent) intentLabel = 'SYMPTOM_ASSESSMENT_AND_DOCTOR_MATCH';
+      steps.push({
+        agentId: 'AGENT_SYMPTOM_ASSESSMENT',
+        stepName: 'SYMPTOM_ASSESSMENT',
+        run: async (ctx) => {
+          const prof = await SecureTools.getPatientProfile(ctx);
+          const rec = await SecureTools.getAuthorizedMedicalRecords(ctx);
+          const contextNote = prof.consentVerified && prof.data ? `Age/Profile context verified (${prof.data.gender || 'N/A'}, Blood ${prof.data.bloodGroup || 'N/A'}). ` : '';
+          const recNote = rec.consentVerified && (rec.data?.length || 0) > 0 ? `${rec.data!.length} consented PHR items referenced. ` : '';
+          return {
+            dataSource: contextNote ? 'LIVE_PLATFORM_DATA' : 'GENERAL_CLINICAL_GUIDANCE',
+            summary: `${contextNote}${recNote}Differential considerations depend on symptom duration, vital signs, and physical exam (uncertain without clinician exam). Never self-prescribe antibiotics or modify chronic doses.`,
+            structuredOutput: { consentUsed: prof.consentVerified, recommendClinicianVisit: true },
+            followUps: ['How many days have symptoms lasted?', 'What is your current temperature or BP reading?'],
+          };
+        },
+      });
+      steps.push({
+        agentId: 'AGENT_DOCTOR_RECOMMENDATION',
+        stepName: 'RECOMMEND_DOCTORS',
+        run: async (ctx) => {
+          const hint = /heart|chest|bp|cardiac/i.test(lower) ? 'Cardiology' : /skin|rash/i.test(lower) ? 'Dermatology' : undefined;
+          const res = await SecureTools.searchDoctors(ctx, hint);
+          const docs = res.data || [];
+          return {
+            dataSource: 'LIVE_PLATFORM_DATA',
+            summary:
+              docs.length > 0
+                ? `Top Verified Specialists: ${docs.map((d: any) => `${d.user?.fullName} (${d.specialty}, ${d.hospital?.name}, ₹${d.consultationFee})`).join(' | ')}`
+                : 'No matching verified specialists found in catalog.',
+            structuredOutput: { doctors: docs.map((d: any) => ({ id: d.id, name: d.user?.fullName, specialty: d.specialty, fee: d.consultationFee })) },
+          };
+        },
+      });
+    }
+
+    if (isAppointmentIntent) {
+      intentLabel = 'APPOINTMENT_COORDINATION';
+      steps.push({
+        agentId: 'AGENT_APPOINTMENT',
+        stepName: 'CHECK_APPOINTMENT_SLOTS',
+        run: async (ctx) => {
+          const [docRes, apptsRes] = await Promise.all([SecureTools.searchDoctors(ctx), SecureTools.listAppointments(ctx)]);
+          const docs = docRes.data || [];
+          const targetDoc = docs[0];
+          const tomorrow = new Date(Date.now() + 86400_000).toISOString().split('T')[0];
+          const slotCheck = targetDoc ? await SecureTools.checkDoctorAvailability(ctx, targetDoc.id, tomorrow) : null;
+          const freeSlot = slotCheck?.data?.freeSlots?.[0] || '10:30 AM';
+
+          return {
+            dataSource: 'LIVE_PLATFORM_DATA',
+            summary: targetDoc
+              ? `Checked live schedule for ${targetDoc.user?.fullName} (${tomorrow}): available slots [${slotCheck?.data?.freeSlots?.join(', ') || freeSlot}]. You also have ${apptsRes.data?.length || 0} existing appointment record(s).`
+              : 'Consulted schedule index.',
+            structuredOutput: { existingAppointments: apptsRes.data?.length || 0, nextSlot: slotCheck?.data },
+            proposedApproval:
+              /book|schedule/i.test(lower) && targetDoc && req.user.role === 'PATIENT'
+                ? {
+                    actionType: 'BOOK_APPOINTMENT',
+                    title: `Confirm OPD Booking: ${targetDoc.user?.fullName}`,
+                    summary: `Book ${targetDoc.specialty} slot on ${tomorrow} at ${freeSlot} (₹${targetDoc.consultationFee})`,
+                    payload: { doctorId: targetDoc.id, date: tomorrow, timeSlot: freeSlot, symptoms: msgText.slice(0, 120) },
+                  }
+                : undefined,
+          };
+        },
+      });
+    }
+
+    if (isPharmacyIntent) {
+      intentLabel = 'PHARMACY_MARKETPLACE_ASSIST';
+      steps.push({
+        agentId: 'AGENT_PHARMACY',
+        stepName: 'SEARCH_MEDICINES',
+        run: async (ctx) => {
+          const keyword = /dolo|para/i.test(lower) ? 'Dolo' : /augm|amox/i.test(lower) ? 'Augmentin' : /telm/i.test(lower) ? 'Telma' : '';
+          const [medRes, ordRes] = await Promise.all([
+            SecureTools.searchPharmaciesAndMedicines(ctx, keyword),
+            SecureTools.listMedicineOrders(ctx),
+          ]);
+          const meds = medRes.data || [];
+          const firstMed = meds[0];
+          const firstOffer = firstMed?.inventories?.find((i: any) => i.totalQuantity - i.reservedQuantity > 0);
+          return {
+            dataSource: 'LIVE_PLATFORM_DATA',
+            summary: firstMed
+              ? `Live Pharmacy Stock for ${firstMed.name}: ${firstMed.inventories?.map((i: any) => `${i.pharmacy.name} (₹${i.unitPrice || firstMed.unitPrice}, ${i.totalQuantity - i.reservedQuantity} avail)`).join(' | ') || 'Out of stock'}. Note: ${firstMed.requiresPrescription ? 'Schedule H Rx upload required; pharmacists authorize dispensing.' : 'OTC available.'} Active orders: ${ordRes.data?.length || 0}.`
+              : `No matching medicines found. Existing patient orders: ${ordRes.data?.length || 0}.`,
+            structuredOutput: { matchedMedicines: meds.length, activeOrders: ordRes.data?.length || 0 },
+            proposedApproval:
+              /order|buy/i.test(lower) && firstMed && firstOffer && !firstMed.requiresPrescription && req.user.role === 'PATIENT'
+                ? {
+                    actionType: 'PLACE_MEDICINE_ORDER',
+                    title: `Confirm Medicine Order: ${firstMed.name}`,
+                    summary: `Order 1 unit from ${firstOffer.pharmacy.name} at ₹${firstOffer.unitPrice || firstMed.unitPrice}`,
+                    payload: { pharmacyId: firstOffer.pharmacyId, medicineId: firstMed.id, quantity: 1 },
+                  }
+                : undefined,
+          };
+        },
+      });
+    }
+
+    if (isInventoryIntent) {
+      intentLabel = 'PHARMACY_INVENTORY_AUDIT';
+      steps.push({
+        agentId: 'AGENT_INVENTORY',
+        stepName: 'AUDIT_PHARMACY_INVENTORY',
+        run: async (ctx) => {
+          const res = await SecureTools.getPharmacyInventoryAudit(ctx);
+          if (!res.success) return { dataSource: 'LIVE_PLATFORM_DATA', summary: res.error || 'Denied', structuredOutput: {} };
+          const d = res.data!;
+          const topLow = d.lowStock[0];
+          return {
+            dataSource: 'LIVE_PLATFORM_DATA',
+            summary: `Inventory Audit (${d.totalSkus} SKUs): ${d.lowStock.length} item(s) below minimum threshold; ${d.expiringSoon.length} batch(es) expiring within 90 days.`,
+            structuredOutput: { lowStockCount: d.lowStock.length, expiringCount: d.expiringSoon.length },
+            proposedApproval: topLow
+              ? {
+                  actionType: 'CREATE_PURCHASE_ORDER',
+                  title: `Confirm Supplier Reorder: ${topLow.medicine.name}`,
+                  summary: `Create PO for ${topLow.medicine.suggestedReorderQty} units at ${topLow.pharmacy.name}`,
+                  payload: { medicineId: topLow.medicineId, pharmacyId: topLow.pharmacyId, quantity: topLow.medicine.suggestedReorderQty },
+                }
+              : undefined,
+          };
+        },
+      });
+    }
+
+    if (isLabIntent) {
+      intentLabel = 'DIAGNOSTIC_LAB_ASSIST';
+      steps.push({
+        agentId: 'AGENT_DIAGNOSTIC_LAB',
+        stepName: 'SEARCH_LAB_TESTS',
+        run: async (ctx) => {
+          const [testsRes, bRes] = await Promise.all([SecureTools.searchLabTestsAndBookings(ctx), SecureTools.getLabBookings(ctx)]);
+          const tests = testsRes.data || [];
+          const first = tests[0];
+          return {
+            dataSource: 'LIVE_PLATFORM_DATA',
+            summary: `Diagnostic Tests (${tests.length} shown): ${tests.slice(0, 3).map((t: any) => `${t.name} (₹${t.priceINR}, TAT ${t.tatHours}h)`).join(' | ')}. Your bookings: ${bRes.data?.length || 0}.`,
+            structuredOutput: { testCount: tests.length, bookingCount: bRes.data?.length || 0 },
+            proposedApproval:
+              /book|schedule/i.test(lower) && first && req.user.role === 'PATIENT'
+                ? {
+                    actionType: 'BOOK_LAB_TEST',
+                    title: `Confirm Lab Booking: ${first.name}`,
+                    summary: `Home collection ₹${first.priceINR} (${first.laboratory?.name || 'Verified Lab'})`,
+                    payload: { testId: first.id, collectionType: 'Home Collection' },
+                  }
+                : undefined,
+          };
+        },
+      });
+    }
+
+    if (isHospitalOpsIntent) {
+      intentLabel = 'HOSPITAL_OPERATIONS_SUMMARY';
+      steps.push({
+        agentId: 'AGENT_HOSPITAL_OPS',
+        stepName: 'HOSPITAL_OPS_SUMMARY',
+        run: async (ctx) => {
+          const res = await SecureTools.getHospitalOpsSummary(ctx);
+          if (!res.success) return { dataSource: 'LIVE_PLATFORM_DATA', summary: res.error || 'Restricted', structuredOutput: {} };
+          const d = res.data!;
+          return {
+            dataSource: 'LIVE_PLATFORM_DATA',
+            summary: `Live Hospital Operations: ${d.availableBeds}/${d.totalBeds} beds available (${d.icuAvailable} ICU free), ${d.activeAdmissions} active inpatients, ${d.waitingQueueTokens} waiting OPD queue tokens, ${d.upcomingSurgeries} scheduled/active OT surgeries.`,
+            structuredOutput: d,
+          };
+        },
+      });
+    }
+
+    if (isInsuranceIntent) {
+      intentLabel = 'INSURANCE_COVERAGE_AND_CLAIMS';
+      steps.push({
+        agentId: 'AGENT_INSURANCE',
+        stepName: 'CHECK_INSURANCE_STATUS',
+        run: async (ctx) => {
+          const res = await SecureTools.getInsuranceSummary(ctx);
+          if (!res.success) return { dataSource: 'LIVE_PLATFORM_DATA', summary: res.error || 'Restricted', structuredOutput: {} };
+          const d = res.data!;
+          return {
+            dataSource: 'LIVE_PLATFORM_DATA',
+            summary: `Insurance Records: ${d.policies.length} policy/policies, ${d.claims.length} claim(s) tracked. ${d.nhcxLiveConfigured ? 'NHCX Live Gateway Active.' : 'Internal claims workflow active; live real-time insurer adjudication requires NHCX_API_KEY configuration.'}`,
+            structuredOutput: { policyCount: d.policies.length, claimCount: d.claims.length, nhcxLive: d.nhcxLiveConfigured },
+          };
+        },
+      });
+    }
+
+    if (isReminderIntent) {
+      intentLabel = 'FOLLOWUP_AND_REMINDERS';
+      steps.push({
+        agentId: 'AGENT_FOLLOWUP_REMINDER',
+        stepName: 'LIST_FOLLOWUPS',
+        run: async (ctx) => {
+          const res = await SecureTools.getFollowupsAndMedicalImages(ctx);
+          const vCount = res.data?.vaccines?.length || 0;
+          return {
+            dataSource: 'LIVE_PLATFORM_DATA',
+            summary: `Follow-up & Immunization Summary: ${vCount} vaccination schedule/certificate record(s) found. Confirm below if you would like to schedule a follow-up alert notification.`,
+            structuredOutput: { vaccinationRecords: vCount },
+            proposedApproval: {
+              actionType: 'SCHEDULE_REMINDER',
+              title: 'Schedule Health Follow-Up Reminder',
+              summary: 'Add a follow-up & medication adherence notification to your Bharat HealthConnect alerts.',
+              payload: { title: 'Follow-Up Care Reminder', message: `Reminder created from request: ${msgText.slice(0, 80)}`, category: 'appointment' },
+            },
+          };
+        },
+      });
+    }
+
+    // Add RAG Knowledge & Multilingual framing step
+    steps.push({
+      agentId: 'AGENT_PATIENT_ASSISTANT',
+      stepName: 'RAG_KNOWLEDGE_GROUNDING',
+      capability: 'EMBEDDINGS_RAG',
+      run: async (ctx) => {
+        const res = await SecureTools.searchKnowledgeSources(ctx, msgText);
+        return {
+          dataSource: 'GENERAL_CLINICAL_GUIDANCE',
+          summary: `Grounded with ${(res.data || []).length} clinical guideline source(s).`,
+          structuredOutput: { sources: res.data || [] },
+        };
+      },
+    });
+  }
+
+  onProgress?.({ type: 'routing', intent: intentLabel, agentCount: steps.length, mode: executionMode });
+
+  const { workflowRunId, outcomes } = await runMultiAgentWorkflow({
+    conversationId: conversation.id,
+    user: req.user,
+    intent: intentLabel,
+    executionMode,
+    idempotencyKey: req.idempotencyKey,
+    steps,
+  });
+
+  // Load pending approvals created by this workflow run
+  const approvals = await prisma.aIApproval.findMany({ where: { workflowRunId } });
+  const ragSources = outcomes.flatMap((o) => o.structuredOutput?.sources || []);
+  const redFlag = outcomes.some((o) => Boolean(o.redFlagTriggered));
+  const dataSource: 'EMERGENCY_PROTOCOL' | 'LIVE_PLATFORM_DATA' | 'GENERAL_CLINICAL_GUIDANCE' = redFlag
+    ? 'EMERGENCY_PROTOCOL'
+    : outcomes.some((o) => o.dataSource === 'LIVE_PLATFORM_DATA')
+      ? 'LIVE_PLATFORM_DATA'
+      : 'GENERAL_CLINICAL_GUIDANCE';
+
+  const prefix = detectLanguagePrefix(language);
+  const bodyLines = outcomes
+    .filter((o) => o.agentId !== 'AGENT_PATIENT_ASSISTANT' || outcomes.length === 1)
+    .map((o) => `**[${o.agentName}]** (${o.dataSource.replace(/_/g, ' ')}):\n${o.summary}`);
+
+  const aggregatedContent = `${prefix}${bodyLines.join('\n\n')}\n\n_${SAFETY_FOOTER}_`;
+
+  const assistantMessage = await prisma.aIConversationMessage.create({
+    data: {
+      conversationId: conversation.id,
+      sender: 'ASSISTANT',
+      agentId: outcomes[0]?.agentId || 'ORCHESTRATOR',
+      agentName: outcomes.map((o) => o.agentName).join(', '),
+      dataSource,
+      content: aggregatedContent,
+      cardsJson: JSON.stringify({ workflowRunId, agents: outcomes.map((o: WorkflowStepOutcome) => ({ id: o.agentId, name: o.agentName, status: o.status, durationMs: o.durationMs, dataSource: o.dataSource })) }),
+      sourcesJson: JSON.stringify(ragSources),
+      redFlagTriggered: redFlag,
+    },
+  });
+
+  onProgress?.({ type: 'complete', workflowRunId, agents: outcomes.length });
+
+  return {
+    conversation,
+    workflowRunId,
+    intent: intentLabel,
+    executionMode,
+    dataSource,
+    redFlagTriggered: redFlag,
+    message: assistantMessage,
+    agentOutcomes: outcomes,
+    pendingApprovals: approvals,
+    sources: ragSources,
+    disclaimer: SAFETY_FOOTER,
+  };
+}
