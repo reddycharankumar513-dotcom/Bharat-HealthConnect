@@ -151,7 +151,13 @@ router.post('/login', async (req, res): Promise<void> => {
     });
   } catch (error) {
     console.error('Login error:', error);
-    res.status(500).json({ success: false, message: 'Internal server error during login.' });
+    const isDbMissing = !process.env.DATABASE_URL && process.env.VERCEL === '1';
+    res.status(isDbMissing ? 503 : 500).json({
+      success: false,
+      message: isDbMissing
+        ? 'Backend database not configured on Vercel yet. Add DATABASE_URL (PostgreSQL) in Vercel Project Environment Variables and redeploy.'
+        : 'Internal server error during login.',
+    });
   }
 });
 

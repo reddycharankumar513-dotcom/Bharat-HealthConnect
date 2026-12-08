@@ -21,14 +21,29 @@ const getHeaders = (isFormData = false): HeadersInit => {
   return headers;
 };
 
+async function parseResponse<T>(res: Response): Promise<ApiResponse<T>> {
+  const text = await res.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    const trimmed = text.trim();
+    return {
+      success: false,
+      message: trimmed
+        ? `Server error (HTTP ${res.status}): ${trimmed.slice(0, 140)}`
+        : `Server error (HTTP ${res.status})`,
+    };
+  }
+}
+
 export const api = {
   get: async <T = any>(endpoint: string): Promise<ApiResponse<T>> => {
     try {
       const res = await fetch(`${BASE_URL}${endpoint}`, {
         method: 'GET',
-        headers: getHeaders()
+        headers: getHeaders(),
       });
-      return await res.json();
+      return await parseResponse<T>(res);
     } catch (error: any) {
       return { success: false, message: error.message || 'Network request failed.' };
     }
@@ -40,9 +55,9 @@ export const api = {
       const res = await fetch(`${BASE_URL}${endpoint}`, {
         method: 'POST',
         headers: getHeaders(isFormData),
-        body: isFormData ? body : JSON.stringify(body)
+        body: isFormData ? body : JSON.stringify(body),
       });
-      return await res.json();
+      return await parseResponse<T>(res);
     } catch (error: any) {
       return { success: false, message: error.message || 'Network request failed.' };
     }
@@ -54,9 +69,9 @@ export const api = {
       const res = await fetch(`${BASE_URL}${endpoint}`, {
         method: 'PUT',
         headers: getHeaders(isFormData),
-        body: isFormData ? body : (body ? JSON.stringify(body) : undefined)
+        body: isFormData ? body : body ? JSON.stringify(body) : undefined,
       });
-      return await res.json();
+      return await parseResponse<T>(res);
     } catch (error: any) {
       return { success: false, message: error.message || 'Network request failed.' };
     }
@@ -68,9 +83,9 @@ export const api = {
       const res = await fetch(`${BASE_URL}${endpoint}`, {
         method: 'PATCH',
         headers: getHeaders(isFormData),
-        body: isFormData ? body : (body ? JSON.stringify(body) : undefined)
+        body: isFormData ? body : body ? JSON.stringify(body) : undefined,
       });
-      return await res.json();
+      return await parseResponse<T>(res);
     } catch (error: any) {
       return { success: false, message: error.message || 'Network request failed.' };
     }
@@ -80,13 +95,11 @@ export const api = {
     try {
       const res = await fetch(`${BASE_URL}${endpoint}`, {
         method: 'DELETE',
-        headers: getHeaders()
+        headers: getHeaders(),
       });
-      return await res.json();
+      return await parseResponse<T>(res);
     } catch (error: any) {
       return { success: false, message: error.message || 'Network request failed.' };
     }
-  }
+  },
 };
-
-export default api;
