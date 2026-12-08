@@ -29,6 +29,14 @@ import { PatientReportsPage } from './pages/patient/PatientReportsPage';
 import { MedicineMarketplacePage } from './pages/patient/MedicineMarketplacePage';
 import { MedicineOrdersPage } from './pages/patient/MedicineOrdersPage';
 import { PatientAdmissionsPage } from './pages/patient/PatientAdmissionsPage';
+import { MedicalImagingPage } from './pages/patient/MedicalImagingPage';
+import { AIReportAnalyzerPage } from './pages/patient/AIReportAnalyzerPage';
+import { TelemedicinePage } from './pages/patient/TelemedicinePage';
+import { HomeHealthcarePage } from './pages/patient/HomeHealthcarePage';
+import { EquipmentRentalPage } from './pages/patient/EquipmentRentalPage';
+import { VaccinationPage } from './pages/patient/VaccinationPage';
+import { FamilyHealthPage } from './pages/patient/FamilyHealthPage';
+import { AIInsightsHubPage } from './pages/admin/AIInsightsHubPage';
 
 // Doctor Portal Pages
 import { DoctorDashboard } from './pages/doctor/DoctorDashboard';
@@ -71,6 +79,17 @@ import { FinancialManagementDashboard } from './pages/admin/FinancialManagementD
 
 // Notifications
 import { NotificationCenterPage } from './pages/notifications/NotificationCenterPage';
+import { ProtectedRoute } from './components/common/ProtectedRoute';
+
+// Phase 1 Extended Role Portals
+import { ReceptionistDashboard } from './pages/hospital/ReceptionistDashboard';
+import { NurseDashboard } from './pages/hospital/NurseDashboard';
+import { SmartQueuePage } from './pages/hospital/SmartQueuePage';
+import { OperationTheatrePage } from './pages/hospital/OperationTheatrePage';
+import { PharmacyAdminDashboard } from './pages/pharmacy/PharmacyAdminDashboard';
+import { AmbulanceOperatorDashboard } from './pages/emergency/AmbulanceOperatorDashboard';
+import { BloodBankDashboard } from './pages/bloodbank/BloodBankDashboard';
+import { InsuranceAdminDashboard } from './pages/insurance/InsuranceAdminDashboard';
 
 export const App: React.FC = () => {
   return (
@@ -103,6 +122,14 @@ export const App: React.FC = () => {
             <Route path="/patient/profile" element={<PatientProfilePage />} />
             <Route path="/patient/records" element={<PatientMedicalRecordsPage />} />
             <Route path="/patient/payments" element={<PatientPaymentsPage />} />
+            <Route path="/patient/queues" element={<SmartQueuePage />} />
+            <Route path="/patient/imaging" element={<MedicalImagingPage />} />
+            <Route path="/patient/report-analyzer" element={<AIReportAnalyzerPage />} />
+            <Route path="/patient/telemedicine" element={<TelemedicinePage />} />
+            <Route path="/patient/home-care" element={<HomeHealthcarePage />} />
+            <Route path="/patient/rentals" element={<EquipmentRentalPage />} />
+            <Route path="/patient/vaccinations" element={<VaccinationPage />} />
+            <Route path="/patient/family" element={<FamilyHealthPage />} />
 
             {/* Doctor Portal */}
             <Route path="/doctor" element={<DoctorDashboard />} />
@@ -110,11 +137,14 @@ export const App: React.FC = () => {
             <Route path="/doctor/appointments" element={<DoctorAppointmentsPage />} />
             <Route path="/doctor/availability" element={<DoctorAvailabilityPage />} />
             <Route path="/doctor/inpatients" element={<DoctorInpatientsPage />} />
+            <Route path="/doctor/telemedicine" element={<TelemedicinePage />} />
 
             {/* Hospital Admin Portal */}
             <Route path="/hospital" element={<HospitalAdminDashboard />} />
             <Route path="/hospital/dashboard" element={<HospitalAdminDashboard />} />
             <Route path="/hospital/finance" element={<FinancialManagementDashboard />} />
+            <Route path="/hospital/queues" element={<SmartQueuePage />} />
+            <Route path="/hospital/ot" element={<OperationTheatrePage />} />
             <Route path="/hospital/beds" element={<HospitalBedDashboard />} />
             <Route path="/hospital/wards" element={<HospitalWardsPage />} />
             <Route path="/hospital/admissions" element={<HospitalAdmissionsPage />} />
@@ -128,6 +158,7 @@ export const App: React.FC = () => {
             <Route path="/staff" element={<HospitalStaffDashboard />} />
             <Route path="/staff/dashboard" element={<HospitalStaffDashboard />} />
             <Route path="/staff/finance" element={<FinancialManagementDashboard />} />
+            <Route path="/staff/queues" element={<SmartQueuePage />} />
             <Route path="/staff/beds" element={<HospitalBedDashboard />} />
             <Route path="/staff/admissions" element={<HospitalAdmissionsPage />} />
             <Route path="/staff/cleaning" element={<HospitalCleaningPage />} />
@@ -135,9 +166,17 @@ export const App: React.FC = () => {
             {/* Pharmacy Portal */}
             <Route path="/pharmacy" element={<PharmacyDashboard />} />
             <Route path="/pharmacy/dashboard" element={<PharmacyDashboard />} />
+            <Route path="/pharmacy/admin" element={<ProtectedRoute allowedRoles={['pharmacy_admin', 'pharmacy']}><PharmacyAdminDashboard /></ProtectedRoute>} />
             <Route path="/pharmacy/inventory" element={<PharmacyInventoryPage />} />
             <Route path="/pharmacy/transactions" element={<TransactionLedgerPage />} />
             <Route path="/pharmacy/orders" element={<PharmacyOrdersPage />} />
+
+            {/* Extended Hospital & Ecosystem Role Portals */}
+            <Route path="/receptionist" element={<ProtectedRoute allowedRoles={['receptionist', 'hospital', 'staff']}><ReceptionistDashboard /></ProtectedRoute>} />
+            <Route path="/nurse" element={<ProtectedRoute allowedRoles={['nurse', 'hospital', 'doctor']}><NurseDashboard /></ProtectedRoute>} />
+            <Route path="/ambulance" element={<ProtectedRoute allowedRoles={['ambulance']}><AmbulanceOperatorDashboard /></ProtectedRoute>} />
+            <Route path="/blood-bank" element={<ProtectedRoute allowedRoles={['blood_bank']}><BloodBankDashboard /></ProtectedRoute>} />
+            <Route path="/insurance" element={<ProtectedRoute allowedRoles={['insurance']}><InsuranceAdminDashboard /></ProtectedRoute>} />
 
             {/* Diagnostic Laboratory Portal */}
             <Route path="/laboratory" element={<LabDashboard />} />
@@ -156,6 +195,8 @@ export const App: React.FC = () => {
             <Route path="/admin/verifications" element={<AdminProviderVerificationPage />} />
             <Route path="/admin/audit" element={<AdminAuditLogsPage />} />
             <Route path="/admin/disputes" element={<AdminDisputesPage />} />
+            <Route path="/admin/ai-insights" element={<AIInsightsHubPage />} />
+            <Route path="/hospital/ai-insights" element={<AIInsightsHubPage />} />
 
             {/* Shared Utility */}
             <Route path="/notifications" element={<NotificationCenterPage />} />

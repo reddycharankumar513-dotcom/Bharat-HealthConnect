@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
+import { api } from '../../services/api';
 import { Doctor, Hospital, Appointment } from '../../types';
 import { mockDoctors } from '../../data/mockDoctors';
 import { mockHospitals } from '../../data/mockHospitals';
@@ -39,10 +40,47 @@ export const AppointmentBookingModal: React.FC<AppointmentBookingModalProps> = (
   const navigate = useNavigate();
   const { 
     patientProfile, 
+    isAuthenticated,
+    showToast,
     bookAppointment, 
     rescheduleAppointment, 
     appointments 
   } = useApp();
+
+  const [dbDoctors, setDbDoctors] = useState<Doctor[]>([]);
+
+  useEffect(() => {
+    api.get('/appointments/doctors').then(res => {
+      if (res.success && Array.isArray(res.doctors) && res.doctors.length > 0) {
+        const mapped: Doctor[] = res.doctors.map((d: any) => ({
+          id: d.id,
+          name: d.user?.fullName || 'Doctor',
+          specialty: d.specialty,
+          subSpecialty: d.subSpecialty,
+          qualification: d.qualification,
+          experienceYears: d.experienceYears,
+          languages: (d.languages || '').split(',').map((s: string) => s.trim()),
+          consultationFee: d.consultationFee,
+          rating: d.rating,
+          reviewCount: d.reviewCount,
+          hospitalId: d.hospitalId || 'hosp-aims-hyd',
+          hospitalName: d.hospital?.name || 'AIIMS Hyderabad',
+          city: d.hospital?.city || 'Hyderabad',
+          verified: d.verified,
+          avatar: d.user?.avatarUrl || mockDoctors[0].avatar,
+          about: d.about || '',
+          availableDays: (d.availableDays || '').split(',').map((s: string) => s.trim()),
+          availableSlots: (d.availableSlots || '').split(',').map((s: string) => s.trim()).filter(Boolean),
+          treatedSymptoms: [],
+          conditions: []
+        }));
+        setDbDoctors(mapped);
+        if (!preselectedDoctorId && !appointmentToReschedule) {
+          setSelectedDoctorId(mapped[0].id);
+        }
+      }
+    });
+  }, [isOpen]);
 
   const [selectedDoctorId, setSelectedDoctorId] = useState<string>(preselectedDoctorId || mockDoctors[0].id);
   const [selectedDate, setSelectedDate] = useState<string>(() => {
@@ -74,8 +112,13 @@ export const AppointmentBookingModal: React.FC<AppointmentBookingModalProps> = (
     }
   }, [preselectedDoctorId, appointmentToReschedule, initialSymptoms, isOpen]);
 
-  const doctor = mockDoctors.find(d => d.id === selectedDoctorId) || mockDoctors[0];
-  const hospital = mockHospitals.find(h => h.id === doctor.hospitalId) || mockHospitals[0];
+  const activeDoctorPool = dbDoctors.length > 0 ? dbDoctors : mockDoctors;
+  const doctor = activeDoctorPool.find(d => d.id === selectedDoctorId) || activeDoctorPool[0];
+  const hospital = mockHospitals.find(h => h.id === doctor.hospitalId) || {
+    ...mockHospitals[0],
+    id: doctor.hospitalId,
+    name: doctor.hospitalName
+  };
 
   // Available slots for doctor
   const availableSlots = doctor.availableSlots || [
@@ -93,7 +136,57 @@ export const AppointmentBookingModal: React.FC<AppointmentBookingModalProps> = (
     );
   };
 
-  const handleBookingSubmit = () => {
+  const handleBookingSubmit = async () => {
+    if (isAuthenticated) {
+      if (appointmentToReschedule) {
+        const res = await api.patch(`/appointments/${appointmentToReschedule.id}/reschedule`, {
+          date: selectedDate,
+          timeSlot: selectedSlot
+        });
+        if (res.success) {
+          showToast('Appointment rescheduled successfully!', 'success');
+          onClose();
+        } else {
+          showToast(res.message || 'Unable to reschedule slot', 'error');
+        }
+      } else {
+        const res = await api.post('/appointments', {
+          doctorId: doctor.id,
+          hospitalId: hospital.id,
+          date: selectedDate,
+          timeSlot: selectedSlot,
+          type: consultationType,
+          symptoms: symptoms || 'General symptom consultation'
+        });
+        if (res.success && res.appointment) {
+          showToast('Appointment confirmed and invoice generated!', 'success');
+          setConfirmedAppointment({
+            id: res.appointment.id,
+            patientId: res.appointment.patientId,
+            patientName: patientProfile.name,
+            patientPhone: patientProfile.phone,
+            doctorId: doctor.id,
+            doctorName: doctor.name,
+            doctorSpecialty: doctor.specialty,
+            hospitalId: hospital.id,
+            hospitalName: doctor.hospitalName,
+            date: selectedDate,
+            timeSlot: selectedSlot,
+            type: consultationType,
+            status: 'Scheduled',
+            fee: doctor.consultationFee,
+            paymentStatus: 'Pending',
+            symptoms: symptoms || 'General consultation',
+            bookedAt: 'Just now'
+          });
+          setStep('success');
+        } else {
+          showToast(res.message || 'Unable to book slot', 'error');
+        }
+      }
+      return;
+    }
+
     if (appointmentToReschedule) {
       const res = rescheduleAppointment(appointmentToReschedule.id, selectedDate, selectedSlot);
       if (res.success) {

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { api } from '../../services/api';
 import { Appointment, PrescriptionItem } from '../../types';
 import { Modal } from '../../components/common/Modal';
 import { mockDiagnosticTests } from '../../data/mockLabTests';
@@ -20,14 +21,16 @@ interface DoctorConsultationModalProps {
   isOpen: boolean;
   onClose: () => void;
   appointment: Appointment | null;
+  onCompleted?: () => void;
 }
 
 export const DoctorConsultationModal: React.FC<DoctorConsultationModalProps> = ({
   isOpen,
   onClose,
   appointment,
+  onCompleted,
 }) => {
-  const { updateAppointmentStatus, showToast, addNotification } = useApp();
+  const { isAuthenticated, updateAppointmentStatus, showToast, addNotification } = useApp();
 
   const [clinicalNotes, setClinicalNotes] = useState('');
   const [prescriptions, setPrescriptions] = useState<PrescriptionItem[]>([
@@ -73,20 +76,35 @@ export const DoctorConsultationModal: React.FC<DoctorConsultationModalProps> = (
     );
   };
 
-  const handleCompleteConsultation = () => {
+  const handleCompleteConsultation = async () => {
     const summary = `${clinicalNotes}\nPrescribed: ${prescriptions.map(p => p.medicineName).filter(Boolean).join(', ')}${
       selectedLabTests.length > 0 ? `\nLab Referrals: ${selectedLabTests.join(', ')}` : ''
     }${followUpDate ? `\nFollow-up: ${followUpDate}` : ''}`;
 
-    updateAppointmentStatus(appointment.id, 'Completed', summary);
-
-    addNotification({
-      title: 'Consultation Completed & Prescription Issued',
-      message: `Dr. Rajeshwar Rao has uploaded consultation notes and digital prescription for ${appointment.patientName}.`,
-      category: 'appointment',
-      targetRole: 'patient',
-      actionUrl: '/patient/records'
-    });
+    if (isAuthenticated && !appointment.id.startsWith('apt-')) {
+      const res = await api.patch(`/appointments/${appointment.id}/status`, {
+        status: 'Completed',
+        clinicalNotes: summary,
+        diagnosis: clinicalNotes.slice(0, 120) || 'OPD Clinical Consultation',
+        prescriptions,
+        labReferrals: selectedLabTests,
+        followUpDate
+      });
+      if (!res.success) {
+        showToast(res.message || 'Failed to save consultation to database', 'error');
+        return;
+      }
+      if (onCompleted) onCompleted();
+    } else {
+      updateAppointmentStatus(appointment.id, 'Completed', summary);
+      addNotification({
+        title: 'Consultation Completed & Prescription Issued',
+        message: `Dr. Rajeshwar Rao has uploaded consultation notes and digital prescription for ${appointment.patientName}.`,
+        category: 'appointment',
+        targetRole: 'patient',
+        actionUrl: '/patient/records'
+      });
+    }
 
     showToast(`Consultation completed for ${appointment.patientName}!`, 'success');
     onClose();

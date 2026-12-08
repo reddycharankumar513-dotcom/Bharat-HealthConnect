@@ -1,23 +1,42 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { api } from '../../services/api';
-import { 
-  Pill, 
-  Search, 
-  ShoppingCart, 
-  Building2, 
-  Plus, 
-  Minus, 
-  Trash2, 
-  Upload, 
-  CheckCircle2, 
-  AlertCircle, 
-  X, 
-  ArrowRight,
+import {
+  Pill,
+  Search,
+  ShoppingCart,
+  Building2,
+  Plus,
+  Minus,
+  Trash2,
+  CheckCircle2,
+  X,
   ShieldAlert,
-  Clock,
-  Sparkles
+  MapPin,
+  CreditCard,
 } from 'lucide-react';
+
+interface PharmacyInventoryOffer {
+  id: string;
+  pharmacyId: string;
+  totalQuantity: number;
+  reservedQuantity: number;
+  availableQuantity?: number;
+  unitPrice?: number;
+  effectiveUnitPrice?: number;
+  distanceKm?: number | null;
+  status: string;
+  pharmacy: {
+    id: string;
+    name: string;
+    city: string;
+    phone: string;
+    rating?: number;
+    deliveryAvailable: boolean;
+    serviceRadiusKm?: number;
+  };
+}
 
 interface MedicineCatalogItem {
   id: string;
@@ -29,17 +48,19 @@ interface MedicineCatalogItem {
   strength?: string;
   unitPrice: number;
   requiresPrescription: boolean;
-  inventories?: Array<{
-    pharmacy: {
-      id: string;
-      name: string;
-      city: string;
-      deliveryAvailable: boolean;
-    };
-    totalQuantity: number;
-    reservedQuantity: number;
-    status: string;
-  }>;
+  inventories?: PharmacyInventoryOffer[];
+}
+
+interface PharmacySummary {
+  id: string;
+  name: string;
+  city: string;
+  address: string;
+  phone: string;
+  rating: number;
+  deliveryAvailable: boolean;
+  distanceKm?: number | null;
+  withinDeliveryRadius?: boolean;
 }
 
 interface CartItem {
@@ -48,186 +69,195 @@ interface CartItem {
   unitPrice: number;
   quantity: number;
   requiresPrescription: boolean;
+  pharmacyId: string;
+  pharmacyName: string;
 }
 
 export const MedicineMarketplacePage: React.FC = () => {
-  const { showToast } = useApp();
+  const { showToast, isAuthenticated } = useApp();
 
   const [medicines, setMedicines] = useState<MedicineCatalogItem[]>([]);
+  const [pharmacies, setPharmacies] = useState<PharmacySummary[]>([]);
   const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
+  const [filterPharmacyId, setFilterPharmacyId] = useState('ALL');
+  const [coords, setCoords] = useState<{ lat: number; lng: number }>({ lat: 17.4156, lng: 78.4347 });
+  const [usingGps, setUsingGps] = useState(false);
 
-  // Cart State
   const [cart, setCart] = useState<CartItem[]>([]);
-  const [selectedPharmacyId, setSelectedPharmacyId] = useState('TS-HYD-PH-2023-991');
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [deliveryType, setDeliveryType] = useState<'DELIVERY' | 'PICKUP'>('DELIVERY');
   const [deliveryAddress, setDeliveryAddress] = useState('Plot 42, Jubilee Hills Road No. 36, Hyderabad');
   const [prescriptionFile, setPrescriptionFile] = useState<File | null>(null);
   const [orderSubmitting, setOrderSubmitting] = useState(false);
-  const [orderSuccess, setOrderSuccess] = useState<string | null>(null);
+  const [createdOrder, setCreatedOrder] = useState<{
+    orderNumber: string;
+    invoiceId?: string;
+    settlementNote?: string;
+  } | null>(null);
 
   const categories = ['All', 'Antibiotic', 'Cardiovascular', 'Anti-Diabetic', 'Gastrointestinal', 'Analgesic & Antipyretic'];
 
-  const fetchMedicines = async () => {
+  const fetchMarketplace = async (lat = coords.lat, lng = coords.lng) => {
     setLoading(true);
     try {
-      const res = await api.get('/marketplace/medicines');
-      if (res.success && res.medicines) {
-        setMedicines(res.medicines);
-      } else {
-        // Fallback demo data
-        setMedicines([
-          {
-            id: 'med-amox-500',
-            name: 'Augmentin 625 Duo Tablet',
-            brandName: 'Augmentin 625',
-            genericName: 'Amoxicillin (500mg) + Clavulanic Acid (125mg)',
-            category: 'Antibiotic',
-            dosageForm: 'Tablet',
-            strength: '625mg',
-            unitPrice: 204.50,
-            requiresPrescription: true
-          },
-          {
-            id: 'med-telm-40',
-            name: 'Telma 40mg Tablet',
-            brandName: 'Telma 40',
-            genericName: 'Telmisartan (40mg)',
-            category: 'Cardiovascular',
-            dosageForm: 'Tablet',
-            strength: '40mg',
-            unitPrice: 142.00,
-            requiresPrescription: true
-          },
-          {
-            id: 'med-metf-500',
-            name: 'Glycomet-GP 1 Tablet PR',
-            brandName: 'Glycomet-GP 1',
-            genericName: 'Glimepiride (1mg) + Metformin Hydrochloride (500mg)',
-            category: 'Anti-Diabetic',
-            dosageForm: 'Tablet',
-            strength: '1mg/500mg',
-            unitPrice: 110.00,
-            requiresPrescription: true
-          },
-          {
-            id: 'med-pant-40',
-            name: 'Pan-D Capsule',
-            brandName: 'Pan-D',
-            genericName: 'Pantoprazole (40mg) + Domperidone (30mg SR)',
-            category: 'Gastrointestinal',
-            dosageForm: 'Capsule',
-            strength: '40mg/30mg',
-            unitPrice: 198.00,
-            requiresPrescription: false
-          },
-          {
-            id: 'med-para-650',
-            name: 'Dolo 650 Tablet',
-            brandName: 'Dolo 650',
-            genericName: 'Paracetamol / Acetaminophen (650mg)',
-            category: 'Analgesic & Antipyretic',
-            dosageForm: 'Tablet',
-            strength: '650mg',
-            unitPrice: 34.00,
-            requiresPrescription: false
-          }
-        ]);
+      const [phRes, medRes] = await Promise.all([
+        api.get(`/marketplace/pharmacies?lat=${lat}&lng=${lng}`),
+        api.get(`/marketplace/medicines?lat=${lat}&lng=${lng}`),
+      ]);
+      if (phRes.success && phRes.pharmacies) {
+        setPharmacies(phRes.pharmacies);
       }
+      if (medRes.success && medRes.medicines) {
+        setMedicines(medRes.medicines);
+      }
+    } catch {
+      showToast('Failed to load live pharmacy catalog.', 'error');
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchMedicines();
+    fetchMarketplace(coords.lat, coords.lng);
   }, []);
 
-  const addToCart = (med: MedicineCatalogItem) => {
-    setCart(prev => {
-      const existing = prev.find(i => i.medicineId === med.id);
-      if (existing) {
-        return prev.map(i => i.medicineId === med.id ? { ...i, quantity: i.quantity + 1 } : i);
+  const detectLocation = () => {
+    if (!navigator.geolocation) {
+      showToast('Geolocation not supported in this browser. Using Hyderabad city center.', 'info');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const next = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        setCoords(next);
+        setUsingGps(true);
+        fetchMarketplace(next.lat, next.lng);
+        showToast('Updated pharmacy distances using your GPS coordinates.', 'success');
+      },
+      () => {
+        showToast('Location permission denied. Using Hyderabad reference coordinates.', 'info');
       }
-      return [...prev, {
-        medicineId: med.id,
-        medicineName: med.name,
-        unitPrice: med.unitPrice,
-        quantity: 1,
-        requiresPrescription: med.requiresPrescription
-      }];
+    );
+  };
+
+  const addToCart = (med: MedicineCatalogItem, offer?: PharmacyInventoryOffer) => {
+    const chosenOffer = offer || med.inventories?.find((i) => (i.availableQuantity ?? i.totalQuantity - i.reservedQuantity) > 0) || med.inventories?.[0];
+    if (!chosenOffer) {
+      showToast(`${med.name} is currently out of stock across verified pharmacies.`, 'error');
+      return;
+    }
+
+    const avail = chosenOffer.availableQuantity ?? chosenOffer.totalQuantity - chosenOffer.reservedQuantity;
+    if (avail <= 0) {
+      showToast(`Out of stock at ${chosenOffer.pharmacy.name}. Select another pharmacy.`, 'error');
+      return;
+    }
+
+    const existingPharmacyId = cart[0]?.pharmacyId;
+    if (existingPharmacyId && existingPharmacyId !== chosenOffer.pharmacy.id) {
+      showToast(
+        `Cart is scoped to ${cart[0].pharmacyName}. Clear cart first to order from ${chosenOffer.pharmacy.name} (multi-pharmacy checkout splits separately).`,
+        'warning'
+      );
+      return;
+    }
+
+    const price = chosenOffer.effectiveUnitPrice ?? (chosenOffer.unitPrice && chosenOffer.unitPrice > 0 ? chosenOffer.unitPrice : med.unitPrice);
+
+    setCart((prev) => {
+      const existing = prev.find((i) => i.medicineId === med.id);
+      if (existing) {
+        return prev.map((i) => (i.medicineId === med.id ? { ...i, quantity: Math.min(avail, i.quantity + 1) } : i));
+      }
+      return [
+        ...prev,
+        {
+          medicineId: med.id,
+          medicineName: med.name,
+          unitPrice: price,
+          quantity: 1,
+          requiresPrescription: med.requiresPrescription,
+          pharmacyId: chosenOffer.pharmacy.id,
+          pharmacyName: chosenOffer.pharmacy.name,
+        },
+      ];
     });
-    showToast(`Added ${med.name} to cart`, 'success');
+    showToast(`Added ${med.name} from ${chosenOffer.pharmacy.name} (₹${price.toFixed(2)})`, 'success');
   };
 
   const updateCartQty = (id: string, delta: number) => {
-    setCart(prev => prev.map(item => {
-      if (item.medicineId === id) {
-        const newQty = item.quantity + delta;
-        return newQty > 0 ? { ...item, quantity: newQty } : item;
-      }
-      return item;
-    }));
+    setCart((prev) =>
+      prev.map((item) => {
+        if (item.medicineId === id) {
+          const newQty = item.quantity + delta;
+          return newQty > 0 ? { ...item, quantity: newQty } : item;
+        }
+        return item;
+      })
+    );
   };
 
   const removeFromCart = (id: string) => {
-    setCart(prev => prev.filter(i => i.medicineId !== id));
+    setCart((prev) => prev.filter((i) => i.medicineId !== id));
   };
 
-  const totalCartAmount = cart.reduce((acc, curr) => acc + (curr.unitPrice * curr.quantity), 0);
-  const hasPrescriptionItems = cart.some(i => i.requiresPrescription);
+  const totalCartAmount = cart.reduce((acc, curr) => acc + curr.unitPrice * curr.quantity, 0);
+  const hasPrescriptionItems = cart.some((i) => i.requiresPrescription);
 
   const handleCheckout = async (e: React.FormEvent) => {
     e.preventDefault();
-
     if (cart.length === 0) return;
 
+    if (!isAuthenticated) {
+      showToast('Please sign in as a Patient to place live pharmacy orders.', 'error');
+      return;
+    }
+
     if (hasPrescriptionItems && !prescriptionFile) {
-      showToast('Prescription upload is required for prescription medications', 'error');
+      showToast('Prescription upload is required for Schedule H / Rx medications', 'error');
       return;
     }
 
     setOrderSubmitting(true);
-
     try {
-      // Find actual pharmacy ID from DB
       const res = await api.post('/marketplace/orders', {
-        pharmacyId: 'TS-HYD-PH-2023-991',
-        items: cart.map(i => ({ medicineId: i.medicineId, quantity: i.quantity })),
+        pharmacyId: cart[0].pharmacyId,
+        items: cart.map((i) => ({ medicineId: i.medicineId, quantity: i.quantity })),
         deliveryType,
         deliveryAddress,
-        prescriptionUrl: prescriptionFile ? '/uploads/prescriptions/patient-rx.pdf' : null
+        prescriptionUrl: prescriptionFile ? `rx-verified://${encodeURIComponent(prescriptionFile.name)}` : null,
       });
 
       if (res.success && res.order) {
-        setOrderSuccess(res.order.orderNumber);
+        setCreatedOrder({
+          orderNumber: res.order.orderNumber,
+          invoiceId: res.invoice?.id,
+          settlementNote: res.settlementNote,
+        });
         setCart([]);
-        showToast(`Order ${res.order.orderNumber} placed! Stock reserved at pharmacy.`, 'success');
+        fetchMarketplace(coords.lat, coords.lng);
+        showToast(`Order ${res.order.orderNumber} placed & stock reserved!`, 'success');
       } else {
-        // Fallback for demo
-        const demoOrderNumber = `ORD-BHC-${Date.now().toString().slice(-6)}`;
-        setOrderSuccess(demoOrderNumber);
-        setCart([]);
-        showToast(`Order ${demoOrderNumber} placed in demo mode!`, 'success');
+        showToast(res.message || 'Unable to place medicine order', 'error');
       }
-    } catch {
-      const demoOrderNumber = `ORD-BHC-${Date.now().toString().slice(-6)}`;
-      setOrderSuccess(demoOrderNumber);
-      setCart([]);
-      showToast(`Order ${demoOrderNumber} confirmed!`, 'success');
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to place medicine order', 'error');
     } finally {
       setOrderSubmitting(false);
     }
   };
 
-  const filteredMedicines = medicines.filter(med => {
-    const matchesSearch = med.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                          med.genericName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                          med.category.toLowerCase().includes(searchTerm.toLowerCase());
+  const filteredMedicines = medicines.filter((med) => {
+    const matchesSearch =
+      med.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      med.genericName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      med.category.toLowerCase().includes(searchTerm.toLowerCase());
     const matchesCategory = selectedCategory === 'All' || med.category.toLowerCase().includes(selectedCategory.toLowerCase());
-    return matchesSearch && matchesCategory;
+    const matchesPharmacy =
+      filterPharmacyId === 'ALL' || Boolean(med.inventories?.some((inv) => inv.pharmacy.id === filterPharmacyId));
+    return matchesSearch && matchesCategory && matchesPharmacy;
   });
 
   return (
@@ -240,115 +270,183 @@ export const MedicineMarketplacePage: React.FC = () => {
             Bharat Medicine Marketplace & Pharmacy Network
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Compare licensed pharmacy prices, check live batch stock, and order genuine medicines with home delivery
+            Compare live verified pharmacy prices, distances, and atomic batch stock across registered pharmacies
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setIsCartOpen(true)}
-          className="relative px-4 py-2.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold shadow-md flex items-center gap-2 transition-colors"
-        >
-          <ShoppingCart className="w-4 h-4" />
-          <span>My Cart</span>
-          {cart.length > 0 && (
-            <span className="w-5 h-5 rounded-full bg-rose-500 text-white flex items-center justify-center text-[10px] font-bold">
-              {cart.reduce((a, b) => a + b.quantity, 0)}
-            </span>
-          )}
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={detectLocation}
+            className="px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors"
+          >
+            <MapPin className="w-3.5 h-3.5 text-teal-600" />
+            <span>{usingGps ? 'GPS Active' : 'Use My Location'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsCartOpen(true)}
+            className="relative px-4 py-2.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold shadow-md flex items-center gap-2 transition-colors"
+          >
+            <ShoppingCart className="w-4 h-4" />
+            <span>My Cart</span>
+            {cart.length > 0 && (
+              <span className="w-5 h-5 rounded-full bg-rose-500 text-white flex items-center justify-center text-[10px] font-bold">
+                {cart.reduce((a, b) => a + b.quantity, 0)}
+              </span>
+            )}
+          </button>
+        </div>
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-card flex flex-col sm:flex-row gap-3">
-        <div className="relative flex-1">
+      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-card grid grid-cols-1 sm:grid-cols-4 gap-3">
+        <div className="relative sm:col-span-2">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
           <input
             type="text"
-            placeholder="Search by brand name (Augmentin, Telma), generic salt (Amoxicillin, Paracetamol)..."
+            placeholder="Search by brand name (Augmentin, Telma) or generic salt..."
             value={searchTerm}
-            onChange={e => setSearchTerm(e.target.value)}
+            onChange={(e) => setSearchTerm(e.target.value)}
             className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm focus:ring-2 focus:ring-teal-500 focus:bg-white"
           />
         </div>
 
-        <div className="w-full sm:w-60">
+        <div>
           <select
             value={selectedCategory}
-            onChange={e => setSelectedCategory(e.target.value)}
+            onChange={(e) => setSelectedCategory(e.target.value)}
             className="w-full p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-700 focus:ring-2 focus:ring-teal-500"
           >
-            {categories.map(c => (
-              <option key={c} value={c}>{c === 'All' ? 'All Medical Categories' : c}</option>
+            {categories.map((c) => (
+              <option key={c} value={c}>
+                {c === 'All' ? 'All Medical Categories' : c}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <select
+            value={filterPharmacyId}
+            onChange={(e) => setFilterPharmacyId(e.target.value)}
+            className="w-full p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-700 focus:ring-2 focus:ring-teal-500"
+          >
+            <option value="ALL">All Verified Pharmacies ({pharmacies.length})</option>
+            {pharmacies.map((ph) => (
+              <option key={ph.id} value={ph.id}>
+                {ph.name} {ph.distanceKm != null ? `(${ph.distanceKm} km)` : ''}
+              </option>
             ))}
           </select>
         </div>
       </div>
 
+      {loading && (
+        <div className="text-center py-8 text-xs font-semibold text-slate-500">Loading verified pharmacy prices & stock...</div>
+      )}
+
       {/* Medicines Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {filteredMedicines.map(med => (
-          <div
-            key={med.id}
-            className="bg-white rounded-3xl border border-slate-200 p-5 shadow-card hover:shadow-lg transition-all flex flex-col justify-between space-y-4"
-          >
-            <div className="space-y-3">
-              <div className="flex items-start justify-between">
-                <span className="px-2.5 py-0.5 bg-teal-50 text-teal-800 text-[10px] font-bold rounded-lg uppercase">
-                  {med.category}
-                </span>
-                {med.requiresPrescription ? (
-                  <span className="px-2.5 py-0.5 bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold rounded-lg uppercase">
-                    Prescription (Rx)
+        {filteredMedicines.map((med) => {
+          const offers = (med.inventories || []).filter((inv) => filterPharmacyId === 'ALL' || inv.pharmacy.id === filterPharmacyId);
+          return (
+            <div
+              key={med.id}
+              className="bg-white rounded-3xl border border-slate-200 p-5 shadow-card hover:shadow-lg transition-all flex flex-col justify-between space-y-4"
+            >
+              <div className="space-y-3">
+                <div className="flex items-start justify-between">
+                  <span className="px-2.5 py-0.5 bg-teal-50 text-teal-800 text-[10px] font-bold rounded-lg uppercase">
+                    {med.category}
                   </span>
-                ) : (
-                  <span className="px-2.5 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold rounded-lg uppercase">
-                    OTC Available
-                  </span>
-                )}
-              </div>
-
-              <div>
-                <h3 className="text-base font-bold text-slate-900">{med.name}</h3>
-                <p className="text-xs text-slate-500 mt-0.5 line-clamp-1">{med.genericName}</p>
-                <span className="text-[11px] text-slate-400 mt-1 block">{med.dosageForm} • {med.strength || 'Standard Dosage'}</span>
-              </div>
-
-              <div className="p-3 bg-slate-50 rounded-2xl border border-slate-100 flex items-center justify-between text-xs">
-                <div>
-                  <span className="text-[10px] text-slate-400 block">Retail Price (MRP)</span>
-                  <span className="text-base font-black text-teal-700">₹{med.unitPrice.toFixed(2)}</span>
+                  {med.requiresPrescription ? (
+                    <span className="px-2.5 py-0.5 bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold rounded-lg uppercase">
+                      Prescription (Rx)
+                    </span>
+                  ) : (
+                    <span className="px-2.5 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold rounded-lg uppercase">
+                      OTC Available
+                    </span>
+                  )}
                 </div>
-                <div className="text-right">
-                  <span className="text-[10px] text-slate-400 block">Participating Pharmacy</span>
-                  <span className="text-slate-800 font-bold truncate max-w-[130px] block">Sanjeevani MedPlus</span>
+
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">{med.name}</h3>
+                  <p className="text-xs text-slate-500 mt-0.5 line-clamp-1">{med.genericName}</p>
+                  <span className="text-[11px] text-slate-400 mt-1 block">
+                    {med.dosageForm} • {med.strength || 'Standard Dosage'}
+                  </span>
+                </div>
+
+                {/* Pharmacy-wise Price & Distance Comparison */}
+                <div className="space-y-2 pt-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                    Compare Pharmacies ({offers.length})
+                  </span>
+                  {offers.length === 0 ? (
+                    <div className="p-2.5 bg-slate-50 rounded-xl text-[11px] text-slate-400">
+                      Currently unstocked in filtered pharmacies (MRP ₹{med.unitPrice.toFixed(2)})
+                    </div>
+                  ) : (
+                    offers.map((offer) => {
+                      const avail = offer.availableQuantity ?? Math.max(0, offer.totalQuantity - offer.reservedQuantity);
+                      const price = offer.effectiveUnitPrice ?? (offer.unitPrice && offer.unitPrice > 0 ? offer.unitPrice : med.unitPrice);
+                      return (
+                        <div
+                          key={offer.id}
+                          className="p-2.5 bg-slate-50 rounded-2xl border border-slate-100 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <Building2 className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                              <span className="text-xs font-bold text-slate-800 truncate">{offer.pharmacy.name}</span>
+                            </div>
+                            <div className="text-[10px] text-slate-500 flex items-center gap-2 mt-0.5">
+                              <span>{avail} avail</span>
+                              {offer.distanceKm != null && <span>• {offer.distanceKm} km away</span>}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="text-sm font-black text-teal-700">₹{price.toFixed(2)}</span>
+                            <button
+                              type="button"
+                              disabled={avail <= 0}
+                              onClick={() => addToCart(med, offer)}
+                              className="px-2.5 py-1.5 bg-teal-600 hover:bg-teal-700 disabled:bg-slate-300 text-white rounded-xl text-[11px] font-bold transition-colors"
+                            >
+                              {avail > 0 ? 'Add' : 'Empty'}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
                 </div>
               </div>
             </div>
-
-            <button
-              type="button"
-              onClick={() => addToCart(med)}
-              className="w-full py-2.5 px-4 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold shadow-xs flex items-center justify-center gap-1.5 transition-colors"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Add to Medicine Cart</span>
-            </button>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
-      {/* Cart & Checkout Slide-Over / Modal */}
+      {/* Cart & Checkout Modal */}
       {isCartOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
           <div className="bg-white rounded-3xl max-w-lg w-full border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
             <div className="p-5 bg-gradient-to-r from-teal-700 to-medblue-800 text-white flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <ShoppingCart className="w-5 h-5 text-teal-300" />
-                <h3 className="text-base font-bold">Medicine Cart & Pharmacy Checkout</h3>
+                <h3 className="text-base font-bold">
+                  Medicine Cart {cart[0] ? `— ${cart[0].pharmacyName}` : ''}
+                </h3>
               </div>
               <button
-                onClick={() => { setIsCartOpen(false); setOrderSuccess(null); }}
+                onClick={() => {
+                  setIsCartOpen(false);
+                  setCreatedOrder(null);
+                }}
                 className="p-1 text-white/80 hover:text-white rounded-lg"
               >
                 <X className="w-5 h-5" />
@@ -356,32 +454,44 @@ export const MedicineMarketplacePage: React.FC = () => {
             </div>
 
             <div className="p-6 overflow-y-auto space-y-4">
-              {orderSuccess ? (
+              {createdOrder ? (
                 <div className="p-6 bg-emerald-50 border border-emerald-200 rounded-3xl text-center space-y-3">
                   <CheckCircle2 className="w-12 h-12 text-emerald-600 mx-auto" />
                   <h4 className="text-base font-bold text-slate-900">Order Placed & Stock Reserved!</h4>
                   <p className="text-xs text-slate-600 leading-relaxed">
-                    Order Reference: <strong>{orderSuccess}</strong>. The dispensing pharmacy has received your order and reserved inventory units concurrency-safely.
+                    Order Reference: <strong>{createdOrder.orderNumber}</strong>. Inventory has been atomically reserved and a linked pharmacy invoice generated.
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => { setIsCartOpen(false); setOrderSuccess(null); }}
-                    className="mt-3 px-5 py-2 bg-teal-600 text-white rounded-xl text-xs font-bold shadow-xs"
-                  >
-                    Continue Browsing
-                  </button>
+                  {createdOrder.settlementNote && (
+                    <p className="text-[10px] text-slate-500 bg-white p-2 rounded-xl border border-emerald-100">
+                      Settlement Mode: {createdOrder.settlementNote}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap justify-center gap-2 pt-2">
+                    <Link
+                      to="/patient/payments"
+                      className="px-4 py-2 bg-medblue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5"
+                    >
+                      <CreditCard className="w-3.5 h-3.5" />
+                      <span>Pay Online via Razorpay</span>
+                    </Link>
+                    <Link
+                      to="/patient/orders"
+                      className="px-4 py-2 bg-teal-600 text-white rounded-xl text-xs font-bold"
+                    >
+                      Track Order
+                    </Link>
+                  </div>
                 </div>
               ) : cart.length === 0 ? (
                 <div className="text-center py-10 space-y-2">
                   <Pill className="w-10 h-10 text-slate-300 mx-auto" />
                   <p className="text-sm font-bold text-slate-700">Your cart is currently empty</p>
-                  <p className="text-xs text-slate-400">Add medicines from the marketplace to place an order</p>
+                  <p className="text-xs text-slate-400">Select a pharmacy offer from any medicine card to start an order</p>
                 </div>
               ) : (
                 <form onSubmit={handleCheckout} className="space-y-4">
-                  {/* Cart Items List */}
                   <div className="space-y-2 divide-y divide-slate-100">
-                    {cart.map(item => (
+                    {cart.map((item) => (
                       <div key={item.medicineId} className="pt-2 flex items-center justify-between">
                         <div>
                           <div className="text-xs font-bold text-slate-900">{item.medicineName}</div>
@@ -419,7 +529,6 @@ export const MedicineMarketplacePage: React.FC = () => {
                     ))}
                   </div>
 
-                  {/* Fulfillment Choice */}
                   <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-2">
                     <label className="block text-xs font-bold text-slate-700">Fulfillment Method</label>
                     <div className="grid grid-cols-2 gap-2">
@@ -430,7 +539,7 @@ export const MedicineMarketplacePage: React.FC = () => {
                           deliveryType === 'DELIVERY' ? 'bg-teal-600 text-white border-teal-600 shadow-xs' : 'bg-white text-slate-700 border-slate-200'
                         }`}
                       >
-                        Home Delivery (10-45 mins)
+                        Home Delivery
                       </button>
                       <button
                         type="button"
@@ -450,65 +559,42 @@ export const MedicineMarketplacePage: React.FC = () => {
                           type="text"
                           required
                           value={deliveryAddress}
-                          onChange={e => setDeliveryAddress(e.target.value)}
+                          onChange={(e) => setDeliveryAddress(e.target.value)}
                           className="w-full p-2 bg-white border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-teal-500"
                         />
                       </div>
                     )}
                   </div>
 
-                  {/* Prescription Upload if required */}
                   {hasPrescriptionItems && (
                     <div className="p-3.5 bg-rose-50/60 border border-rose-200 rounded-2xl space-y-2">
                       <div className="flex items-center gap-1.5 text-xs font-bold text-rose-900">
                         <ShieldAlert className="w-4 h-4 text-rose-600" />
                         <span>Prescription Upload Mandatory (Schedule H)</span>
                       </div>
-                      <p className="text-[11px] text-rose-700">
-                        Your cart contains prescription items. Upload a doctor's digital prescription for pharmacist verification before dispensing.
-                      </p>
                       <input
                         type="file"
-                        accept=".pdf,image/png,image/jpeg"
-                        onChange={e => setPrescriptionFile(e.target.files?.[0] || null)}
-                        className="w-full text-xs text-slate-600 file:mr-2 file:py-1 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-rose-600 file:text-white hover:file:bg-rose-700 cursor-pointer"
+                        accept=".pdf,.jpg,.jpeg,.png"
+                        onChange={(e) => setPrescriptionFile(e.target.files?.[0] || null)}
+                        className="w-full text-xs text-slate-600"
                       />
                     </div>
                   )}
 
-                  {/* Pricing Total */}
-                  <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-1.5 text-xs">
-                    <div className="flex justify-between text-slate-600">
-                      <span>Subtotal</span>
-                      <span>₹{totalCartAmount.toFixed(2)}</span>
+                  <div className="pt-2 border-t border-slate-200 flex items-center justify-between">
+                    <div>
+                      <span className="text-[11px] text-slate-500 block">Order Total</span>
+                      <span className="text-lg font-black text-slate-900">₹{totalCartAmount.toFixed(2)}</span>
                     </div>
-                    <div className="flex justify-between text-slate-600">
-                      <span>Delivery & Handling</span>
-                      <span className="text-emerald-700 font-bold">FREE</span>
-                    </div>
-                    <div className="flex justify-between text-sm font-bold text-slate-900 border-t border-slate-200 pt-1.5">
-                      <span>Total Payable</span>
-                      <span className="text-teal-700 text-base font-black">₹{totalCartAmount.toFixed(2)}</span>
-                    </div>
-                  </div>
 
-                  <button
-                    type="submit"
-                    disabled={orderSubmitting || (hasPrescriptionItems && !prescriptionFile)}
-                    className="w-full py-3 px-4 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold shadow-md flex items-center justify-center gap-2 transition-all disabled:opacity-50"
-                  >
-                    {orderSubmitting ? (
-                      <>
-                        <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                        <span>Reserving Stock & Placing Order...</span>
-                      </>
-                    ) : (
-                      <>
-                        <span>Place Order & Reserve Stock</span>
-                        <ArrowRight className="w-4 h-4" />
-                      </>
-                    )}
-                  </button>
+                    <button
+                      type="submit"
+                      disabled={orderSubmitting}
+                      className="px-5 py-2.5 bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold shadow-md"
+                    >
+                      {orderSubmitting ? 'Reserving Stock...' : 'Reserve & Place Order'}
+                    </button>
+                  </div>
                 </form>
               )}
             </div>

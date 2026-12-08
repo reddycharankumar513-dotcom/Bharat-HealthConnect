@@ -1,57 +1,53 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { api } from '../../services/api';
 import { useApp } from '../../context/AppContext';
-import { mockDoctors } from '../../data/mockDoctors';
-import { 
-  Clock, 
-  Calendar, 
-  Save, 
-  CheckCircle2, 
-  Plus, 
-  Trash2,
-  AlertCircle
-} from 'lucide-react';
+import { Clock, Calendar, Save, Plus, Trash2 } from 'lucide-react';
 
 export const DoctorAvailabilityPage: React.FC = () => {
   const { showToast } = useApp();
-  const doctor = mockDoctors[0];
-
-  const [activeDays, setActiveDays] = useState<Record<string, boolean>>({
-    Monday: true,
-    Tuesday: true,
-    Wednesday: true,
-    Thursday: true,
-    Friday: true,
-    Saturday: false,
-    Sunday: false,
-  });
-
-  const [slots, setSlots] = useState<string[]>([...doctor.availableSlots]);
+  const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const [selectedDays, setSelectedDays] = useState<string[]>(['Mon', 'Tue', 'Wed', 'Thu', 'Fri']);
+  const [slots, setSlots] = useState<string[]>(['09:30 AM', '10:30 AM', '11:30 AM', '02:30 PM', '04:00 PM']);
   const [newSlot, setNewSlot] = useState('');
-  const [bufferMins, setBufferMins] = useState(15);
+  const [doctorName, setDoctorName] = useState('Doctor OPD Schedule');
 
-  const toggleDay = (day: string) => {
-    setActiveDays(prev => ({ ...prev, [day]: !prev[day] }));
+  useEffect(() => {
+    api.get('/appointments/doctors/me').then(res => {
+      if (res.success && res.doctor) {
+        setDoctorName(`${res.doctor.user?.fullName} • ${res.doctor.hospital?.name || 'Hospital'}`);
+        if (res.doctor.availableDays) {
+          setSelectedDays(res.doctor.availableDays.split(',').map((s: string) => s.trim()).filter(Boolean));
+        }
+        if (res.doctor.availableSlots) {
+          setSlots(res.doctor.availableSlots.split(',').map((s: string) => s.trim()).filter(Boolean));
+        }
+      }
+    });
+  }, []);
+
+  const toggleDay = (d: string) => {
+    setSelectedDays(prev => (prev.includes(d) ? prev.filter(x => x !== d) : [...prev, d]));
   };
 
   const handleAddSlot = () => {
     if (!newSlot.trim()) return;
-    if (slots.includes(newSlot.trim())) {
-      showToast('This time slot is already added', 'warning');
-      return;
+    if (!slots.includes(newSlot.trim())) {
+      setSlots(prev => [...prev, newSlot.trim()]);
+      setNewSlot('');
     }
-    setSlots(prev => [...prev, newSlot.trim()].sort());
-    setNewSlot('');
-    showToast('Time slot added', 'success');
   };
 
-  const handleRemoveSlot = (slot: string) => {
-    setSlots(prev => prev.filter(s => s !== slot));
-    showToast('Time slot removed', 'info');
-  };
-
-  const handleSaveSchedule = (e: React.FormEvent) => {
+  const handleSaveSchedule = async (e: React.FormEvent) => {
     e.preventDefault();
-    showToast('Consultation schedule & slot availability updated successfully!', 'success');
+    const res = await api.patch('/appointments/doctors/availability', {
+      availableDays: selectedDays,
+      availableSlots: slots
+    });
+    if (res.success) {
+      showToast('OPD slot availability saved to database!', 'success');
+    } else {
+      showToast(res.message || 'Sign in as Doctor to persist availability changes.', 'warning');
+    }
   };
 
   return (
@@ -61,85 +57,58 @@ export const DoctorAvailabilityPage: React.FC = () => {
           <Clock className="w-6 h-6 text-teal-600" />
           OPD Slot & Availability Management
         </h1>
-        <p className="text-xs text-slate-500 mt-1">
-          Configure daily working days, available consultation time slots, and OPD buffer times for Apollo Health City
-        </p>
+        <p className="text-xs text-slate-500 mt-1">{doctorName}</p>
       </div>
 
       <form onSubmit={handleSaveSchedule} className="space-y-6">
-        {/* Working Days Selector */}
         <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-card space-y-4">
           <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
             <Calendar className="w-4 h-4 text-teal-600" />
             Weekly OPD Working Days
           </h2>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
-            {Object.entries(activeDays).map(([day, isAvailable]) => (
-              <button
-                key={day}
-                type="button"
-                onClick={() => toggleDay(day)}
-                className={`p-3 rounded-2xl border text-center transition-all ${
-                  isAvailable
-                    ? 'bg-teal-50 border-teal-500 text-teal-900 font-bold shadow-2xs'
-                    : 'bg-slate-50 border-slate-200 text-slate-400 font-medium'
-                }`}
-              >
-                <span className="block text-xs">{day.slice(0, 3)}</span>
-                <span className="text-[10px] block mt-1">
-                  {isAvailable ? 'Available' : 'Day Off'}
-                </span>
-              </button>
-            ))}
+          <div className="grid grid-cols-3 sm:grid-cols-7 gap-2.5">
+            {days.map(day => {
+              const active = selectedDays.includes(day);
+              return (
+                <button
+                  key={day}
+                  type="button"
+                  onClick={() => toggleDay(day)}
+                  className={`p-3 rounded-2xl border text-center transition-all ${
+                    active ? 'bg-teal-50 border-teal-500 text-teal-900 font-bold' : 'bg-slate-50 border-slate-200 text-slate-400'
+                  }`}
+                >
+                  <span className="block text-xs">{day}</span>
+                  <span className="text-[10px] block mt-1">{active ? 'Open' : 'Off'}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        {/* Available Time Slots */}
         <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-card space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <Clock className="w-4 h-4 text-teal-600" />
-                Active Consultation Time Slots
-              </h2>
-              <p className="text-xs text-slate-500">Slots published on patient booking directory</p>
+          <div className="flex items-center justify-between flex-wrap gap-3">
+            <h2 className="text-base font-bold text-slate-900">Consultation Time Slots</h2>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                placeholder="e.g. 05:30 PM"
+                value={newSlot}
+                onChange={e => setNewSlot(e.target.value)}
+                className="p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs"
+              />
+              <button type="button" onClick={handleAddSlot} className="px-3 py-2 bg-slate-900 text-white rounded-xl text-xs font-bold flex items-center gap-1">
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add</span>
+              </button>
             </div>
           </div>
 
-          {/* Add Slot */}
-          <div className="flex items-center gap-2 max-w-sm">
-            <input
-              type="text"
-              placeholder="e.g. 06:15 PM"
-              value={newSlot}
-              onChange={e => setNewSlot(e.target.value)}
-              className="p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs flex-1"
-            />
-            <button
-              type="button"
-              onClick={handleAddSlot}
-              className="px-3.5 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1 shadow-2xs"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Add</span>
-            </button>
-          </div>
-
-          {/* Slots List */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 pt-2">
+          <div className="flex flex-wrap gap-2">
             {slots.map(slot => (
-              <div
-                key={slot}
-                className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between text-xs font-bold text-slate-800"
-              >
+              <div key={slot} className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold flex items-center gap-2">
                 <span>{slot}</span>
-                <button
-                  type="button"
-                  onClick={() => handleRemoveSlot(slot)}
-                  className="text-slate-400 hover:text-rose-600 p-1 rounded transition-colors"
-                  title="Remove Slot"
-                >
+                <button type="button" onClick={() => setSlots(prev => prev.filter(s => s !== slot))} className="text-slate-400 hover:text-rose-600">
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
               </div>
@@ -147,48 +116,10 @@ export const DoctorAvailabilityPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Buffer & Capacity */}
-        <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-card space-y-4">
-          <h2 className="text-base font-bold text-slate-900">Consultation Session Parameters</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Consultation Buffer Time
-              </label>
-              <select
-                value={bufferMins}
-                onChange={e => setBufferMins(Number(e.target.value))}
-                className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-800"
-              >
-                <option value={10}>10 Minutes per patient</option>
-                <option value={15}>15 Minutes per patient</option>
-                <option value={20}>20 Minutes per patient</option>
-                <option value={30}>30 Minutes per patient</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Max In-Person Patients / Day
-              </label>
-              <input
-                type="number"
-                defaultValue={25}
-                className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-800"
-              />
-            </div>
-          </div>
-        </div>
-
-        <div className="flex justify-end">
-          <button
-            type="submit"
-            className="px-6 py-2.5 bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs sm:text-sm rounded-xl shadow-md transition-all flex items-center gap-2"
-          >
-            <Save className="w-4 h-4" />
-            <span>Save Availability Settings</span>
-          </button>
-        </div>
+        <button type="submit" className="px-6 py-3 bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs rounded-xl shadow-md flex items-center gap-2">
+          <Save className="w-4 h-4" />
+          <span>Save Schedule</span>
+        </button>
       </form>
     </div>
   );

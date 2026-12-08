@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../../services/api';
+import { useApp } from '../../context/AppContext';
 import { 
   Package, 
   Clock, 
@@ -38,6 +39,7 @@ interface OrderItem {
 }
 
 export const MedicineOrdersPage: React.FC = () => {
+  const { showToast } = useApp();
   const [orders, setOrders] = useState<OrderItem[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -190,10 +192,40 @@ export const MedicineOrdersPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Total Summary */}
-              <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-                <span className="text-xs text-slate-500">Total Billed (Inc. Taxes & Delivery)</span>
-                <span className="text-base font-black text-teal-700">₹{order.totalAmount.toFixed(2)}</span>
+              {/* Total Summary & Actions */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                <div>
+                  <span className="text-xs text-slate-500 block">Total Billed</span>
+                  <span className="text-base font-black text-teal-700">₹{order.totalAmount.toFixed(2)}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  {((order as any).paymentStatus === 'PENDING' || !(order as any).paymentStatus) &&
+                    !['CANCELLED', 'REJECTED'].includes(order.status) && (
+                      <a
+                        href="/patient/payments"
+                        className="px-3 py-1.5 bg-medblue-700 hover:bg-medblue-800 text-white rounded-xl text-[11px] font-bold"
+                      >
+                        Pay via Razorpay
+                      </a>
+                    )}
+                  {['PENDING', 'PHARMACY_REVIEW'].includes(order.status) && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await api.patch(`/marketplace/orders/${order.id}/cancel`, {});
+                        if (res.success) {
+                          showToast(res.message || 'Order cancelled & stock released', 'success');
+                          fetchOrders();
+                        } else {
+                          showToast(res.message || 'Could not cancel order', 'error');
+                        }
+                      }}
+                      className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-[11px] font-bold"
+                    >
+                      Cancel & Release Stock
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           ))

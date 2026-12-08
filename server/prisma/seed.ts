@@ -1,5 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
+import { ROLE_MATRIX } from '../src/config/rbac.js';
 
 const prisma = new PrismaClient();
 
@@ -2681,17 +2682,1078 @@ async function main() {
     ]
   });
 
+  // 14. Phase 1 RBAC Roles, Permissions, Organizations, Branches & Additional Role Accounts
+  console.log('🔐 Seeding 15-Role RBAC Matrix, Organizations & Extended Role Accounts...');
+
+  // Seed Permissions & RoleDefinitions
+  for (const roleMeta of Object.values(ROLE_MATRIX)) {
+    const roleDef = await prisma.roleDefinition.upsert({
+      where: { code: roleMeta.code },
+      update: { name: roleMeta.name, description: roleMeta.description, isPrivileged: roleMeta.isPrivileged },
+      create: {
+        code: roleMeta.code,
+        name: roleMeta.name,
+        description: roleMeta.description,
+        isPrivileged: roleMeta.isPrivileged
+      }
+    });
+
+    for (const permCode of roleMeta.permissions) {
+      const moduleName = permCode.split('.')[0] || 'core';
+      const perm = await prisma.permission.upsert({
+        where: { code: permCode },
+        update: { module: moduleName },
+        create: {
+          code: permCode,
+          module: moduleName,
+          description: `Permission for ${permCode}`
+        }
+      });
+
+      await prisma.rolePermission.upsert({
+        where: { roleId_permissionId: { roleId: roleDef.id, permissionId: perm.id } },
+        update: {},
+        create: {
+          roleId: roleDef.id,
+          permissionId: perm.id
+        }
+      });
+    }
+  }
+
+  // Seed Organizations
+  const orgHospital1 = await prisma.organization.upsert({
+    where: { registrationCode: 'ORG-AIIMS-HYD-01' },
+    update: { hospitalId: hospital1.id },
+    create: {
+      name: hospital1.name,
+      type: 'HOSPITAL',
+      registrationCode: 'ORG-AIIMS-HYD-01',
+      licenseNumber: 'NABH-TS-HYD-001',
+      verificationStatus: 'VERIFIED',
+      city: hospital1.city,
+      state: hospital1.state,
+      address: hospital1.address,
+      phone: hospital1.phone,
+      hospitalId: hospital1.id,
+      isActive: true
+    }
+  });
+
+  const orgPharmacy1 = await prisma.organization.upsert({
+    where: { registrationCode: 'ORG-PHARM-HYD-01' },
+    update: { pharmacyId: pharmacy1.id },
+    create: {
+      name: pharmacy1.name,
+      type: 'PHARMACY',
+      registrationCode: 'ORG-PHARM-HYD-01',
+      licenseNumber: pharmacy1.licenseNumber,
+      verificationStatus: 'VERIFIED',
+      city: pharmacy1.city,
+      state: pharmacy1.state,
+      address: pharmacy1.address,
+      phone: pharmacy1.phone,
+      pharmacyId: pharmacy1.id,
+      isActive: true
+    }
+  });
+
+  const orgLab1 = await prisma.organization.upsert({
+    where: { registrationCode: 'ORG-LAB-HYD-01' },
+    update: { laboratoryId: lab1.id },
+    create: {
+      name: lab1.name,
+      type: 'LABORATORY',
+      registrationCode: 'ORG-LAB-HYD-01',
+      licenseNumber: lab1.licenseNumber,
+      verificationStatus: 'VERIFIED',
+      city: lab1.city,
+      state: lab1.state,
+      address: lab1.address,
+      phone: lab1.phone,
+      laboratoryId: lab1.id,
+      isActive: true
+    }
+  });
+
+  const orgAmbulance = await prisma.organization.upsert({
+    where: { registrationCode: 'ORG-AMB-HYD-01' },
+    update: {},
+    create: {
+      name: '108 EMRI Telangana Rapid Ambulance Fleet',
+      type: 'AMBULANCE_ORG',
+      registrationCode: 'ORG-AMB-HYD-01',
+      licenseNumber: 'TS-EMRI-AMB-108',
+      verificationStatus: 'VERIFIED',
+      city: 'Hyderabad',
+      state: 'Telangana',
+      phone: '108',
+      isActive: true
+    }
+  });
+
+  const orgBloodBank = await prisma.organization.upsert({
+    where: { registrationCode: 'ORG-BB-HYD-01' },
+    update: {},
+    create: {
+      name: 'Red Cross Central Blood Bank Telangana',
+      type: 'BLOOD_BANK',
+      registrationCode: 'ORG-BB-HYD-01',
+      licenseNumber: 'SBTC-TS-BB-2024-09',
+      verificationStatus: 'VERIFIED',
+      city: 'Hyderabad',
+      state: 'Telangana',
+      phone: '+91 40 2763 3087',
+      isActive: true
+    }
+  });
+
+  const orgInsurance = await prisma.organization.upsert({
+    where: { registrationCode: 'ORG-INS-NHA-01' },
+    update: {},
+    create: {
+      name: 'National Health Claims Exchange & TPA Desk',
+      type: 'INSURANCE_PROVIDER',
+      registrationCode: 'ORG-INS-NHA-01',
+      licenseNumber: 'IRDAI-TPA-2024-112',
+      verificationStatus: 'VERIFIED',
+      city: 'New Delhi',
+      state: 'Delhi',
+      phone: '14555',
+      isActive: true
+    }
+  });
+
+  // Seed Hospital Branches
+  const mainBranch = await prisma.hospitalBranch.upsert({
+    where: { hospitalId_code: { hospitalId: hospital1.id, code: 'HYD-MAIN' } },
+    update: {},
+    create: {
+      hospitalId: hospital1.id,
+      name: 'AIIMS Bibinagar Main Campus',
+      code: 'HYD-MAIN',
+      address: 'Bibinagar, Rangareddy District',
+      city: 'Hyderabad',
+      state: 'Telangana',
+      pincode: '508126',
+      phone: '+91 40 2345 6789',
+      operatingHours: '24x7'
+    }
+  });
+
+  await prisma.hospitalBranch.upsert({
+    where: { hospitalId_code: { hospitalId: hospital1.id, code: 'HYD-OPD-WEST' } },
+    update: {},
+    create: {
+      hospitalId: hospital1.id,
+      name: 'AIIMS Outreach OPD & Diagnostic Annex',
+      code: 'HYD-OPD-WEST',
+      address: 'Gachibowli Medical Corridor',
+      city: 'Hyderabad',
+      state: 'Telangana',
+      pincode: '500032',
+      phone: '+91 40 2345 6790',
+      operatingHours: '08:00 AM - 08:00 PM'
+    }
+  });
+
+  // Link existing Hospital Admin & Pharmacist to their Organizations
+  await prisma.user.update({
+    where: { id: hospAdminUser.id },
+    data: { organizationId: orgHospital1.id, branchId: mainBranch.id }
+  });
+
+  await prisma.user.update({
+    where: { id: pharmacistUser.id },
+    data: { organizationId: orgPharmacy1.id }
+  });
+
+  await prisma.user.update({
+    where: { id: labAdminUser.id },
+    data: { organizationId: orgLab1.id }
+  });
+
+  // Seed 6 New Role Demo Accounts
+  await prisma.user.upsert({
+    where: { email: 'receptionist@aiims-hyd.in' },
+    update: { organizationId: orgHospital1.id, branchId: mainBranch.id },
+    create: {
+      email: 'receptionist@aiims-hyd.in',
+      phone: '+91 98765 00021',
+      passwordHash: defaultPassword,
+      fullName: 'Lakshmi Narasimha (OPD Front Desk Receptionist)',
+      role: 'HOSPITAL_RECEPTIONIST',
+      status: 'ACTIVE',
+      organizationId: orgHospital1.id,
+      branchId: mainBranch.id,
+      city: 'Hyderabad',
+      state: 'Telangana',
+      hospitalStaff: {
+        create: {
+          hospitalId: hospital1.id,
+          department: 'Front Desk & Token Registration',
+          designation: 'Senior OPD Receptionist',
+          shift: 'Morning (08:00 AM - 04:00 PM)'
+        }
+      }
+    }
+  });
+
+  await prisma.user.upsert({
+    where: { email: 'nurse@aiims-hyd.in' },
+    update: { organizationId: orgHospital1.id, branchId: mainBranch.id },
+    create: {
+      email: 'nurse@aiims-hyd.in',
+      phone: '+91 98765 00022',
+      passwordHash: defaultPassword,
+      fullName: 'Sister Anitha Joseph, RN (Critical Care Nurse)',
+      role: 'NURSE',
+      status: 'ACTIVE',
+      organizationId: orgHospital1.id,
+      branchId: mainBranch.id,
+      city: 'Hyderabad',
+      state: 'Telangana',
+      hospitalStaff: {
+        create: {
+          hospitalId: hospital1.id,
+          department: 'Critical Care ICU',
+          designation: 'Senior ICU Nursing Officer',
+          shift: 'Morning (07:00 AM - 03:00 PM)'
+        }
+      }
+    }
+  });
+
+  await prisma.user.upsert({
+    where: { email: 'pharmacy.admin@bharathealth.in' },
+    update: { organizationId: orgPharmacy1.id },
+    create: {
+      email: 'pharmacy.admin@bharathealth.in',
+      phone: '+91 98765 00023',
+      passwordHash: defaultPassword,
+      fullName: 'Raghavendra Rao (Pharmacy Chain Director)',
+      role: 'PHARMACY_ADMIN',
+      status: 'ACTIVE',
+      organizationId: orgPharmacy1.id,
+      city: 'Hyderabad',
+      state: 'Telangana',
+      pharmacistProfile: {
+        create: {
+          pharmacyId: pharmacy1.id,
+          regNumber: 'TS-PCI-ADMIN-2024',
+          qualification: 'M.Pharm, Pharmacy Operations Director'
+        }
+      }
+    }
+  });
+
+  await prisma.user.upsert({
+    where: { email: 'ambulance@bharathealth.in' },
+    update: { organizationId: orgAmbulance.id },
+    create: {
+      email: 'ambulance@bharathealth.in',
+      phone: '+91 98765 00024',
+      passwordHash: defaultPassword,
+      fullName: 'Vikram Singh (108 ALS Ambulance Fleet Operator)',
+      role: 'AMBULANCE_OPERATOR',
+      status: 'ACTIVE',
+      organizationId: orgAmbulance.id,
+      city: 'Hyderabad',
+      state: 'Telangana'
+    }
+  });
+
+  await prisma.user.upsert({
+    where: { email: 'bloodbank@bharathealth.in' },
+    update: { organizationId: orgBloodBank.id },
+    create: {
+      email: 'bloodbank@bharathealth.in',
+      phone: '+91 98765 00025',
+      passwordHash: defaultPassword,
+      fullName: 'Dr. Kavitha Deshmukh (Blood Bank Officer)',
+      role: 'BLOOD_BANK_ADMIN',
+      status: 'ACTIVE',
+      organizationId: orgBloodBank.id,
+      city: 'Hyderabad',
+      state: 'Telangana'
+    }
+  });
+
+  await prisma.user.upsert({
+    where: { email: 'insurance@bharathealth.in' },
+    update: { organizationId: orgInsurance.id },
+    create: {
+      email: 'insurance@bharathealth.in',
+      phone: '+91 98765 00026',
+      passwordHash: defaultPassword,
+      fullName: 'Anil Kulkarni (PM-JAY & TPA Claims Administrator)',
+      role: 'INSURANCE_ADMIN',
+      status: 'ACTIVE',
+      organizationId: orgInsurance.id,
+      city: 'New Delhi',
+      state: 'Delhi'
+    }
+  });
+
+  // 15. Phase 2 Hospital OS, Operation Theatres, Nursing, Consumables & Smart Queues
+  console.log('🏥 Seeding Phase 2 Hospital OS, OT, Nurse Tasks & Smart Queues...');
+  await prisma.queueToken.deleteMany();
+  await prisma.visitorLog.deleteMany();
+  await prisma.hospitalComplaint.deleteMany();
+  await prisma.consumableItem.deleteMany();
+  await prisma.nurseTask.deleteMany();
+  await prisma.staffAttendance.deleteMany();
+  await prisma.surgerySchedule.deleteMany();
+  await prisma.operationTheatre.deleteMany();
+  await prisma.hospitalServicePricing.deleteMany();
+  await prisma.hospitalDepartment.deleteMany();
+
+  const depts = [
+    { hospitalId: hospital1.id, name: 'Cardiology & Cath Lab', code: 'CARD-01', headDoctorName: 'Dr. Arvind Swaminathan', floor: '1st Floor', phone: '+91 40 2345 6701' },
+    { hospitalId: hospital1.id, name: 'Pulmonology & Sleep Lab', code: 'PULM-02', headDoctorName: 'Dr. Ananya Reddy', floor: '2nd Floor', phone: '+91 40 2345 6702' },
+    { hospitalId: hospital1.id, name: 'Emergency & Trauma Casualty', code: 'EMER-03', headDoctorName: 'Dr. Vikram Chandra', floor: 'Ground Floor', phone: '108' },
+    { hospitalId: hospital1.id, name: 'General & Laparoscopic Surgery', code: 'SURG-04', headDoctorName: 'Dr. S. Raghavendra', floor: '2nd Floor, Wing B', phone: '+91 40 2345 6704' }
+  ];
+  for (const d of depts) {
+    await prisma.hospitalDepartment.create({ data: d });
+  }
+
+  await prisma.hospitalServicePricing.createMany({
+    data: [
+      { hospitalId: hospital1.id, department: 'Cardiology', serviceName: 'Interventional Cardiology OPD Consultation', category: 'OPD', priceINR: 700, taxRate: 0 },
+      { hospitalId: hospital1.id, department: 'Cardiology', serviceName: '12-Lead ECG & Echocardiogram', category: 'DIAGNOSTIC', priceINR: 1500, taxRate: 0 },
+      { hospitalId: hospital1.id, department: 'General Surgery', serviceName: 'Laparoscopic Cholecystectomy Package', category: 'OT', priceINR: 38000, taxRate: 5 },
+      { hospitalId: hospital1.id, department: 'Critical Care', serviceName: 'ICU Bed & Ventilator Monitoring (Per Day)', category: 'IPD', priceINR: 4500, taxRate: 0 }
+    ]
+  });
+
+  const ot1 = await prisma.operationTheatre.create({
+    data: {
+      hospitalId: hospital1.id,
+      name: 'Modular Cardiac & Cath OT-1',
+      code: 'OT-01',
+      floor: '2nd Floor, Surgical Wing',
+      specialty: 'Cardiothoracic & Vascular',
+      status: 'IN_SURGERY',
+      equipmentSummary: 'Dräger Perseus A500 Anesthesia, Siemens Artis Cath C-Arm, Heart-Lung Bypass Pump'
+    }
+  });
+
+  const ot2 = await prisma.operationTheatre.create({
+    data: {
+      hospitalId: hospital1.id,
+      name: 'Laparoscopic & General OT-2',
+      code: 'OT-02',
+      floor: '2nd Floor, Surgical Wing',
+      specialty: 'Minimal Access Surgery',
+      status: 'AVAILABLE',
+      equipmentSummary: 'Karl Storz 4K Laparoscopy Tower, Harmonic Scalpel, LED Shadowless Lamps'
+    }
+  });
+
+  const ot3 = await prisma.operationTheatre.create({
+    data: {
+      hospitalId: hospital1.id,
+      name: 'Emergency Trauma & Ortho OT-3',
+      code: 'OT-03',
+      floor: 'Ground Floor, Trauma Wing',
+      specialty: 'Orthopedic & Emergency Trauma',
+      status: 'STERILIZATION',
+      equipmentSummary: 'C-Arm Fluoroscopy, Orthopedic Traction Table, Rapid Blood Infuser'
+    }
+  });
+
+  const todayStr = new Date().toISOString().split('T')[0];
+  await prisma.surgerySchedule.createMany({
+    data: [
+      {
+        hospitalId: hospital1.id,
+        theatreId: ot1.id,
+        patientName: 'Srinivas Rao M.',
+        surgeonName: 'Dr. Arvind Swaminathan',
+        anesthetistName: 'Dr. P. Madhavi (Cardiac Anesthesia)',
+        procedureName: 'Coronary Artery Bypass Grafting (Off-Pump CABG)',
+        scheduledDate: todayStr,
+        startTime: '09:00 AM',
+        endTime: '01:00 PM',
+        priority: 'URGENT',
+        status: 'IN_PROGRESS',
+        preOpChecklist: 'Blood cross-match 4 units PRBC confirmed; NPO verified; consent signed.',
+        equipmentNotes: 'Bypass pump standby'
+      },
+      {
+        hospitalId: hospital1.id,
+        theatreId: ot2.id,
+        patientName: 'Meera Sharma',
+        patientId: patientProfile2?.id,
+        surgeonName: 'Dr. S. Raghavendra',
+        anesthetistName: 'Dr. K. Harish',
+        procedureName: 'Diagnostic Bronchoscopy & Biopsy',
+        scheduledDate: todayStr,
+        startTime: '02:30 PM',
+        endTime: '04:00 PM',
+        priority: 'ELECTIVE',
+        status: 'PRE_OP',
+        preOpChecklist: 'Chest CT reviewed; coagulation profile normal.',
+        equipmentNotes: 'Fiberoptic video bronchoscope'
+      },
+      {
+        hospitalId: hospital1.id,
+        theatreId: ot3.id,
+        patientName: 'Ramesh Babu K.',
+        surgeonName: 'Dr. Vikram Chandra',
+        anesthetistName: 'Dr. P. Madhavi',
+        procedureName: 'ORIF Tibial Fracture Fixation',
+        scheduledDate: todayStr,
+        startTime: '04:30 PM',
+        endTime: '06:30 PM',
+        priority: 'EMERGENCY',
+        status: 'SCHEDULED',
+        preOpChecklist: 'TetVac & IV Cefuroxime administered.',
+        equipmentNotes: 'Titanium locking plate tray sterilized'
+      }
+    ]
+  });
+
+  await prisma.staffAttendance.createMany({
+    data: [
+      { hospitalId: hospital1.id, staffName: 'Lakshmi Narasimha', role: 'HOSPITAL_RECEPTIONIST', department: 'Front Desk', shift: 'Morning (08:00 - 16:00)', date: todayStr, status: 'ON_DUTY' },
+      { hospitalId: hospital1.id, staffName: 'Sister Anitha Joseph, RN', role: 'NURSE', department: 'Critical Care ICU', shift: 'Morning (07:00 - 15:00)', date: todayStr, status: 'ON_DUTY' },
+      { hospitalId: hospital1.id, staffName: 'Priya Sundaram', role: 'HOSPITAL_STAFF', department: 'Admissions Desk', shift: 'Morning (08:00 - 16:00)', date: todayStr, status: 'ON_DUTY' }
+    ]
+  });
+
+  await prisma.nurseTask.createMany({
+    data: [
+      {
+        hospitalId: hospital1.id,
+        patientName: 'Charan Kumar Reddy',
+        patientId: patientProfile1?.id,
+        bedNumber: 'ICU-101-A',
+        assignedNurse: 'Sister Anitha Joseph, RN',
+        title: 'Post-PCI Hemodynamic Vitals & Troponin Draw',
+        category: 'VITALS',
+        priority: 'HIGH',
+        status: 'IN_PROGRESS',
+        vitalsSnapshot: JSON.stringify({ bp: '126/80 mmHg', hr: '74 bpm', spo2: '99%', temp: '98.4°F' }),
+        dueTime: '02:00 PM'
+      },
+      {
+        hospitalId: hospital1.id,
+        patientName: 'Meera Sharma',
+        patientId: patientProfile2?.id,
+        bedNumber: 'ICU-102-A',
+        assignedNurse: 'Sister Anitha Joseph, RN',
+        title: 'Nebulized Bronchodilator & BiPAP Mask Check',
+        category: 'MEDICATION',
+        priority: 'HIGH',
+        status: 'PENDING',
+        vitalsSnapshot: JSON.stringify({ bp: '118/76 mmHg', hr: '88 bpm', spo2: '95%', temp: '98.8°F' }),
+        dueTime: '02:30 PM'
+      }
+    ]
+  });
+
+  await prisma.consumableItem.createMany({
+    data: [
+      { hospitalId: hospital1.id, name: 'Sterile Nitrile Examination Gloves (Box of 100)', sku: 'CON-GLV-100', category: 'PPE', quantity: 180, unit: 'Boxes', minThreshold: 40, status: 'IN_STOCK' },
+      { hospitalId: hospital1.id, name: 'Ringer Lactate IV Fluid 500ml', sku: 'CON-IV-RL500', category: 'IV_FLUID', quantity: 18, unit: 'Bottles', minThreshold: 30, status: 'LOW_STOCK' },
+      { hospitalId: hospital1.id, name: 'Sterile Central Venous Catheter Kit (Triple Lumen)', sku: 'CON-CVC-03', category: 'SURGICAL_KIT', quantity: 24, unit: 'Kits', minThreshold: 10, status: 'IN_STOCK' }
+    ]
+  });
+
+  await prisma.hospitalComplaint.createMany({
+    data: [
+      {
+        hospitalId: hospital1.id,
+        ticketNumber: 'GRV-2026-1001',
+        patientName: 'Narayana Reddy',
+        patientPhone: '+91 98765 43299',
+        department: 'Cardiology OPD',
+        category: 'WAIT_TIME',
+        description: 'Afternoon echo reporting queue exceeded 35 minutes due to probe recalibration.',
+        priority: 'MEDIUM',
+        status: 'IN_REVIEW'
+      },
+      {
+        hospitalId: hospital1.id,
+        ticketNumber: 'GRV-2026-1002',
+        patientName: 'Anjali Verma',
+        patientPhone: '+91 98765 43288',
+        department: 'Billing Desk',
+        category: 'BILLING',
+        description: 'Requested split receipt printout for PM-JAY co-pay portion.',
+        priority: 'LOW',
+        status: 'RESOLVED',
+        resolutionNotes: 'Split receipt issued at Counter 2 and PDF mailed.',
+        resolvedBy: 'Priya Sundaram'
+      }
+    ]
+  });
+
+  await prisma.visitorLog.createMany({
+    data: [
+      {
+        hospitalId: hospital1.id,
+        visitorName: 'Kavitha Reddy',
+        visitorPhone: '+91 98765 43219',
+        relation: 'Spouse',
+        patientName: 'Charan Kumar Reddy',
+        wardOrBed: 'ICU-101-A',
+        passCode: 'VIS-88401',
+        status: 'CHECKED_IN'
+      },
+      {
+        hospitalId: hospital1.id,
+        visitorName: 'Rohan Sharma',
+        visitorPhone: '+91 98765 43220',
+        relation: 'Brother',
+        patientName: 'Meera Sharma',
+        wardOrBed: 'ICU-102-A',
+        passCode: 'VIS-88402',
+        status: 'CHECKED_IN'
+      }
+    ]
+  });
+
+  await prisma.queueToken.createMany({
+    data: [
+      {
+        hospitalId: hospital1.id,
+        patientId: patient1User.id,
+        patientName: 'Charan Kumar Reddy',
+        patientPhone: '+91 98765 43210',
+        queueType: 'OPD',
+        department: 'Cardiology',
+        tokenNumber: 'OPD-001',
+        position: 0,
+        priority: 'NORMAL',
+        status: 'CALLED',
+        estimatedWaitMins: 0,
+        calledBy: 'Lakshmi Narasimha',
+        counterNumber: 'Room 104 - Dr. Arvind Swaminathan',
+        calledAt: new Date()
+      },
+      {
+        hospitalId: hospital1.id,
+        patientName: 'Raghavendra Rao',
+        patientPhone: '+91 98765 11122',
+        queueType: 'OPD',
+        department: 'Cardiology',
+        tokenNumber: 'OPD-002',
+        position: 1,
+        priority: 'SENIOR_CITIZEN',
+        status: 'WAITING',
+        estimatedWaitMins: 10,
+        counterNumber: 'Room 104'
+      },
+      {
+        hospitalId: hospital1.id,
+        patientName: 'Emergency Trauma Case',
+        queueType: 'EMERGENCY_TRIAGE',
+        department: 'Emergency & Trauma',
+        tokenNumber: 'EMR-001',
+        position: 1,
+        priority: 'EMERGENCY',
+        triageLevel: 'RED',
+        status: 'IN_SERVICE',
+        estimatedWaitMins: 0,
+        calledBy: 'Sister Anitha Joseph, RN',
+        counterNumber: 'Resuscitation Bay 1'
+      },
+      {
+        hospitalId: hospital1.id,
+        patientId: patient1User.id,
+        patientName: 'Charan Kumar Reddy',
+        queueType: 'LAB',
+        department: 'Central Pathology',
+        tokenNumber: 'LAB-001',
+        position: 1,
+        priority: 'NORMAL',
+        status: 'WAITING',
+        estimatedWaitMins: 8,
+        counterNumber: 'Phlebotomy Bay 2'
+      },
+      {
+        hospitalId: hospital1.id,
+        patientName: 'Sita Devi',
+        queueType: 'PHARMACY',
+        department: 'Outpatient Pharmacy',
+        tokenNumber: 'PHM-001',
+        position: 1,
+        priority: 'NORMAL',
+        status: 'WAITING',
+        estimatedWaitMins: 5,
+        counterNumber: 'Dispensing Window 1'
+      },
+      {
+        hospitalId: hospital1.id,
+        patientName: 'Kiran Kumar',
+        queueType: 'BILLING',
+        department: 'Accounts Counter',
+        tokenNumber: 'BIL-001',
+        position: 1,
+        priority: 'NORMAL',
+        status: 'WAITING',
+        estimatedWaitMins: 6,
+        counterNumber: 'Cashier Desk 2'
+      }
+    ]
+  });
+
+  // 16. Phase 3 Consultations, Prescriptions, Medical Records & Consent Audit
+  console.log('📋 Seeding Phase 3 Consultations, Prescriptions, PHR & Consent Audit...');
+  await prisma.recordAccessAudit.deleteMany();
+  await prisma.medicalRecord.deleteMany();
+  await prisma.prescriptionItem.deleteMany();
+  await prisma.prescription.deleteMany();
+  await prisma.consultation.deleteMany();
+
+  if (patientProfile1 && doctorProfile1) {
+    const completedAppt = await prisma.appointment.upsert({
+      where: {
+        doctorId_date_timeSlot: {
+          doctorId: doctorProfile1.id,
+          date: '2026-10-24',
+          timeSlot: '10:30 AM'
+        }
+      },
+      update: {},
+      create: {
+        patientId: patientProfile1.id,
+        doctorId: doctorProfile1.id,
+        hospitalId: hospital1.id,
+        date: '2026-10-24',
+        timeSlot: '10:30 AM',
+        status: 'Completed',
+        type: 'In-Person',
+        fee: 700,
+        paymentStatus: 'Paid',
+        symptoms: 'Intermittent exertional chest tightness and mild BP elevation',
+        consultationNotes: 'ECG sinus rhythm, BP 134/84 mmHg. Advised Lipid Profile, HbA1c, and Telma 40mg continuation.'
+      }
+    });
+
+    await prisma.appointment.upsert({
+      where: {
+        doctorId_date_timeSlot: {
+          doctorId: doctorProfile1.id,
+          date: '2026-12-10',
+          timeSlot: '11:30 AM'
+        }
+      },
+      update: {},
+      create: {
+        patientId: patientProfile1.id,
+        doctorId: doctorProfile1.id,
+        hospitalId: hospital1.id,
+        date: '2026-12-10',
+        timeSlot: '11:30 AM',
+        status: 'Scheduled',
+        type: 'Tele-Consultation',
+        fee: 700,
+        paymentStatus: 'Paid',
+        symptoms: 'Post-PCI lipid profile and medication review follow-up'
+      }
+    });
+
+    const consult1 = await prisma.consultation.create({
+      data: {
+        appointmentId: completedAppt.id,
+        patientId: patientProfile1.id,
+        doctorId: doctorProfile1.id,
+        hospitalId: hospital1.id,
+        chiefComplaint: 'Exertional chest tightness & borderline hypertension',
+        diagnosis: 'Essential Hypertension (Stage 1) — Stable Post-PCI',
+        clinicalNotes: 'BP 134/84 mmHg, HR 72 bpm. Continue dual antiplatelet & antihypertensive regimen. Fasting lipid panel ordered.',
+        vitalsJson: JSON.stringify({ bp: '134/84', hr: 72, spo2: 99 }),
+        followUpDate: '2026-12-10'
+      }
+    });
+
+    await prisma.prescription.create({
+      data: {
+        prescriptionNumber: 'RX-2026-0001',
+        consultationId: consult1.id,
+        appointmentId: completedAppt.id,
+        patientId: patientProfile1.id,
+        doctorId: doctorProfile1.id,
+        diagnosis: 'Essential Hypertension (Stage 1) — Stable Post-PCI',
+        instructions: 'Take antihypertensive every morning; avoid excess dietary sodium.',
+        validUntil: '2027-01-24',
+        status: 'ACTIVE',
+        items: {
+          create: [
+            {
+              medicineName: 'Telma 40mg Tablet',
+              dosage: '1 Tablet',
+              frequency: 'Once Daily (Morning)',
+              duration: '30 Days',
+              instructions: 'Take after breakfast'
+            },
+            {
+              medicineName: 'Ecosprin 75mg Tablet',
+              dosage: '1 Tablet',
+              frequency: 'Once Daily (Afternoon)',
+              duration: '30 Days',
+              instructions: 'Take after lunch'
+            }
+          ]
+        }
+      }
+    });
+
+    await prisma.medicalRecord.createMany({
+      data: [
+        {
+          patientId: patientProfile1.id,
+          recordType: 'CLINICAL_NOTE',
+          title: 'Cardiology Consultation Summary — Dr. Arvind Swaminathan',
+          summary: 'Essential Hypertension — Stable Post-PCI',
+          details: 'ECG normal sinus rhythm. Continue Telma 40mg OD. Next follow-up on 2026-12-10.',
+          doctorName: 'Dr. Arvind Swaminathan',
+          hospitalName: hospital1.name,
+          recordDate: '2026-10-24'
+        },
+        {
+          patientId: patientProfile1.id,
+          recordType: 'DISCHARGE_SUMMARY',
+          title: 'Inpatient Discharge Summary — Hypertensive Urgency',
+          summary: 'BP stabilized at 124/80 mmHg on discharge',
+          details: 'Discharged home with 30-day antihypertensive prescription and home BP diary.',
+          doctorName: 'Dr. Arvind Swaminathan',
+          hospitalName: hospital1.name,
+          recordDate: '2026-10-28'
+        }
+      ]
+    });
+
+    const consentExisting = await prisma.consentRecord.findFirst({
+      where: { patientId: patient1User.id, doctorId: doctor1User.id }
+    });
+    const consentRec =
+      consentExisting ||
+      (await prisma.consentRecord.create({
+        data: {
+          patientId: patient1User.id,
+          doctorId: doctor1User.id,
+          scope: 'ALL_RECORDS',
+          status: 'ACTIVE',
+          expiresAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000)
+        }
+      }));
+
+    await prisma.recordAccessAudit.create({
+      data: {
+        patientId: patientProfile1.id,
+        accessedByUserId: doctor1User.id,
+        accessedByName: 'Dr. Arvind Swaminathan',
+        accessedByRole: 'DOCTOR',
+        resourceType: 'PHR',
+        purpose: 'OPD Cardiology consultation chart review under active patient consent',
+        consentId: consentRec.id
+      }
+    });
+  }
+
+  // ==========================================
+  // PHASE 4 SEED DATA: GEOLOCATED PHARMACIES, LABS & MARKETPLACE PRICING
+  // ==========================================
+  console.log('💊 Seeding Phase 4 Geolocation, Pharmacy Price Comparisons & Marketplace Orders...');
+  const cityCoords: Record<string, { lat: number; lng: number }> = {
+    Hyderabad: { lat: 17.4156, lng: 78.4347 },
+    Bengaluru: { lat: 12.9716, lng: 77.5946 },
+    Mumbai: { lat: 19.076, lng: 72.8777 },
+    Delhi: { lat: 28.6139, lng: 77.209 },
+    'New Delhi': { lat: 28.5672, lng: 77.21 },
+    Panaji: { lat: 15.4542, lng: 73.8058 },
+  };
+
+  const allPharmacies = await prisma.pharmacy.findMany();
+  for (let idx = 0; idx < allPharmacies.length; idx++) {
+    const ph = allPharmacies[idx];
+    const base = cityCoords[ph.city] || { lat: 17.42, lng: 78.44 };
+    await prisma.pharmacy.update({
+      where: { id: ph.id },
+      data: {
+        lat: ph.lat ?? base.lat + idx * 0.015,
+        lng: ph.lng ?? base.lng + idx * 0.018,
+        serviceRadiusKm: 20,
+      },
+    });
+  }
+
+  const allLabs = await prisma.diagnosticLaboratory.findMany();
+  for (let idx = 0; idx < allLabs.length; idx++) {
+    const lab = allLabs[idx];
+    const base = cityCoords[lab.city] || { lat: 17.43, lng: 78.45 };
+    await prisma.diagnosticLaboratory.update({
+      where: { id: lab.id },
+      data: {
+        lat: lab.lat ?? base.lat + idx * 0.012,
+        lng: lab.lng ?? base.lng - idx * 0.014,
+        serviceRadiusKm: 25,
+      },
+    });
+  }
+
+  // Ensure every medicine has stock & pharmacy-wise pricing across at least 2 pharmacies when multiple exist
+  const medsForCompare = await prisma.medicine.findMany({ take: 10 });
+  for (const med of medsForCompare) {
+    for (let pIdx = 0; pIdx < Math.min(allPharmacies.length, 2); pIdx++) {
+      const ph = allPharmacies[pIdx];
+      const invExisting = await prisma.inventory.findUnique({
+        where: { pharmacyId_medicineId: { pharmacyId: ph.id, medicineId: med.id } },
+      });
+      const priceFactor = pIdx === 0 ? 1.0 : 0.94;
+      const customPrice = Math.round(med.unitPrice * priceFactor * 100) / 100;
+      if (invExisting) {
+        await prisma.inventory.update({
+          where: { id: invExisting.id },
+          data: { unitPrice: customPrice },
+        });
+      } else {
+        await prisma.inventory.create({
+          data: {
+            pharmacyId: ph.id,
+            medicineId: med.id,
+            totalQuantity: 180 + pIdx * 40,
+            reservedQuantity: 0,
+            lowStockThreshold: med.minThreshold,
+            unitPrice: customPrice,
+            status: 'IN_STOCK',
+          },
+        });
+      }
+    }
+  }
+
+  if (patientProfile1 && allPharmacies.length > 0 && medsForCompare.length > 1) {
+    const ph0 = allPharmacies[0];
+    const existingSeedOrder = await prisma.medicineOrder.findUnique({ where: { orderNumber: 'ORD-BHC-SEED-101' } });
+    if (!existingSeedOrder) {
+      const m0 = medsForCompare[0];
+      const total = Math.round(m0.unitPrice * 2 * 100) / 100;
+      const invRec = await prisma.invoice.create({
+        data: {
+          invoiceNumber: 'INV-PH-SEED-101',
+          patientId: patientProfile1.id,
+          category: 'PHARMACY',
+          subTotal: total,
+          totalAmount: total,
+          outstandingBalance: total,
+          status: 'PENDING',
+          notes: 'Seeded online pharmacy order ORD-BHC-SEED-101',
+          items: {
+            create: [{ serviceCategory: 'PHARMACY_MEDICINE', description: `${m0.name} × 2 (${ph0.name})`, quantity: 2, unitPrice: m0.unitPrice, totalPrice: total, taxRate: 0 }],
+          },
+        },
+      });
+      await prisma.medicineOrder.create({
+        data: {
+          orderNumber: 'ORD-BHC-SEED-101',
+          patientId: patientProfile1.id,
+          pharmacyId: ph0.id,
+          totalAmount: total,
+          status: 'CONFIRMED',
+          deliveryType: 'DELIVERY',
+          deliveryAddress: patientProfile1.address || 'Banjara Hills Road No 12, Hyderabad',
+          invoiceId: invRec.id,
+          paymentStatus: 'PENDING',
+          items: {
+            create: [{ medicineId: m0.id, quantity: 2, unitPrice: m0.unitPrice, totalPrice: total }],
+          },
+        },
+      });
+    }
+  }
+
+  // ==========================================
+  // PHASE 7 SEED DATA: AMBULANCES, BLOOD BANKS & TELEMEDICINE
+  // ==========================================
+  console.log('🚑 Seeding Phase 7 Emergency Fleet, Blood Banks & Telemedicine...');
+  await prisma.ambulance.upsert({
+    where: { vehicleNumber: 'TS-09-EM-1081' },
+    update: {},
+    create: {
+      vehicleNumber: 'TS-09-EM-1081',
+      driverName: 'Ramesh Babu',
+      driverPhone: '+91 98480 10801',
+      hospitalId: hospital1.id,
+      city: 'Hyderabad',
+      vehicleType: 'ALS',
+      lat: 17.419,
+      lng: 78.442,
+      status: 'AVAILABLE',
+    },
+  });
+  await prisma.ambulance.upsert({
+    where: { vehicleNumber: 'KA-01-EM-1082' },
+    update: {},
+    create: {
+      vehicleNumber: 'KA-01-EM-1082',
+      driverName: 'Suresh Gowda',
+      driverPhone: '+91 98450 10802',
+      city: 'Bengaluru',
+      vehicleType: 'CARDIAC',
+      lat: 12.9716,
+      lng: 77.5946,
+      status: 'AVAILABLE',
+    },
+  });
+
+  const bb1 = await prisma.bloodBank.upsert({
+    where: { licenseNumber: 'SBTC-TS-HYD-001' },
+    update: {},
+    create: {
+      name: 'Chiranjeevi Central Blood Bank & Component Center',
+      licenseNumber: 'SBTC-TS-HYD-001',
+      city: 'Hyderabad',
+      state: 'Telangana',
+      phone: '+91 40 2355 5005',
+      lat: 17.4239,
+      lng: 78.4483,
+    },
+  });
+
+  const bloodSeedUnits = [
+    { group: 'O+', component: 'PRBC', units: 24, expiry: '2026-12-30' },
+    { group: 'O-', component: 'PRBC', units: 8, expiry: '2026-12-24' },
+    { group: 'A+', component: 'FFP', units: 18, expiry: '2027-03-15' },
+    { group: 'B+', component: 'PLATELETS', units: 11, expiry: '2026-12-18' },
+    { group: 'AB+', component: 'WHOLE_BLOOD', units: 14, expiry: '2027-01-10' },
+  ];
+  for (const item of bloodSeedUnits) {
+    await prisma.bloodInventory.upsert({
+      where: {
+        bloodBankId_bloodGroup_component: {
+          bloodBankId: bb1.id,
+          bloodGroup: item.group,
+          component: item.component,
+        },
+      },
+      update: {},
+      create: {
+        bloodBankId: bb1.id,
+        bloodGroup: item.group,
+        component: item.component,
+        unitsAvailable: item.units,
+        expiryDate: item.expiry,
+      },
+    });
+  }
+
+  await prisma.bloodDonor.upsert({
+    where: { anonymizedDonorCode: 'DNR-HYD-901' },
+    update: {},
+    create: {
+      anonymizedDonorCode: 'DNR-HYD-901',
+      bloodGroup: 'O-',
+      city: 'Hyderabad',
+      ageYears: 29,
+      weightKg: 68,
+      lastDonationDate: '2026-07-12',
+      eligible: true,
+    },
+  });
+
+  await prisma.bloodRequest.upsert({
+    where: { requestRef: 'BLD-REQ-SEED-01' },
+    update: {},
+    create: {
+      requestRef: 'BLD-REQ-SEED-01',
+      bloodBankId: bb1.id,
+      requesterName: 'Dr. Arvind Swaminathan',
+      hospitalName: hospital1.name,
+      patientCondition: 'Scheduled CABG Cardiac Bypass Standby',
+      bloodGroup: 'O+',
+      component: 'PRBC',
+      unitsRequested: 2,
+      urgency: 'EMERGENCY',
+      status: 'PENDING',
+    },
+  });
+
+  // ==========================================
+  // PHASE 8 SEED DATA: INSURANCE PROVIDERS, HOME CARE, VACCINATION & FAMILY
+  // ==========================================
+  console.log('🏡 Seeding Phase 8 Insurance Providers, Home Care, Vaccinations & Family Health...');
+  const providersSeed = [
+    { name: 'Ayushman Bharat PM-JAY (NHA)', code: 'PMJAY-NHA', isGovernmentScheme: true, nhcxReady: true, helpline: '14555', cashlessHospitalsCount: 28000 },
+    { name: 'Star Health & Allied Insurance', code: 'STAR-HEALTH', isGovernmentScheme: false, nhcxReady: true, helpline: '1800-425-2255', cashlessHospitalsCount: 14000 },
+    { name: 'Dr. YSR / Rajiv Aarogyasri State Trust', code: 'AAROGYASRI', isGovernmentScheme: true, nhcxReady: true, helpline: '104', cashlessHospitalsCount: 1800 },
+  ];
+  for (const p of providersSeed) {
+    await prisma.insuranceProvider.upsert({
+      where: { code: p.code },
+      update: {},
+      create: { ...p, apiConfigured: false },
+    });
+  }
+
+  const homeExisting = await prisma.homeServiceOffering.count();
+  if (homeExisting === 0) {
+    await prisma.homeServiceOffering.createMany({
+      data: [
+        { title: 'ICU-Trained Home Nurse (12-Hour Shift)', category: 'NURSING_CARE', providerOrg: 'Apollo HomeCare India', pricePerVisitINR: 1450, city: 'Hyderabad', available: true },
+        { title: 'Orthopedic & Neuro Home Physiotherapy', category: 'PHYSIOTHERAPY', providerOrg: 'Portea Medical', pricePerVisitINR: 750, city: 'Hyderabad', available: true },
+        { title: 'Post-Surgery Dressing & Suture Care', category: 'POST_SURGERY', providerOrg: 'Bharat Care Nurses', pricePerVisitINR: 600, city: 'Bengaluru', available: true },
+        { title: 'Senior Geriatric Doctor Home Visit', category: 'DOCTOR_VISIT', providerOrg: 'Nightingale Home Doctors', pricePerVisitINR: 1200, city: 'Hyderabad', available: true },
+      ],
+    });
+  }
+
+  const vacExisting = await prisma.vaccinationCenter.count();
+  if (vacExisting === 0) {
+    const vc = await prisma.vaccinationCenter.create({
+      data: {
+        name: 'Govt Urban Primary Health & U-WIN Center Jubilee Hills',
+        city: 'Hyderabad',
+        state: 'Telangana',
+        address: 'Road No. 12, Banjara-Jubilee Medical Complex',
+        isGovernment: true,
+        lat: 17.4195,
+        lng: 78.4388,
+      },
+    });
+    await prisma.vaccinationSchedule.createMany({
+      data: [
+        { centerId: vc.id, vaccineName: 'Influenza Quadrivalent (Adult/Senior)', doseType: 'Annual Booster', ageGroup: '18+ / 60+', feeINR: 850, slotsAvailable: 40 },
+        { centerId: vc.id, vaccineName: 'Hepatitis-B Recombinant', doseType: 'Dose 1 / 2 / 3', ageGroup: 'All Ages', feeINR: 0, slotsAvailable: 60 },
+        { centerId: vc.id, vaccineName: 'HPV Gardasil 9', doseType: 'Dose 1', ageGroup: '9-26 Years', feeINR: 3200, slotsAvailable: 20 },
+      ],
+    });
+  }
+
+  if (patient1User) {
+    const famCount = await prisma.familyMember.count({ where: { primaryUserId: patient1User.id } });
+    if (famCount === 0) {
+      await prisma.familyMember.createMany({
+        data: [
+          { primaryUserId: patient1User.id, fullName: 'Lakshmi Devi Sharma', relationship: 'PARENT', ageYears: 62, bloodGroup: 'O+', chronicConditions: 'Type 2 Diabetes, Mild Hypertension' },
+          { primaryUserId: patient1User.id, fullName: 'Aarav Sharma', relationship: 'CHILD', ageYears: 8, bloodGroup: 'B+', chronicConditions: 'None — Up to date on immunizations' },
+        ],
+      });
+    }
+  }
+
   console.log('✅ Bharat HealthConnect Database Seed completed successfully!');
-  console.log('👥 Demo Credentials:');
-  console.log('  Central Admin: admin@bharathealth.in / Demo@1234');
-  console.log('  Hospital Admin: hospital@aiims-hyd.in / Demo@1234');
-  console.log('  Doctor: doctor@bharathealth.in / Demo@1234');
-  console.log('  Hospital Staff: staff@aiims-hyd.in / Demo@1234');
-  console.log('  Patient: patient@bharathealth.in / Demo@1234');
-  console.log('  Pharmacist: pharmacy@bharathealth.in / Demo@1234');
-  console.log('  Lab Admin: laboratory@bharathealth.in / Demo@1234');
-  console.log('  Lab Tech: tech@bharathealth.in / Demo@1234');
-  console.log('  Supplier: supplier@bharathealth.in / Demo@1234');
+  console.log('👥 Demo Credentials (All 15 Roles / Demo@1234):');
+  console.log('  Central Admin: admin@bharathealth.in');
+  console.log('  Hospital Admin: hospital@aiims-hyd.in');
+  console.log('  Receptionist: receptionist@aiims-hyd.in');
+  console.log('  Doctor: doctor@bharathealth.in');
+  console.log('  Nurse: nurse@aiims-hyd.in');
+  console.log('  Hospital Staff: staff@aiims-hyd.in');
+  console.log('  Patient: patient@bharathealth.in');
+  console.log('  Pharmacist: pharmacy@bharathealth.in');
+  console.log('  Pharmacy Admin: pharmacy.admin@bharathealth.in');
+  console.log('  Lab Admin: laboratory@bharathealth.in');
+  console.log('  Lab Tech: tech@bharathealth.in');
+  console.log('  Supplier: supplier@bharathealth.in');
+  console.log('  Ambulance Operator: ambulance@bharathealth.in');
+  console.log('  Blood Bank Admin: bloodbank@bharathealth.in');
+  console.log('  Insurance Admin: insurance@bharathealth.in');
 }
 
 main()

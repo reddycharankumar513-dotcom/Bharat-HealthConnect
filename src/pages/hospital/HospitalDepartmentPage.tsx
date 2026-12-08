@@ -1,166 +1,148 @@
-import React, { useState } from 'react';
-import { mockHospitals } from '../../data/mockHospitals';
+import React, { useEffect, useState } from 'react';
+import { api } from '../../services/api';
 import { useApp } from '../../context/AppContext';
-import { Building2, Plus, Bed, Users, Clock, CheckCircle2, Save } from 'lucide-react';
-
-interface DepartmentData {
-  id: string;
-  name: string;
-  headOfDept: string;
-  totalBeds: number;
-  availableBeds: number;
-  doctorsCount: number;
-  opdHours: string;
-}
+import { Building2, Plus, MapPin, IndianRupee } from 'lucide-react';
 
 export const HospitalDepartmentPage: React.FC = () => {
   const { showToast } = useApp();
+  const [departments, setDepartments] = useState<any[]>([]);
+  const [services, setServices] = useState<any[]>([]);
+  const [branches, setBranches] = useState<any[]>([]);
 
-  const [departments, setDepartments] = useState<DepartmentData[]>([
-    {
-      id: 'dept-1',
-      name: 'Cardiology & Heart Institute',
-      headOfDept: 'Dr. Rajeshwar Rao, MD, DM',
-      totalBeds: 120,
-      availableBeds: 14,
-      doctorsCount: 8,
-      opdHours: '08:30 AM - 05:00 PM',
-    },
-    {
-      id: 'dept-2',
-      name: 'Medical & Surgical Oncology',
-      headOfDept: 'Dr. Ramesh Nambiar, MCh',
-      totalBeds: 90,
-      availableBeds: 8,
-      doctorsCount: 6,
-      opdHours: '09:00 AM - 04:30 PM',
-    },
-    {
-      id: 'dept-3',
-      name: 'Neurology & Neurosurgery',
-      headOfDept: 'Dr. Arvind Swaminathan, MCh',
-      totalBeds: 80,
-      availableBeds: 12,
-      doctorsCount: 5,
-      opdHours: '09:00 AM - 05:00 PM',
-    },
-    {
-      id: 'dept-4',
-      name: 'Orthopedics & Joint Replacement',
-      headOfDept: 'Dr. Pradeep Narang, MS',
-      totalBeds: 75,
-      availableBeds: 9,
-      doctorsCount: 4,
-      opdHours: '08:00 AM - 04:00 PM',
-    },
-    {
-      id: 'dept-5',
-      name: 'Pediatrics & Neonatal Intensive Care',
-      headOfDept: 'Dr. Kavitha Reddy, MD, DCH',
-      totalBeds: 60,
-      availableBeds: 15,
-      doctorsCount: 6,
-      opdHours: '09:00 AM - 06:00 PM',
-    },
-    {
-      id: 'dept-6',
-      name: '24x7 Emergency Casualty & Trauma',
-      headOfDept: 'Dr. Vikram Chandra, MD (Emergency)',
-      totalBeds: 45,
-      availableBeds: 6,
-      doctorsCount: 12,
-      opdHours: '24 Hours / 7 Days',
+  const [deptForm, setDeptForm] = useState({ name: '', code: '', headDoctorName: '', floor: '3rd Floor', phone: '' });
+  const [serviceForm, setServiceForm] = useState({ department: 'Cardiology', serviceName: '', category: 'OPD', priceINR: '600' });
+
+  const loadData = async () => {
+    const [deptRes, branchRes] = await Promise.all([
+      api.get('/hospital/departments'),
+      api.get('/hospital/branches')
+    ]);
+    if (deptRes.success) {
+      setDepartments(deptRes.departments || []);
+      setServices(deptRes.services || []);
     }
-  ]);
+    if (branchRes.success) {
+      setBranches(branchRes.branches || []);
+    }
+  };
 
-  const handleAdjustBeds = (id: string, delta: number) => {
-    setDepartments(prev => prev.map(d => {
-      if (d.id === id) {
-        const next = Math.max(0, Math.min(d.totalBeds, d.availableBeds + delta));
-        return { ...d, availableBeds: next };
-      }
-      return d;
-    }));
-    showToast('Department bed availability updated in demo', 'info');
+  useEffect(() => {
+    loadData();
+  }, []);
+
+  const handleAddDept = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await api.post('/hospital/departments', deptForm);
+    if (res.success) {
+      showToast('Department added', 'success');
+      setDeptForm({ name: '', code: '', headDoctorName: '', floor: '3rd Floor', phone: '' });
+      loadData();
+    } else {
+      showToast(res.message || 'Unable to add department', 'error');
+    }
+  };
+
+  const handleAddService = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await api.post('/hospital/services', {
+      ...serviceForm,
+      priceINR: Number(serviceForm.priceINR)
+    });
+    if (res.success) {
+      showToast('Service tariff added', 'success');
+      setServiceForm(prev => ({ ...prev, serviceName: '' }));
+      loadData();
+    } else {
+      showToast(res.message || 'Unable to add service tariff', 'error');
+    }
   };
 
   return (
-    <div className="space-y-6 pb-12 max-w-6xl mx-auto">
+    <div className="space-y-8 pb-12 max-w-6xl mx-auto">
       <div>
         <h1 className="text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
           <Building2 className="w-6 h-6 text-teal-600" />
-          Hospital Department & Bed Capacity Management
+          Departments, Hospital Branches & Service Tariff Directory
         </h1>
         <p className="text-xs text-slate-500 mt-1">
-          Monitor specialized clinical blocks, HOD allocations, and adjust demo in-patient bed counts
+          Configure clinical departments, multi-branch campuses, and transparent OPD/IPD/OT pricing
         </p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {departments.map(dept => (
-          <div
-            key={dept.id}
-            className="bg-white rounded-3xl border border-slate-200 p-6 shadow-card hover:shadow-elevated transition-all flex flex-col justify-between space-y-4"
-          >
-            <div className="space-y-3">
-              <div className="flex items-start justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-teal-700 bg-teal-50 px-2.5 py-0.5 rounded-full border border-teal-200">
-                  Active Department
-                </span>
-                <span className="text-xs font-semibold text-slate-500">{dept.doctorsCount} Specialists</span>
+      {/* Branches */}
+      <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-card space-y-4">
+        <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+          <MapPin className="w-4 h-4 text-teal-600" />
+          Hospital Branches ({branches.length})
+        </h2>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {branches.map(b => (
+            <div key={b.id} className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-sm text-slate-900">{b.name}</span>
+                <span className="px-2 py-0.5 rounded-md bg-teal-50 text-teal-700 text-[10px] font-mono font-bold">{b.code}</span>
               </div>
-
-              <h3 className="font-bold text-base text-slate-900">{dept.name}</h3>
-              <p className="text-xs text-slate-500">
-                Head of Dept: <strong className="text-slate-800">{dept.headOfDept}</strong>
-              </p>
-
-              {/* Bed metrics */}
-              <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200/70 space-y-2">
-                <div className="flex justify-between text-xs">
-                  <span className="text-slate-500">Total Sanctioned:</span>
-                  <strong className="text-slate-900">{dept.totalBeds} Beds</strong>
-                </div>
-                <div className="flex justify-between text-xs">
-                  <span className="text-slate-500">Available (Demo):</span>
-                  <strong className="text-emerald-600">{dept.availableBeds} Free</strong>
-                </div>
-                {/* Adjust buttons */}
-                <div className="flex items-center justify-between pt-1 border-t border-slate-200/60">
-                  <span className="text-[10px] text-slate-400">Quick Demo Adjust:</span>
-                  <div className="flex gap-1.5">
-                    <button
-                      onClick={() => handleAdjustBeds(dept.id, -1)}
-                      className="px-2 py-0.5 bg-white border border-slate-200 rounded text-xs font-bold hover:bg-slate-100"
-                      title="Admit Patient (-1 Bed)"
-                    >
-                      -1
-                    </button>
-                    <button
-                      onClick={() => handleAdjustBeds(dept.id, 1)}
-                      className="px-2 py-0.5 bg-white border border-slate-200 rounded text-xs font-bold hover:bg-slate-100"
-                      title="Discharge Patient (+1 Bed)"
-                    >
-                      +1
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
-                <Clock className="w-3.5 h-3.5 text-slate-400" />
-                <span>OPD Hours: {dept.opdHours}</span>
-              </div>
+              <p className="text-xs text-slate-600">{b.address}, {b.city}, {b.state}</p>
+              <p className="text-[11px] text-slate-500">Hours: {b.operatingHours} &bull; Phone: {b.phone}</p>
             </div>
+          ))}
+        </div>
+      </div>
 
-            <button
-              onClick={() => showToast(`Department configuration updated for ${dept.name}`, 'success')}
-              className="w-full py-2 bg-slate-100 hover:bg-teal-50 text-slate-800 hover:text-teal-800 font-semibold text-xs rounded-xl transition-colors"
-            >
-              Configure Schedule & Slots
-            </button>
-          </div>
-        ))}
+      {/* Departments & Add Form */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="lg:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {departments.map(dept => (
+            <div key={dept.id} className="bg-white rounded-2xl border border-slate-200 p-5 shadow-card space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-mono font-bold text-teal-700 bg-teal-50 px-2 py-0.5 rounded-full">{dept.code}</span>
+                <span className="text-[11px] text-slate-500">{dept.floor}</span>
+              </div>
+              <h3 className="font-bold text-sm text-slate-900">{dept.name}</h3>
+              <p className="text-xs text-slate-600">HOD: <strong>{dept.headDoctorName || 'Assigned'}</strong></p>
+              <p className="text-[11px] text-slate-400">{dept.phone}</p>
+            </div>
+          ))}
+        </div>
+
+        <form onSubmit={handleAddDept} className="bg-white rounded-3xl border border-slate-200 p-5 shadow-card space-y-3 h-fit">
+          <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+            <Plus className="w-4 h-4 text-teal-600" />
+            <span>Register Department</span>
+          </h3>
+          <input type="text" required placeholder="Department Name" value={deptForm.name} onChange={e => setDeptForm(p => ({ ...p, name: e.target.value }))} className="w-full p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs" />
+          <input type="text" required placeholder="Code (e.g. NEUR-05)" value={deptForm.code} onChange={e => setDeptForm(p => ({ ...p, code: e.target.value }))} className="w-full p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs" />
+          <input type="text" placeholder="Head Doctor Name" value={deptForm.headDoctorName} onChange={e => setDeptForm(p => ({ ...p, headDoctorName: e.target.value }))} className="w-full p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs" />
+          <input type="text" placeholder="Floor / Wing" value={deptForm.floor} onChange={e => setDeptForm(p => ({ ...p, floor: e.target.value }))} className="w-full p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs" />
+          <button type="submit" className="w-full py-2.5 bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs rounded-xl">Add Department</button>
+        </form>
+      </div>
+
+      {/* Service Pricing Tariff */}
+      <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-card space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+            <IndianRupee className="w-4 h-4 text-teal-600" />
+            Hospital Service Tariff Schedule ({services.length})
+          </h2>
+          <form onSubmit={handleAddService} className="flex flex-wrap gap-2">
+            <input type="text" required placeholder="Service name" value={serviceForm.serviceName} onChange={e => setServiceForm(p => ({ ...p, serviceName: e.target.value }))} className="p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs" />
+            <input type="number" required placeholder="₹ Price" value={serviceForm.priceINR} onChange={e => setServiceForm(p => ({ ...p, priceINR: e.target.value }))} className="w-24 p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs" />
+            <button type="submit" className="px-3.5 py-2 bg-slate-900 text-white font-bold text-xs rounded-xl">Add Tariff</button>
+          </form>
+        </div>
+
+        <div className="divide-y divide-slate-100 text-xs">
+          {services.map(s => (
+            <div key={s.id} className="py-2.5 flex items-center justify-between">
+              <div>
+                <span className="font-bold text-slate-900">{s.serviceName}</span>
+                <span className="ml-2 px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold">{s.department} &bull; {s.category}</span>
+              </div>
+              <span className="font-extrabold text-teal-700">₹{s.priceINR.toLocaleString('en-IN')}</span>
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );

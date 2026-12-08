@@ -14,12 +14,19 @@ model User {
   phone           String?          @unique
   passwordHash    String
   fullName        String
-  role            String           @default("PATIENT") // PATIENT, DOCTOR, HOSPITAL_ADMIN, HOSPITAL_STAFF, PHARMACIST, LAB_ADMIN, LAB_STAFF, SUPPLIER, CENTRAL_ADMIN
+  role            String           @default("PATIENT") // CENTRAL_ADMIN, HOSPITAL_ADMIN, HOSPITAL_RECEPTIONIST, DOCTOR, NURSE, HOSPITAL_STAFF, PATIENT, PHARMACIST, PHARMACY_ADMIN, LAB_ADMIN, LAB_STAFF, SUPPLIER, AMBULANCE_OPERATOR, BLOOD_BANK_ADMIN, INSURANCE_ADMIN
   status          String           @default("ACTIVE")  // ACTIVE, PENDING_VERIFICATION, SUSPENDED, DEACTIVATED
   avatarUrl       String?
   city            String?
   state           String?
   abhaId          String?
+  organizationId  String?
+  organization    Organization?    @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  branchId        String?
+  branch          HospitalBranch?  @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  mfaEnabled      Boolean          @default(false)
+  mfaSecret       String?
+  lastLoginAt     DateTime?
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
 
@@ -35,6 +42,8 @@ model User {
   inventoryTransactions InventoryTransaction[]
   consentGiven    ConsentRecord[]  @relation("PatientConsent")
   consentReceived ConsentRecord[]  @relation("DoctorConsent")
+  sessions        UserSession[]
+  passwordResets  PasswordResetToken[]
 }
 
 // Patient Profile
@@ -68,6 +77,10 @@ model PatientProfile {
   payments          Payment[]
   insurancePolicies InsurancePolicy[]
   insuranceClaims   InsuranceClaim[]
+  consultations     Consultation[]
+  prescriptionRecords Prescription[]
+  medicalRecords    MedicalRecord[]
+  recordAccessLogs  RecordAccessAudit[]
 }
 
 // Hospital
@@ -115,6 +128,17 @@ model Hospital {
   payments          Payment[]
   insuranceClaims   InsuranceClaim[]
   financialLedgers  FinancialLedger[]
+  branches          HospitalBranch[]
+  hospitalDepts     HospitalDepartment[]
+  servicePricings   HospitalServicePricing[]
+  operationTheatres OperationTheatre[]
+  surgeries         SurgerySchedule[]
+  staffAttendances  StaffAttendance[]
+  nurseTasks        NurseTask[]
+  consumables       ConsumableItem[]
+  complaints        HospitalComplaint[]
+  visitors          VisitorLog[]
+  queueTokens       QueueToken[]
 }
 
 // Doctor Profile
@@ -146,6 +170,8 @@ model DoctorProfile {
   admissions        Admission[]
   discharges        Discharge[]
   invoices          Invoice[]
+  consultations     Consultation[]
+  prescriptionRecords Prescription[]
 }
 
 // Hospital Staff
@@ -176,6 +202,9 @@ model Pharmacy {
   verificationStatus String      @default("VERIFIED") // PENDING, VERIFIED, SUSPENDED
   rating            Float        @default(4.7)
   deliveryAvailable Boolean      @default(true)
+  lat               Float?
+  lng               Float?
+  serviceRadiusKm   Int          @default(15)
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
 
@@ -238,6 +267,7 @@ model Inventory {
   totalQuantity     Int             @default(0)
   reservedQuantity  Int             @default(0) // Concurrency safe reservation for online orders
   lowStockThreshold Int             @default(20)
+  unitPrice         Float           @default(0) // Pharmacy-specific unit price (0 = use master Medicine.unitPrice)
   status            String          @default("IN_STOCK") // IN_STOCK, LOW_STOCK, OUT_OF_STOCK
   createdAt         DateTime        @default(now())
   updatedAt         DateTime        @updatedAt
@@ -417,6 +447,8 @@ model MedicineOrder {
   deliveryAddress   String?
   prescriptionUrl   String?
   pharmacistNotes   String?
+  invoiceId         String?
+  paymentStatus     String              @default("PENDING") // PENDING, PAID, REFUNDED, CANCELLED
   createdAt         DateTime            @default(now())
   updatedAt         DateTime            @updatedAt
 
@@ -452,6 +484,9 @@ model DiagnosticLaboratory {
   verificationStatus String         @default("VERIFIED") // PENDING, VERIFIED, SUSPENDED
   rating            Float           @default(4.9)
   homeCollectionAvailable Boolean   @default(true)
+  lat               Float?
+  lng               Float?
+  serviceRadiusKm   Int             @default(15)
   createdAt         DateTime        @default(now())
   updatedAt         DateTime        @updatedAt
 
@@ -555,8 +590,22 @@ model DiagnosticReport {
   updatedAt         DateTime             @updatedAt
 
   versions          ReportVersion[]
+  results           ReportResultEntry[]
 
   @@index([patientId])
+}
+
+// Structured Diagnostic Analyte Result Entry
+model ReportResultEntry {
+  id                String            @id @default(uuid())
+  reportId          String
+  report            DiagnosticReport  @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  parameterName     String
+  observedValue     String
+  unit              String
+  referenceRange    String
+  flag              String            @default("NORMAL") // NORMAL, LOW, HIGH, CRITICAL
+  createdAt         DateTime          @default(now())
 }
 
 // Report Version History for controlled corrections
@@ -593,6 +642,8 @@ model Appointment {
   labReferrals      String?         // JSON array of test names
   createdAt         DateTime        @default(now())
   updatedAt         DateTime        @updatedAt
+
+  consultation      Consultation?
 
   @@unique([doctorId, date, timeSlot]) // Prevent duplicate bookings on the same slot!
   @@index([patientId])
@@ -1211,4 +1262,754 @@ model PaymentAuditLog {
 
   @@index([action])
   @@index([entityId])
+}
+
+// ==========================================
+// PHASE 1: ORGANIZATIONS, BRANCHES, RBAC & SESSIONS
+// ==========================================
+
+model Organization {
+  id                  String      @id @default(uuid())
+  name                String
+  type                String      // HOSPITAL, PHARMACY, LABORATORY, SUPPLIER, AMBULANCE_ORG, BLOOD_BANK, INSURANCE_PROVIDER, HOME_CARE
+  registrationCode    String      @unique
+  licenseNumber       String?
+  verificationStatus  String      @default("VERIFIED") // PENDING, VERIFIED, SUSPENDED
+  city                String?
+  state               String?
+  address             String?
+  phone               String?
+  email               String?
+  hospitalId          String?
+  pharmacyId          String?
+  laboratoryId        String?
+  supplierId          String?
+  isActive            Boolean     @default(true)
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+
+  users               User[]
+
+  @@index([type])
+  @@index([verificationStatus])
+}
+
+model HospitalBranch {
+  id                  String      @id @default(uuid())
+  hospitalId          String
+  hospital            Hospital    @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  name                String
+  code                String
+  address             String
+  city                String
+  state               String
+  pincode             String?
+  phone               String
+  operatingHours      String      @default("24x7")
+  isActive            Boolean     @default(true)
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+
+  users               User[]
+
+  @@unique([hospitalId, code])
+  @@index([hospitalId])
+}
+
+model RoleDefinition {
+  id                  String           @id @default(uuid())
+  code                String           @unique
+  name                String
+  description         String?
+  isPrivileged        Boolean          @default(false)
+  createdAt           DateTime         @default(now())
+
+  permissions         RolePermission[]
+}
+
+model Permission {
+  id                  String           @id @default(uuid())
+  code                String           @unique
+  module              String
+  description         String?
+  createdAt           DateTime         @default(now())
+
+  roles               RolePermission[]
+}
+
+model RolePermission {
+  id                  String           @id @default(uuid())
+  roleId              String
+  role                RoleDefinition   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permissionId        String
+  permission          Permission       @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+}
+
+model UserSession {
+  id                  String      @id @default(uuid())
+  userId              String
+  user                User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenId             String      @unique
+  ipAddress           String?
+  userAgent           String?
+  isRevoked           Boolean     @default(false)
+  expiresAt           DateTime
+  createdAt           DateTime    @default(now())
+
+  @@index([userId])
+  @@index([tokenId])
+}
+
+model PasswordResetToken {
+  id                  String      @id @default(uuid())
+  userId              String
+  user                User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash           String      @unique
+  expiresAt           DateTime
+  usedAt              DateTime?
+  createdAt           DateTime    @default(now())
+
+  @@index([userId])
+}
+
+// ==========================================
+// PHASE 2: HOSPITAL OS, OT, STAFF & SMART QUEUES
+// ==========================================
+
+model HospitalDepartment {
+  id              String    @id @default(uuid())
+  hospitalId      String
+  hospital        Hospital  @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  name            String
+  code            String
+  headDoctorName  String?
+  floor           String?
+  phone           String?
+  isActive        Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@unique([hospitalId, code])
+  @@index([hospitalId])
+}
+
+model HospitalServicePricing {
+  id              String    @id @default(uuid())
+  hospitalId      String
+  hospital        Hospital  @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  department      String
+  serviceName     String
+  category        String    @default("OPD") // OPD, IPD, PROCEDURE, DIAGNOSTIC, OT
+  priceINR        Float
+  taxRate         Float     @default(0)
+  isActive        Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+
+  @@index([hospitalId])
+}
+
+model OperationTheatre {
+  id                String            @id @default(uuid())
+  hospitalId        String
+  hospital          Hospital          @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  name              String
+  code              String
+  floor             String            @default("2nd Floor, Surgical Wing")
+  specialty         String
+  status            String            @default("AVAILABLE") // AVAILABLE, IN_SURGERY, STERILIZATION, MAINTENANCE
+  equipmentSummary  String?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  surgeries         SurgerySchedule[]
+
+  @@unique([hospitalId, code])
+  @@index([hospitalId])
+}
+
+model SurgerySchedule {
+  id              String           @id @default(uuid())
+  hospitalId      String
+  hospital        Hospital         @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  theatreId       String
+  theatre         OperationTheatre @relation(fields: [theatreId], references: [id], onDelete: Cascade)
+  patientName     String
+  patientId       String?
+  surgeonName     String
+  surgeonId       String?
+  anesthetistName String?
+  procedureName   String
+  scheduledDate   String           // YYYY-MM-DD
+  startTime       String
+  endTime         String
+  priority        String           @default("ELECTIVE") // EMERGENCY, URGENT, ELECTIVE
+  status          String           @default("SCHEDULED") // SCHEDULED, PRE_OP, IN_PROGRESS, POST_OP, COMPLETED, CANCELLED
+  preOpChecklist  String?
+  postOpNotes     String?
+  equipmentNotes  String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  @@index([hospitalId])
+  @@index([theatreId])
+  @@index([scheduledDate])
+}
+
+model StaffAttendance {
+  id              String    @id @default(uuid())
+  hospitalId      String
+  hospital        Hospital  @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  staffName       String
+  role            String
+  department      String
+  shift           String
+  date            String    // YYYY-MM-DD
+  status          String    @default("ON_DUTY") // PRESENT, ON_DUTY, ON_LEAVE, ABSENT
+  checkedInAt     DateTime  @default(now())
+  checkedOutAt    DateTime?
+
+  @@index([hospitalId, date])
+}
+
+model NurseTask {
+  id              String    @id @default(uuid())
+  hospitalId      String
+  hospital        Hospital  @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  patientName     String
+  patientId       String?
+  bedNumber       String?
+  assignedNurse   String
+  title           String
+  category        String    @default("VITALS") // VITALS, MEDICATION, WARD_ROUND, PRE_OP, DISCHARGE_PREP
+  priority        String    @default("NORMAL") // CRITICAL, HIGH, NORMAL
+  status          String    @default("PENDING") // PENDING, IN_PROGRESS, COMPLETED
+  vitalsSnapshot  String?   // JSON: { bp, hr, spo2, temp }
+  dueTime         String?
+  completedAt     DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([hospitalId])
+  @@index([status])
+}
+
+model ConsumableItem {
+  id              String    @id @default(uuid())
+  hospitalId      String
+  hospital        Hospital  @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  name            String
+  sku             String
+  category        String    // PPE, SURGICAL_KIT, IV_FLUID, SYRINGES, DRESSING
+  quantity        Int       @default(0)
+  unit            String    @default("Units")
+  minThreshold    Int       @default(25)
+  status          String    @default("IN_STOCK") // IN_STOCK, LOW_STOCK, OUT_OF_STOCK
+  updatedAt       DateTime  @updatedAt
+
+  @@unique([hospitalId, sku])
+  @@index([hospitalId])
+}
+
+model HospitalComplaint {
+  id              String    @id @default(uuid())
+  hospitalId      String
+  hospital        Hospital  @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  ticketNumber    String    @unique
+  patientName     String
+  patientPhone    String?
+  department      String
+  category        String    // BILLING, WAIT_TIME, SANITATION, STAFF_CONDUCT, FACILITY
+  description     String
+  priority        String    @default("MEDIUM") // LOW, MEDIUM, HIGH, CRITICAL
+  status          String    @default("OPEN") // OPEN, IN_REVIEW, RESOLVED, ESCALATED
+  resolutionNotes String?
+  resolvedBy      String?
+  resolvedAt      DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([hospitalId])
+  @@index([status])
+}
+
+model VisitorLog {
+  id              String    @id @default(uuid())
+  hospitalId      String
+  hospital        Hospital  @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  visitorName     String
+  visitorPhone    String
+  relation        String
+  patientName     String
+  wardOrBed       String
+  passCode        String    @unique
+  status          String    @default("CHECKED_IN") // CHECKED_IN, CHECKED_OUT
+  checkedInAt     DateTime  @default(now())
+  checkedOutAt    DateTime?
+
+  @@index([hospitalId])
+  @@index([status])
+}
+
+model QueueToken {
+  id                String    @id @default(uuid())
+  hospitalId        String
+  hospital          Hospital  @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  branchId          String?
+  patientId         String?
+  patientName       String
+  patientPhone      String?
+  queueType         String    // OPD, LAB, PHARMACY, REGISTRATION, BILLING, EMERGENCY_TRIAGE
+  department        String
+  doctorId          String?
+  tokenNumber       String
+  position          Int       @default(1)
+  priority          String    @default("NORMAL") // NORMAL, SENIOR_CITIZEN, URGENT, EMERGENCY
+  triageLevel       String?   // RED, ORANGE, YELLOW, GREEN (clinical-staff controlled)
+  status            String    @default("WAITING") // WAITING, CALLED, IN_SERVICE, MISSED, COMPLETED, CANCELLED
+  estimatedWaitMins Int       @default(10)
+  calledBy          String?
+  counterNumber     String?
+  calledAt          DateTime?
+  completedAt       DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([hospitalId, queueType, status])
+  @@index([patientId])
+}
+
+// ==========================================
+// PHASE 3: CONSULTATIONS, PRESCRIPTIONS & PHR
+// ==========================================
+
+model Consultation {
+  id                String          @id @default(uuid())
+  appointmentId     String          @unique
+  appointment       Appointment     @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  patientId         String
+  patient           PatientProfile  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctorId          String
+  doctor            DoctorProfile   @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  hospitalId        String
+  chiefComplaint    String?
+  diagnosis         String
+  clinicalNotes     String
+  vitalsJson        String?
+  followUpDate      String?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  prescription      Prescription?
+
+  @@index([patientId])
+  @@index([doctorId])
+}
+
+model Prescription {
+  id                  String             @id @default(uuid())
+  prescriptionNumber  String             @unique
+  consultationId      String?            @unique
+  consultation        Consultation?      @relation(fields: [consultationId], references: [id], onDelete: SetNull)
+  appointmentId       String?
+  patientId           String
+  patient             PatientProfile     @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctorId            String
+  doctor              DoctorProfile      @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  diagnosis           String
+  instructions        String?
+  validUntil          String?
+  status              String             @default("ACTIVE") // ACTIVE, DISPENSED, EXPIRED
+  createdAt           DateTime           @default(now())
+
+  items               PrescriptionItem[]
+
+  @@index([patientId])
+}
+
+model PrescriptionItem {
+  id              String        @id @default(uuid())
+  prescriptionId  String
+  prescription    Prescription  @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+  medicineName    String
+  dosage          String
+  frequency       String
+  duration        String
+  instructions    String?
+}
+
+model MedicalRecord {
+  id              String          @id @default(uuid())
+  patientId       String
+  patient         PatientProfile  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  recordType      String          // LAB_REPORT, IMAGING, DISCHARGE_SUMMARY, PRESCRIPTION, IMMUNIZATION, CLINICAL_NOTE
+  title           String
+  summary         String
+  details         String?
+  doctorName      String?
+  hospitalName    String?
+  recordDate      String
+  fileName        String?
+  createdAt       DateTime        @default(now())
+
+  @@index([patientId])
+}
+
+model RecordAccessAudit {
+  id                String          @id @default(uuid())
+  patientId         String
+  patient           PatientProfile  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  accessedByUserId  String
+  accessedByName    String
+  accessedByRole    String
+  resourceType      String          // PHR, DIAGNOSTIC_REPORT, PRESCRIPTION
+  resourceId        String?
+  purpose           String
+  consentId         String?
+  accessedAt        DateTime        @default(now())
+
+  @@index([patientId])
+}
+
+// ==========================================
+// PHASE 6: AI ASSISTANT, COMPUTER VISION & REPORT ANALYZER
+// ==========================================
+
+model AIHealthSession {
+  id                  String      @id @default(uuid())
+  userId              String
+  patientId           String?
+  language            String      @default("en") // en, hi, te, ta, kn
+  consentHistoryUsed  Boolean     @default(false)
+  ageYears            Int?
+  symptomDuration     String?
+  severity            String?     // MILD, MODERATE, SEVERE
+  isEmergencyFlagged  Boolean     @default(false)
+  status              String      @default("ACTIVE") // ACTIVE, ESCALATED, CLOSED
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+
+  messages            AIMessage[]
+
+  @@index([userId])
+}
+
+model AIMessage {
+  id                    String          @id @default(uuid())
+  sessionId             String
+  session               AIHealthSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  sender                String          // USER, ASSISTANT
+  inputMode             String          @default("TEXT") // TEXT, VOICE
+  content               String
+  redFlagTriggered      Boolean         @default(false)
+  linksJson             String?
+  followUpQuestionsJson String?
+  createdAt             DateTime        @default(now())
+
+  @@index([sessionId])
+}
+
+model MedicalImage {
+  id                  String             @id @default(uuid())
+  userId              String
+  patientId           String?
+  modality            String             // SKIN, WOUND, XRAY, EYE, OTHER
+  fileUrl             String             // Private storage path only
+  fileName            String
+  mimeType            String
+  fileSize            String
+  qualityStatus       String             @default("VALIDATED") // VALIDATED, LOW_RESOLUTION, NEEDS_RECAPTURE
+  status              String             @default("AWAITING_CLINICIAN_REVIEW") // AWAITING_CLINICIAN_REVIEW, AI_TRIAGE_ATTACHED, CLINICIAN_REVIEWED
+  clinicalNotes       String?
+  reviewedByDoctorId  String?
+  createdAt           DateTime           @default(now())
+
+  analyses            AIAnalysisResult[]
+
+  @@index([userId])
+}
+
+model AIAnalysisResult {
+  id                        String       @id @default(uuid())
+  imageId                   String
+  image                     MedicalImage @relation(fields: [imageId], references: [id], onDelete: Cascade)
+  modelVersion              String
+  isValidatedClinicalModel  Boolean      @default(false)
+  summary                   String
+  confidenceNotes           String
+  safetyDisclaimer          String
+  createdAt                 DateTime     @default(now())
+}
+
+model ReportAnalysis {
+  id                     String   @id @default(uuid())
+  userId                 String
+  patientId              String?
+  reportId               String?
+  reportTitle            String
+  extractedSummary       String
+  abnormalFlagsJson      String
+  suggestedQuestionsJson String
+  safetyDisclaimer       String
+  createdAt              DateTime @default(now())
+
+  @@index([userId])
+}
+
+// ==========================================
+// PHASE 7: TELEMEDICINE, EMERGENCY/AMBULANCE & BLOOD BANK
+// ==========================================
+
+model TelemedicineSession {
+  id                  String   @id @default(uuid())
+  appointmentId       String?
+  patientId           String
+  doctorId            String
+  patientName         String
+  doctorName          String
+  scheduledTime       String
+  providerMode        String   @default("SESSION_CHAT_AWAITING_VIDEO_CREDENTIALS")
+  roomToken           String?
+  status              String   @default("SCHEDULED") // SCHEDULED, IN_PROGRESS, COMPLETED, CANCELLED
+  chatTranscriptJson  String   @default("[]")
+  sharedRecordIdsJson String?
+  clinicalSummary     String?
+  prescriptionId      String?
+  followUpDate        String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@index([patientId])
+  @@index([doctorId])
+}
+
+model Ambulance {
+  id            String             @id @default(uuid())
+  vehicleNumber String             @unique
+  driverName    String
+  driverPhone   String
+  hospitalId    String?
+  city          String
+  vehicleType   String             @default("ALS") // ALS, BLS, CARDIAC
+  lat           Float
+  lng           Float
+  status        String             @default("AVAILABLE") // AVAILABLE, EN_ROUTE, ON_SCENE, TRANSPORTING, OFF_DUTY
+  updatedAt     DateTime           @updatedAt
+
+  requests      EmergencyRequest[]
+}
+
+model EmergencyRequest {
+  id             String     @id @default(uuid())
+  sosRef         String     @unique
+  callerName     String
+  callerPhone    String
+  patientId      String?
+  pickupAddress  String
+  lat            Float?
+  lng            Float?
+  severity       String     @default("CRITICAL") // CRITICAL, HIGH, URGENT
+  notes          String?
+  ambulanceId    String?
+  ambulance      Ambulance? @relation(fields: [ambulanceId], references: [id], onDelete: SetNull)
+  hospitalId     String?
+  status         String     @default("DISPATCHED") // DISPATCHED, EN_ROUTE, ARRIVED_HOSPITAL, COMPLETED
+  paymentBlocked Boolean    @default(false) // Strict zero-payment block invariant for SOS
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+}
+
+model BloodBank {
+  id            String           @id @default(uuid())
+  name          String
+  licenseNumber String           @unique
+  city          String
+  state         String
+  phone         String
+  lat           Float?
+  lng           Float?
+  createdAt     DateTime         @default(now())
+
+  inventories   BloodInventory[]
+  requests      BloodRequest[]
+}
+
+model BloodInventory {
+  id             String    @id @default(uuid())
+  bloodBankId    String
+  bloodBank      BloodBank @relation(fields: [bloodBankId], references: [id], onDelete: Cascade)
+  bloodGroup     String    // A+, A-, B+, B-, AB+, AB-, O+, O-
+  component      String    @default("PRBC") // WHOLE_BLOOD, PRBC, FFP, PLATELETS
+  unitsAvailable Int       @default(0)
+  expiryDate     String
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([bloodBankId, bloodGroup, component])
+}
+
+model BloodDonor {
+  id                  String   @id @default(uuid())
+  anonymizedDonorCode String   @unique
+  bloodGroup          String
+  city                String
+  ageYears            Int
+  weightKg            Float
+  lastDonationDate    String?
+  eligible            Boolean  @default(true)
+  createdAt           DateTime @default(now())
+}
+
+model BloodDonation {
+  id            String   @id @default(uuid())
+  bloodBankId   String
+  donorCode     String
+  bloodGroup    String
+  component     String   @default("WHOLE_BLOOD")
+  units         Int      @default(1)
+  scheduledDate String
+  status        String   @default("SCHEDULED") // SCHEDULED, COLLECTED, TESTED_SAFE
+  createdAt     DateTime @default(now())
+}
+
+model BloodRequest {
+  id               String    @id @default(uuid())
+  requestRef       String    @unique
+  bloodBankId      String
+  bloodBank        BloodBank @relation(fields: [bloodBankId], references: [id], onDelete: Cascade)
+  requesterName    String
+  hospitalName     String
+  patientCondition String
+  bloodGroup       String
+  component        String    @default("PRBC")
+  unitsRequested   Int       @default(1)
+  urgency          String    @default("EMERGENCY") // EMERGENCY, ROUTINE
+  status           String    @default("PENDING") // PENDING, ISSUED, FULFILLED, CANCELLED
+  createdAt        DateTime  @default(now())
+}
+
+// ==========================================
+// PHASE 8: INSURANCE PROVIDERS, HOME CARE, RENTALS, VACCINATION & FAMILY
+// ==========================================
+
+model InsuranceProvider {
+  id                    String  @id @default(uuid())
+  name                  String
+  code                  String  @unique
+  isGovernmentScheme    Boolean @default(false)
+  nhcxReady             Boolean @default(false)
+  helpline              String
+  cashlessHospitalsCount Int    @default(120)
+  apiConfigured         Boolean @default(false)
+}
+
+model HomeServiceOffering {
+  id              String  @id @default(uuid())
+  title           String
+  category        String  // NURSING_CARE, PHYSIOTHERAPY, ELDERLY_CARE, POST_SURGERY, DOCTOR_VISIT
+  providerOrg     String
+  pricePerVisitINR Float
+  city            String
+  available       Boolean @default(true)
+}
+
+model HomeServiceBooking {
+  id            String   @id @default(uuid())
+  bookingRef    String   @unique
+  userId        String
+  patientId     String?
+  offeringId    String
+  offeringTitle String
+  scheduledDate String
+  scheduledTime String
+  address       String
+  totalAmount   Float
+  invoiceId     String?
+  status        String   @default("BOOKED") // BOOKED, ASSIGNED, COMPLETED, CANCELLED
+  createdAt     DateTime @default(now())
+
+  @@index([userId])
+}
+
+model EquipmentRental {
+  id              String   @id @default(uuid())
+  rentalRef       String   @unique
+  userId          String
+  patientId       String?
+  equipmentName   String
+  category        String   // OXYGEN_CONCENTRATOR, WHEELCHAIR, HOSPITAL_BED, CPAP, MONITOR
+  dailyRateINR    Float
+  depositINR      Float
+  daysRequested   Int
+  totalAmount     Float
+  deliveryAddress String
+  invoiceId       String?
+  status          String   @default("REQUESTED") // REQUESTED, ACTIVE_RENTAL, RETURNED, CANCELLED
+  createdAt       DateTime @default(now())
+
+  @@index([userId])
+}
+
+model VaccinationCenter {
+  id           String  @id @default(uuid())
+  name         String
+  city         String
+  state        String
+  address      String
+  isGovernment Boolean @default(true)
+  lat          Float?
+  lng          Float?
+}
+
+model VaccinationSchedule {
+  id             String @id @default(uuid())
+  centerId       String
+  vaccineName    String
+  doseType       String
+  ageGroup       String
+  feeINR         Float  @default(0)
+  slotsAvailable Int    @default(50)
+}
+
+model VaccinationRecord {
+  id             String   @id @default(uuid())
+  certificateRef String   @unique
+  userId         String
+  patientId      String?
+  recipientName  String
+  vaccineName    String
+  doseNumber     String
+  centerName     String
+  vaccinatedDate String
+  nextDueDate    String?
+  status         String   @default("SCHEDULED") // SCHEDULED, ADMINISTERED
+  createdAt      DateTime @default(now())
+
+  @@index([userId])
+}
+
+model FamilyMember {
+  id                String   @id @default(uuid())
+  primaryUserId     String
+  fullName          String
+  relationship      String   // SPOUSE, CHILD, PARENT, SIBLING, DEPENDENT
+  ageYears          Int
+  bloodGroup        String?
+  abhaId            String?
+  chronicConditions String?
+  createdAt         DateTime @default(now())
+
+  @@index([primaryUserId])
+}
+
+model CaregiverPermission {
+  id             String   @id @default(uuid())
+  primaryUserId  String
+  caregiverEmail String
+  caregiverName  String
+  accessScope    String   @default("VIEW_RECORDS") // VIEW_RECORDS, BOOK_APPOINTMENTS, FULL_CAREGIVER
+  status         String   @default("ACTIVE") // ACTIVE, REVOKED
+  createdAt      DateTime @default(now())
+
+  @@index([primaryUserId])
 }

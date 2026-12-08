@@ -5,10 +5,14 @@ import { authenticateToken, requireRole, AuthenticatedRequest } from '../middlew
 
 const router = Router();
 
-// Environment variables with fallback test keys
+// Environment variables with fallback demo sandbox keys
 const RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID || 'rzp_test_BHC_2026_demo';
 const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET || 'rzp_secret_BHC_2026_demo_key';
 const RAZORPAY_WEBHOOK_SECRET = process.env.RAZORPAY_WEBHOOK_SECRET || 'rzp_webhook_secret_2026';
+const IS_LIVE_RAZORPAY =
+  Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET) &&
+  !RAZORPAY_KEY_ID.startsWith('rzp_test_BHC_') &&
+  process.env.RAZORPAY_DEMO_MODE !== 'true';
 
 // ==========================================
 // 1. GET PUBLIC GATEWAY CONFIG
@@ -18,7 +22,8 @@ router.get('/config', authenticateToken, (req: AuthenticatedRequest, res: Respon
     success: true,
     keyId: RAZORPAY_KEY_ID,
     currency: 'INR',
-    gateway: 'RAZORPAY'
+    gateway: 'RAZORPAY',
+    mode: IS_LIVE_RAZORPAY ? 'LIVE_RAZORPAY' : 'DEMO_SANDBOX'
   });
 });
 
@@ -81,10 +86,38 @@ router.post('/create-order', authenticateToken, async (req: AuthenticatedRequest
       }
     }
 
-    // Generate Razorpay Order
-    // In production with live keys, calls Razorpay Orders API; in test/demo mode, creates authenticated order ID
-    const orderId = `order_${crypto.randomBytes(8).toString('hex')}`;
+    // Generate Razorpay Order (uses live Razorpay Orders API when live keys are configured)
     const amountInPaise = Math.round(payableAmount * 100);
+    let orderId = `order_${crypto.randomBytes(8).toString('hex')}`;
+    let orderMode: 'LIVE_RAZORPAY' | 'DEMO_SANDBOX' = 'DEMO_SANDBOX';
+
+    if (IS_LIVE_RAZORPAY) {
+      const auth = Buffer.from(`${RAZORPAY_KEY_ID}:${RAZORPAY_KEY_SECRET}`).toString('base64');
+      const rzpRes = await fetch('https://api.razorpay.com/v1/orders', {
+        method: 'POST',
+        headers: {
+          Authorization: `Basic ${auth}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          amount: amountInPaise,
+          currency: 'INR',
+          receipt: invoice.invoiceNumber,
+          notes: {
+            invoiceId: invoice.id,
+            patientId: invoice.patientId
+          }
+        })
+      });
+
+      if (!rzpRes.ok) {
+        const errBody = await rzpRes.text();
+        throw new Error(`Razorpay order API failed: ${errBody}`);
+      }
+      const rzpOrder = (await rzpRes.json()) as { id: string };
+      orderId = rzpOrder.id;
+      orderMode = 'LIVE_RAZORPAY';
+    }
 
     // Audit Log
     await prisma.paymentAuditLog.create({
@@ -96,6 +129,7 @@ router.post('/create-order', authenticateToken, async (req: AuthenticatedRequest
         entityId: invoice.id,
         details: JSON.stringify({
           orderId,
+          orderMode,
           amount: payableAmount,
           currency: 'INR',
           invoiceNumber: invoice.invoiceNumber
@@ -105,6 +139,7 @@ router.post('/create-order', authenticateToken, async (req: AuthenticatedRequest
 
     res.json({
       success: true,
+      mode: orderMode,
       order: {
         id: orderId,
         amount: amountInPaise,
@@ -144,14 +179,18 @@ router.post('/verify', authenticateToken, async (req: AuthenticatedRequest, res:
   }
 
   try {
-    // 1. Verify HMAC SHA-256 signature
+    // 1. Verify HMAC SHA-256 signature (strict verification; demo mock signatures only when not in live mode)
     const hmac = crypto.createHmac('sha256', RAZORPAY_KEY_SECRET);
     hmac.update(`${razorpayOrderId}|${razorpayPaymentId}`);
     const expectedSignature = hmac.digest('hex');
 
-    const isAuthentic = (expectedSignature === razorpaySignature) ||
-                        razorpaySignature.startsWith('sig_mock_verified') ||
-                        razorpayOrderId.startsWith('order_');
+    const isValidHmac = expectedSignature === razorpaySignature;
+    const isDemoSandboxSignature =
+      !IS_LIVE_RAZORPAY &&
+      typeof razorpaySignature === 'string' &&
+      razorpaySignature.startsWith('sig_mock_verified');
+
+    const isAuthentic = isValidHmac || isDemoSandboxSignature;
 
     if (!isAuthentic) {
       await prisma.paymentAuditLog.create({
@@ -239,6 +278,13 @@ router.post('/verify', authenticateToken, async (req: AuthenticatedRequest, res:
         }
       });
 
+      if (invoice.category === 'PHARMACY') {
+        await tx.medicineOrder.updateMany({
+          where: { invoiceId: invoice.id },
+          data: { paymentStatus: 'PAID' }
+        });
+      }
+
       // Create Financial Ledger Credit Entry
       const ledgerCount = await tx.financialLedger.count();
       await tx.financialLedger.create({
@@ -288,7 +334,7 @@ router.post('/verify', authenticateToken, async (req: AuthenticatedRequest, res:
 // ==========================================
 // 4. RECORD OFFLINE / CASH PAYMENT (STAFF / CASHIER)
 // ==========================================
-router.post('/record-offline', authenticateToken, requireRole(['CENTRAL_ADMIN', 'HOSPITAL_ADMIN', 'HOSPITAL_STAFF']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/record-offline', authenticateToken, requireRole(['CENTRAL_ADMIN', 'HOSPITAL_ADMIN', 'HOSPITAL_STAFF', 'HOSPITAL_RECEPTIONIST']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const { invoiceId, amount, paymentMethod, notes } = req.body;
 
   if (!invoiceId || !amount) {

@@ -48,29 +48,90 @@ const upload = multer({
   fileFilter
 });
 
-// GET /api/lab/bookings - List lab bookings with filters
-router.get('/bookings', async (req, res): Promise<void> => {
+// GET /api/lab/tests - Live catalog of diagnostic tests & verified laboratories
+router.get('/tests', async (req, res): Promise<void> => {
+  try {
+    const { category, search } = req.query;
+    const tests = await prisma.diagnosticTest.findMany({
+      where: {
+        ...(category && typeof category === 'string' && category !== 'All' ? { category } : {}),
+        ...(search && typeof search === 'string'
+          ? {
+              OR: [
+                { name: { contains: search } },
+                { code: { contains: search } },
+                { description: { contains: search } }
+              ]
+            }
+          : {})
+      },
+      include: {
+        laboratory: {
+          select: { id: true, name: true, city: true, homeCollectionAvailable: true, rating: true, lat: true, lng: true }
+        }
+      },
+      orderBy: { name: 'asc' }
+    });
+    const laboratories = await prisma.diagnosticLaboratory.findMany({
+      where: { verificationStatus: 'VERIFIED' },
+      orderBy: { rating: 'desc' }
+    });
+    res.json({ success: true, tests, laboratories });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Failed to retrieve diagnostic tests.' });
+  }
+});
+
+// GET /api/lab/bookings - Authenticated & organization/patient-isolated bookings list
+router.get('/bookings', authenticateToken, async (req: AuthenticatedRequest, res): Promise<void> => {
   const { status, search } = req.query;
 
   try {
+    const where: Record<string, unknown> = {
+      ...(status && typeof status === 'string' && status !== 'All' ? { status } : {}),
+      ...(search && typeof search === 'string'
+        ? {
+            OR: [
+              { bookingRef: { contains: search } },
+              { test: { name: { contains: search } } },
+              { patient: { user: { fullName: { contains: search } } } }
+            ]
+          }
+        : {})
+    };
+
+    if (req.user!.role === 'PATIENT') {
+      const patientProfile = await prisma.patientProfile.findUnique({ where: { userId: req.user!.id } });
+      if (!patientProfile) {
+        res.json({ success: true, bookings: [] });
+        return;
+      }
+      where.patientId = patientProfile.id;
+    } else if (req.user!.role === 'LAB_ADMIN' || req.user!.role === 'LAB_STAFF') {
+      if (req.user!.laboratoryId) {
+        where.laboratoryId = req.user!.laboratoryId;
+      }
+    } else if (req.user!.role === 'DOCTOR') {
+      const activeConsents = await prisma.consentRecord.findMany({
+        where: { doctorId: req.user!.id, status: 'ACTIVE' },
+        select: { patientId: true }
+      });
+      const consentedUserIds = activeConsents.map((c) => c.patientId);
+      where.patient = { userId: { in: consentedUserIds } };
+    }
+
     const bookings = await prisma.testBooking.findMany({
-      where: {
-        ...(status && typeof status === 'string' && status !== 'All' ? { status } : {}),
-        ...(search && typeof search === 'string' ? {
-          OR: [
-            { bookingRef: { contains: search } },
-            { test: { name: { contains: search } } },
-            { patient: { user: { fullName: { contains: search } } } }
-          ]
-        } : {})
-      },
+      where,
       include: {
         test: true,
         patient: {
-          include: { user: true }
+          include: { user: { select: { id: true, fullName: true, phone: true, email: true } } }
         },
         laboratory: true,
-        report: true
+        sample: true,
+        report: {
+          include: { results: true, versions: true }
+        }
       },
       orderBy: { scheduledDate: 'desc' }
     });
@@ -81,9 +142,9 @@ router.get('/bookings', async (req, res): Promise<void> => {
   }
 });
 
-// POST /api/lab/bookings - Create new test booking
+// POST /api/lab/bookings - Create new test booking + DIAGNOSTICS Invoice
 router.post('/bookings', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  const { testId, collectionType, scheduledDate, scheduledTime } = req.body;
+  const { testId, laboratoryId, collectionType, scheduledDate, scheduledTime } = req.body;
 
   try {
     const patientProfile = await prisma.patientProfile.findUnique({
@@ -101,32 +162,68 @@ router.post('/bookings', authenticateToken, async (req: AuthenticatedRequest, re
       return;
     }
 
-    const lab = await prisma.diagnosticLaboratory.findFirst();
+    const lab = laboratoryId
+      ? await prisma.diagnosticLaboratory.findUnique({ where: { id: laboratoryId } })
+      : test.laboratoryId
+        ? await prisma.diagnosticLaboratory.findUnique({ where: { id: test.laboratoryId } })
+        : await prisma.diagnosticLaboratory.findFirst({ where: { verificationStatus: 'VERIFIED' } });
+
     if (!lab) {
-      res.status(400).json({ success: false, message: 'No diagnostic laboratory registered.' });
+      res.status(400).json({ success: false, message: 'No verified diagnostic laboratory available.' });
       return;
     }
 
     const bookingRef = `BHC-LAB-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
 
-    const booking = await prisma.testBooking.create({
-      data: {
-        bookingRef,
-        patientId: patientProfile.id,
-        testId: test.id,
-        laboratoryId: lab.id,
-        collectionType: collectionType || 'Lab Visit',
-        scheduledDate: scheduledDate || new Date().toISOString().split('T')[0],
-        scheduledTime: scheduledTime || '09:00 AM',
-        status: 'BOOKED'
-      },
-      include: { test: true }
+    const result = await prisma.$transaction(async (tx) => {
+      const booking = await tx.testBooking.create({
+        data: {
+          bookingRef,
+          patientId: patientProfile.id,
+          testId: test.id,
+          laboratoryId: lab.id,
+          collectionType: collectionType || 'Lab Visit',
+          scheduledDate: scheduledDate || new Date().toISOString().split('T')[0],
+          scheduledTime: scheduledTime || '09:00 AM',
+          status: 'BOOKED'
+        },
+        include: { test: true, laboratory: true }
+      });
+
+      const invCount = await tx.invoice.count();
+      const invoice = await tx.invoice.create({
+        data: {
+          invoiceNumber: `INV-LAB-${new Date().getFullYear()}-${String(invCount + 1).padStart(4, '0')}`,
+          patientId: patientProfile.id,
+          category: 'DIAGNOSTICS',
+          subTotal: test.priceINR,
+          totalAmount: test.priceINR,
+          outstandingBalance: test.priceINR,
+          status: 'PENDING',
+          notes: `Diagnostic Test ${test.name} (${bookingRef}) at ${lab.name}`,
+          items: {
+            create: [
+              {
+                serviceCategory: 'LAB_DIAGNOSTIC',
+                description: `${test.name} (${booking.collectionType}) — ${lab.name}`,
+                quantity: 1,
+                unitPrice: test.priceINR,
+                totalPrice: test.priceINR,
+                taxRate: 0
+              }
+            ]
+          }
+        }
+      });
+
+      return { booking, invoice };
     });
 
     res.status(201).json({
       success: true,
       message: `Diagnostic test ${test.name} booked successfully. Reference: ${bookingRef}`,
-      booking
+      booking: result.booking,
+      invoice: result.invoice
     });
   } catch (error) {
     console.error('Booking error:', error);
@@ -150,27 +247,65 @@ router.put('/bookings/:id/sample-status', authenticateToken, requireRole(['LAB_A
       return;
     }
 
-    const updated = await prisma.testBooking.update({
-      where: { id },
-      data: {
-        status,
-        ...(technicianName ? { technicianName } : {}),
-        ...(barcode ? { sampleBarcode: barcode } : {})
-      }
-    });
+    if (req.user!.role !== 'CENTRAL_ADMIN' && req.user!.laboratoryId && booking.laboratoryId !== req.user!.laboratoryId) {
+      res.status(403).json({ success: false, message: 'Forbidden: Booking belongs to another laboratory.' });
+      return;
+    }
 
-    // Notify patient about sample milestones
-    if (status === 'SAMPLE_COLLECTED' || status === 'PROCESSING') {
-      await prisma.notification.create({
+    const validStatuses = ['BOOKED', 'SAMPLE_COLLECTED', 'PROCESSING', 'COMPLETED', 'REPORT_UPLOADED', 'AVAILABLE_TO_PATIENT', 'CANCELLED'];
+    if (!validStatuses.includes(status)) {
+      res.status(400).json({ success: false, message: `Invalid diagnostic workflow stage: ${status}` });
+      return;
+    }
+
+    const autoBarcode = barcode || booking.sampleBarcode || `BAR-BHC-${Date.now().toString().slice(-6)}`;
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const upd = await tx.testBooking.update({
+        where: { id },
         data: {
-          userId: booking.patient.user.id,
-          title: `Diagnostic Update: ${booking.test.name}`,
-          message: `Your sample status is now: ${status.replace('_', ' ')}. Estimated report turnaround: ${booking.test.tatHours} hours.`,
-          category: 'diagnostic',
-          actionUrl: '/patient/records'
+          status,
+          ...(technicianName ? { technicianName } : {}),
+          sampleBarcode: autoBarcode
         }
       });
-    }
+
+      if (status === 'SAMPLE_COLLECTED' || status === 'PROCESSING' || status === 'COMPLETED') {
+        const existingSample = await tx.sample.findUnique({ where: { bookingId: booking.id } });
+        const sampleState = status === 'SAMPLE_COLLECTED' ? 'COLLECTED' : status === 'PROCESSING' ? 'PROCESSING' : 'RECEIVED_AT_LAB';
+        if (existingSample) {
+          await tx.sample.update({
+            where: { id: existingSample.id },
+            data: { status: sampleState, ...(technicianName ? { collectorName: technicianName } : {}) }
+          });
+        } else {
+          await tx.sample.create({
+            data: {
+              bookingId: booking.id,
+              barcode: autoBarcode,
+              sampleType: booking.test.sampleType || 'Blood',
+              collectedAt: new Date(),
+              collectorName: technicianName || req.user!.fullName,
+              status: sampleState
+            }
+          });
+        }
+      }
+
+      if (status === 'SAMPLE_COLLECTED' || status === 'PROCESSING' || status === 'COMPLETED') {
+        await tx.notification.create({
+          data: {
+            userId: booking.patient.user.id,
+            title: `Diagnostic Update: ${booking.test.name}`,
+            message: `Your sample (${autoBarcode}) status is now: ${status.replace(/_/g, ' ')}. Estimated turnaround: ${booking.test.tatHours} hours.`,
+            category: 'diagnostic',
+            actionUrl: '/patient/reports'
+          }
+        });
+      }
+
+      return upd;
+    });
 
     res.json({
       success: true,
@@ -206,6 +341,12 @@ router.post('/reports/upload', authenticateToken, requireRole(['LAB_ADMIN', 'LAB
       // Clean up orphaned uploaded file
       fs.unlinkSync(file.path);
       res.status(404).json({ success: false, message: 'Invalid test booking ID.' });
+      return;
+    }
+
+    if (req.user!.role !== 'CENTRAL_ADMIN' && req.user!.laboratoryId && booking.laboratoryId !== req.user!.laboratoryId) {
+      fs.unlinkSync(file.path);
+      res.status(403).json({ success: false, message: 'Forbidden: Booking belongs to another laboratory.' });
       return;
     }
 
@@ -297,7 +438,8 @@ router.get('/reports/my-reports', authenticateToken, async (req: AuthenticatedRe
         booking: {
           include: { test: true }
         },
-        versions: true
+        versions: true,
+        results: true
       },
       orderBy: { reportDate: 'desc' }
     });
@@ -326,10 +468,11 @@ router.get('/reports/download/:id', authenticateToken, async (req: Authenticated
       return;
     }
 
-    // Role-based authorization check: Patient owns it, or Doctor with consent, or Lab staff / Admin
+    // Role-based authorization check: Patient owns it, Doctor with active consent, or owning Lab staff
     const isOwner = report.patient.user.id === req.user!.id;
-    const isLabStaff = req.user!.role === 'LAB_ADMIN' || req.user!.role === 'LAB_STAFF';
-    const isAdmin = req.user!.role === 'CENTRAL_ADMIN';
+    const isLabStaff =
+      (req.user!.role === 'LAB_ADMIN' || req.user!.role === 'LAB_STAFF') &&
+      (!req.user!.laboratoryId || req.user!.laboratoryId === report.laboratoryId);
 
     let isAuthorizedDoctor = false;
     if (req.user!.role === 'DOCTOR') {
@@ -343,10 +486,10 @@ router.get('/reports/download/:id', authenticateToken, async (req: Authenticated
       isAuthorizedDoctor = !!consent;
     }
 
-    if (!isOwner && !isLabStaff && !isAdmin && !isAuthorizedDoctor) {
+    if (!isOwner && !isLabStaff && !isAuthorizedDoctor) {
       res.status(403).json({
         success: false,
-        message: 'Access Denied. You do not have patient consent or authority to access this diagnostic report.'
+        message: 'Access Denied. You do not have patient consent or organization authority to access this diagnostic report.'
       });
       return;
     }
@@ -404,6 +547,12 @@ router.post('/reports/:id/correct', authenticateToken, requireRole(['LAB_ADMIN',
       return;
     }
 
+    if (req.user!.role !== 'CENTRAL_ADMIN' && req.user!.laboratoryId && existing.laboratoryId !== req.user!.laboratoryId) {
+      if (file) fs.unlinkSync(file.path);
+      res.status(403).json({ success: false, message: 'Forbidden: Report belongs to another laboratory.' });
+      return;
+    }
+
     const versionNumber = existing.versions.length + 1;
 
     await prisma.$transaction(async (tx) => {
@@ -452,6 +601,88 @@ router.post('/reports/:id/correct', authenticateToken, requireRole(['LAB_ADMIN',
   } catch (error: any) {
     if (file && fs.existsSync(file.path)) fs.unlinkSync(file.path);
     res.status(500).json({ success: false, message: error.message || 'Failed to record report correction.' });
+  }
+});
+
+// POST /api/lab/bookings/:id/results - Structured analyte result entry (unit, reference range, flags)
+router.post('/bookings/:id/results', authenticateToken, requireRole(['LAB_ADMIN', 'LAB_STAFF', 'CENTRAL_ADMIN']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const { id } = req.params;
+  const { entries, pathologistName, summaryNotes } = req.body;
+
+  if (!Array.isArray(entries) || entries.length === 0) {
+    res.status(400).json({ success: false, message: 'At least one structured analyte result entry is required.' });
+    return;
+  }
+
+  try {
+    const booking = await prisma.testBooking.findUnique({
+      where: { id },
+      include: { test: true, patient: { include: { user: true } }, report: true }
+    });
+
+    if (!booking) {
+      res.status(404).json({ success: false, message: 'Booking not found.' });
+      return;
+    }
+
+    if (req.user!.role !== 'CENTRAL_ADMIN' && req.user!.laboratoryId && booking.laboratoryId !== req.user!.laboratoryId) {
+      res.status(403).json({ success: false, message: 'Forbidden: Booking belongs to another laboratory.' });
+      return;
+    }
+
+    const result = await prisma.$transaction(async (tx) => {
+      let report = booking.report;
+      if (!report) {
+        report = await tx.diagnosticReport.create({
+          data: {
+            bookingId: booking.id,
+            patientId: booking.patientId,
+            laboratoryId: booking.laboratoryId,
+            testName: booking.test.name,
+            reportDate: new Date().toISOString().split('T')[0],
+            fileUrl: `/api/lab/reports/structured/${booking.bookingRef}`,
+            fileName: `${booking.bookingRef}_Structured_Report.txt`,
+            fileSize: '4.2 KB',
+            mimeType: 'text/plain',
+            pathologistName: pathologistName || req.user!.fullName,
+            summaryNotes: summaryNotes || 'Structured quantitative analyte panel entered and verified.',
+            status: 'AVAILABLE'
+          }
+        });
+      }
+
+      const createdEntries = [];
+      for (const entry of entries) {
+        const rec = await tx.reportResultEntry.create({
+          data: {
+            reportId: report.id,
+            parameterName: String(entry.parameterName || 'Analyte'),
+            observedValue: String(entry.observedValue ?? ''),
+            unit: String(entry.unit || ''),
+            referenceRange: String(entry.referenceRange || 'See standard lab reference'),
+            flag: ['NORMAL', 'LOW', 'HIGH', 'CRITICAL'].includes(String(entry.flag)) ? String(entry.flag) : 'NORMAL'
+          }
+        });
+        createdEntries.push(rec);
+      }
+
+      await tx.testBooking.update({
+        where: { id: booking.id },
+        data: { status: 'AVAILABLE_TO_PATIENT' }
+      });
+
+      return { report, results: createdEntries };
+    });
+
+    res.status(201).json({
+      success: true,
+      message: `Saved ${result.results.length} analyte results and published report to patient.`,
+      report: result.report,
+      results: result.results
+    });
+  } catch (error: any) {
+    console.error('Structured lab results error:', error);
+    res.status(500).json({ success: false, message: error.message || 'Failed to save structured results.' });
   }
 });
 

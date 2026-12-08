@@ -3,6 +3,7 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import path from 'path';
 import fs from 'fs';
+import { apiRateLimiter, authRateLimiter } from './middleware/rateLimiter.js';
 
 // Routes
 import authRoutes from './routes/auth.routes.js';
@@ -16,6 +17,16 @@ import billingRoutes from './routes/billing.routes.js';
 import paymentRoutes from './routes/payment.routes.js';
 import insuranceRoutes from './routes/insurance.routes.js';
 import financeRoutes from './routes/finance.routes.js';
+import hospitalRoutes from './routes/hospital.routes.js';
+import queueRoutes from './routes/queue.routes.js';
+import appointmentRoutes from './routes/appointment.routes.js';
+import recordsRoutes from './routes/records.routes.js';
+import aiRoutes from './routes/ai.routes.js';
+import telemedicineRoutes from './routes/telemedicine.routes.js';
+import emergencyRoutes from './routes/emergency.routes.js';
+import bloodbankRoutes from './routes/bloodbank.routes.js';
+import { homeCareRouter, rentalsRouter, vaccinationsRouter, familyRouter } from './routes/ecosystem.routes.js';
+import interopRoutes from './routes/interop.routes.js';
 
 dotenv.config();
 
@@ -43,8 +54,12 @@ try {
   console.warn('Could not create upload directory:', e);
 }
 
-// Serve uploaded static files
-app.use('/uploads', express.static(uploadDir));
+// Security note: Medical reports and uploaded clinical documents are stored privately
+// and NEVER served via public static URLs. They are streamed only via authorized endpoints.
+
+// Rate limiting
+app.use('/api/auth', authRateLimiter);
+app.use('/api', apiRateLimiter);
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {
@@ -65,6 +80,20 @@ app.use('/api/lab', labRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/supplier', supplierRoutes);
 app.use('/api/beds', bedRoutes);
+app.use('/api/hospital', hospitalRoutes);
+app.use('/api/queues', queueRoutes);
+app.use('/api/appointments', appointmentRoutes);
+app.use('/api/records', recordsRoutes);
+app.use('/api/ai', aiRoutes);
+app.use('/api/v1/ai', aiRoutes);
+app.use('/api/telemedicine', telemedicineRoutes);
+app.use('/api/emergency', emergencyRoutes);
+app.use('/api/blood-bank', bloodbankRoutes);
+app.use('/api/home-care', homeCareRouter);
+app.use('/api/rentals', rentalsRouter);
+app.use('/api/vaccinations', vaccinationsRouter);
+app.use('/api/family', familyRouter);
+app.use('/api/interoperability', interopRoutes);
 
 // Billing, Payments & Finance Routes (v1 supported)
 app.use('/api/billing', billingRoutes);

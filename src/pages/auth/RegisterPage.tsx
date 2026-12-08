@@ -34,7 +34,9 @@ export const RegisterPage: React.FC = () => {
   const [termsAccepted, setTermsAccepted] = useState(false);
 
   // Provider specific fields
-  const [providerType, setProviderType] = useState<'Doctor' | 'Hospital' | 'Pharmacy' | 'Diagnostic Lab' | 'Supplier'>('Hospital');
+  const [providerType, setProviderType] = useState<
+    'Doctor' | 'Hospital' | 'Pharmacy' | 'Diagnostic Lab' | 'Supplier' | 'Ambulance Service' | 'Blood Bank' | 'Insurance Provider'
+  >('Hospital');
   const [organizationName, setOrganizationName] = useState('');
   const [licenseNumber, setLicenseNumber] = useState('');
   const [address, setAddress] = useState('');
@@ -46,6 +48,11 @@ export const RegisterPage: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+
+    if (password.length < 8) {
+      setError('Password must be at least 8 characters long.');
+      return;
+    }
 
     if (password !== confirmPassword) {
       setError('Passwords do not match.');
@@ -179,14 +186,30 @@ export const RegisterPage: React.FC = () => {
 
               {activeTab === 'provider' && (
                 <div className="p-4 bg-teal-50/50 rounded-2xl border border-teal-100 space-y-3">
-                  <div className="text-xs font-bold text-teal-900">Provider Classification</div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                    {(['Hospital', 'Doctor', 'Pharmacy', 'Diagnostic Lab', 'Supplier'] as const).map(type => (
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-teal-900">Provider Classification</span>
+                    <span className="text-[10px] font-semibold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full">
+                      Requires Central Admin Verification
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {(
+                      [
+                        'Hospital',
+                        'Doctor',
+                        'Pharmacy',
+                        'Diagnostic Lab',
+                        'Supplier',
+                        'Ambulance Service',
+                        'Blood Bank',
+                        'Insurance Provider'
+                      ] as const
+                    ).map(type => (
                       <button
                         key={type}
                         type="button"
                         onClick={() => setProviderType(type)}
-                        className={`p-2 rounded-xl text-xs font-bold border transition-all text-center ${
+                        className={`p-2 rounded-xl text-[11px] font-bold border transition-all text-center ${
                           providerType === type ? 'bg-teal-600 text-white border-teal-600 shadow-xs' : 'bg-white text-slate-700 border-slate-200 hover:border-teal-300'
                         }`}
                       >

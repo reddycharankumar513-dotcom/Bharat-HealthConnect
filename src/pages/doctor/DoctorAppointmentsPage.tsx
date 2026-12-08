@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { api } from '../../services/api';
 import { mockDoctors } from '../../data/mockDoctors';
 import { Appointment, AppointmentStatus } from '../../types';
 import { StatusBadge } from '../../components/common/StatusBadge';
@@ -17,13 +18,61 @@ import {
 } from 'lucide-react';
 
 export const DoctorAppointmentsPage: React.FC = () => {
-  const { appointments, updateAppointmentStatus } = useApp();
+  const { appointments, isAuthenticated, updateAppointmentStatus, showToast } = useApp();
   const doctor = mockDoctors[0];
 
   const [activeFilter, setActiveFilter] = useState<string>('All');
   const [activeConsultation, setActiveConsultation] = useState<Appointment | null>(null);
+  const [dbAppointments, setDbAppointments] = useState<Appointment[]>([]);
 
-  const doctorAppointments = appointments.filter(a => a.doctorId === doctor.id || a.doctorName.includes('Rajeshwar'));
+  const loadDbAppointments = async () => {
+    if (!isAuthenticated) return;
+    const res = await api.get('/appointments');
+    if (res.success && Array.isArray(res.appointments)) {
+      const mapped: Appointment[] = res.appointments.map((a: any) => ({
+        id: a.id,
+        patientId: a.patientId,
+        patientName: a.patient?.user?.fullName || 'Patient',
+        patientPhone: a.patient?.user?.phone || '',
+        patientAge: 36,
+        doctorId: a.doctorId,
+        doctorName: a.doctor?.user?.fullName || 'Doctor',
+        doctorSpecialty: a.doctor?.specialty || '',
+        hospitalId: a.hospitalId,
+        hospitalName: a.hospital?.name || 'Hospital',
+        date: a.date,
+        timeSlot: a.timeSlot,
+        type: a.type,
+        status: a.status,
+        fee: a.fee,
+        paymentStatus: a.paymentStatus,
+        symptoms: a.symptoms,
+        consultationNotes: a.consultationNotes,
+        bookedAt: new Date(a.createdAt).toLocaleDateString()
+      }));
+      setDbAppointments(mapped);
+    }
+  };
+
+  useEffect(() => {
+    loadDbAppointments();
+  }, [isAuthenticated]);
+
+  const handleStatusUpdate = async (apt: Appointment, status: AppointmentStatus) => {
+    if (isAuthenticated && !apt.id.startsWith('apt-')) {
+      const res = await api.patch(`/appointments/${apt.id}/status`, { status });
+      if (res.success) {
+        showToast(`Status updated to ${status}`, 'success');
+        loadDbAppointments();
+      }
+    } else {
+      updateAppointmentStatus(apt.id, status);
+    }
+  };
+
+  const doctorAppointments = isAuthenticated
+    ? dbAppointments
+    : appointments.filter(a => a.doctorId === doctor.id || a.doctorName.includes('Rajeshwar'));
 
   const filtered = doctorAppointments.filter(apt => {
     if (activeFilter === 'All') return true;
@@ -114,7 +163,7 @@ export const DoctorAppointmentsPage: React.FC = () => {
                   <div className="flex items-center gap-2">
                     {apt.status === 'Scheduled' && (
                       <button
-                        onClick={() => updateAppointmentStatus(apt.id, 'Checked In')}
+                        onClick={() => handleStatusUpdate(apt, 'Checked In')}
                         className="px-3 py-1.5 bg-sky-50 hover:bg-sky-100 text-sky-800 text-xs font-semibold rounded-lg border border-sky-200 transition-colors"
                       >
                         Check In
@@ -152,6 +201,7 @@ export const DoctorAppointmentsPage: React.FC = () => {
         isOpen={!!activeConsultation}
         onClose={() => setActiveConsultation(null)}
         appointment={activeConsultation}
+        onCompleted={loadDbAppointments}
       />
     </div>
   );

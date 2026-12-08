@@ -1,28 +1,32 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { mockDiagnosticTests } from '../../data/mockLabTests';
 import { DiagnosticTest } from '../../types';
 import { useApp } from '../../context/AppContext';
+import { api } from '../../services/api';
 import { Modal } from '../../components/common/Modal';
-import { 
-  FlaskConical, 
-  Search, 
-  Clock, 
-  CheckCircle2, 
-  AlertCircle, 
-  Calendar, 
-  Home, 
+import {
+  FlaskConical,
+  Search,
+  Calendar,
+  Home,
   Building2,
-  DollarSign
+  CheckCircle2,
+  CreditCard,
 } from 'lucide-react';
 
 export const LabCatalogPage: React.FC = () => {
-  const { createLabBooking, showToast } = useApp();
+  const { createLabBooking, isAuthenticated, showToast } = useApp();
 
+  const [tests, setTests] = useState<DiagnosticTest[]>(mockDiagnosticTests);
+  const [labs, setLabs] = useState<Array<{ id: string; name: string; city: string; rating: number }>>([]);
+  const [selectedLabId, setSelectedLabId] = useState<string>('');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [bookingTest, setBookingTest] = useState<DiagnosticTest | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [bookingConfirmed, setBookingConfirmed] = useState<{ bookingRef: string; testName: string } | null>(null);
 
-  // Booking Modal form state
   const [collectionType, setCollectionType] = useState<'Home Collection' | 'Lab Visit'>('Home Collection');
   const [scheduledDate, setScheduledDate] = useState(() => {
     const tmr = new Date();
@@ -31,19 +35,64 @@ export const LabCatalogPage: React.FC = () => {
   });
   const [scheduledTime, setScheduledTime] = useState('08:00 AM');
 
-  const categories = ['All', 'Biochemistry', 'Hematology'];
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const res = await api.get('/lab/tests');
+        if (res.success && Array.isArray(res.tests) && res.tests.length > 0) {
+          setTests(res.tests);
+        }
+        if (res.success && Array.isArray(res.laboratories) && res.laboratories.length > 0) {
+          setLabs(res.laboratories);
+          setSelectedLabId(res.laboratories[0].id);
+        }
+      } catch {
+        // Keep seeded mock fallback when server unreachable
+      }
+    };
+    load();
+  }, []);
 
-  const filteredTests = mockDiagnosticTests.filter(t => {
-    const matchesSearch = t.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                          t.code.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                          t.description.toLowerCase().includes(searchTerm.toLowerCase());
+  const categories = ['All', ...Array.from(new Set(tests.map((t) => t.category)))];
+
+  const filteredTests = tests.filter((t) => {
+    const matchesSearch =
+      t.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      t.code.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (t.description || '').toLowerCase().includes(searchTerm.toLowerCase());
     const matchesCategory = selectedCategory === 'All' || t.category === selectedCategory;
     return matchesSearch && matchesCategory;
   });
 
-  const handleConfirmBooking = (e: React.FormEvent) => {
+  const handleConfirmBooking = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!bookingTest) return;
+
+    if (isAuthenticated) {
+      setSubmitting(true);
+      try {
+        const res = await api.post('/lab/bookings', {
+          testId: bookingTest.id,
+          laboratoryId: selectedLabId || undefined,
+          collectionType,
+          scheduledDate,
+          scheduledTime,
+        });
+        if (res.success && res.booking) {
+          showToast(res.message || 'Diagnostic test booked & invoice created!', 'success');
+          setBookingConfirmed({ bookingRef: res.booking.bookingRef, testName: bookingTest.name });
+          setBookingTest(null);
+          return;
+        }
+        showToast(res.message || 'Could not book test', 'error');
+        return;
+      } catch (err: any) {
+        showToast(err?.message || 'Booking failed', 'error');
+        return;
+      } finally {
+        setSubmitting(false);
+      }
+    }
 
     createLabBooking(
       bookingTest.id,
@@ -53,54 +102,68 @@ export const LabCatalogPage: React.FC = () => {
       scheduledDate,
       scheduledTime
     );
-
     setBookingTest(null);
   };
 
   return (
     <div className="space-y-6 pb-12">
-      {/* Header */}
       <div>
         <h1 className="text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
           <FlaskConical className="w-6 h-6 text-teal-600" />
           Diagnostic Test Catalogue & Home Phlebotomy
         </h1>
         <p className="text-xs text-slate-500 mt-1">
-          NABL ISO-standard blood profiles with automated differential barcoding and transparent subsidized INR rates
+          NABL ISO-standard pathology profiles with barcoded sample tracking and encrypted patient report delivery
         </p>
       </div>
 
-      {/* Filter and Search Bar */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-card space-y-3">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-            <input
-              type="text"
-              placeholder="Search tests (e.g. CBC, HbA1c, Lipid, Thyroid, LFT)..."
-              value={searchTerm}
-              onChange={e => setSearchTerm(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm focus:outline-hidden focus:ring-2 focus:ring-teal-500 focus:bg-white"
-            />
+      {bookingConfirmed && (
+        <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-xs text-emerald-900">
+            <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+            <span>
+              Booked <strong>{bookingConfirmed.testName}</strong> (Ref: <span className="font-mono font-bold">{bookingConfirmed.bookingRef}</span>). Invoice generated for Razorpay payment.
+            </span>
           </div>
-
-          <div>
-            <select
-              value={selectedCategory}
-              onChange={e => setSelectedCategory(e.target.value)}
-              className="w-full p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-700 focus:ring-2 focus:ring-teal-500"
-            >
-              {categories.map(c => (
-                <option key={c} value={c}>{c === 'All' ? 'All Diagnostic Categories' : c}</option>
-              ))}
-            </select>
-          </div>
+          <Link
+            to="/patient/payments"
+            className="px-3.5 py-1.5 bg-medblue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5"
+          >
+            <CreditCard className="w-3.5 h-3.5" />
+            <span>Pay Diagnostic Invoice</span>
+          </Link>
         </div>
+      )}
+
+      {/* Filter & Search Bar */}
+      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-card grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="relative">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+          <input
+            type="text"
+            placeholder="Search tests (e.g. CBC, HbA1c, Lipid, Thyroid, LFT)..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm focus:outline-hidden focus:ring-2 focus:ring-teal-500 focus:bg-white"
+          />
+        </div>
+
+        <select
+          value={selectedCategory}
+          onChange={(e) => setSelectedCategory(e.target.value)}
+          className="w-full p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-700"
+        >
+          {categories.map((c) => (
+            <option key={c} value={c}>
+              {c === 'All' ? 'All Diagnostic Categories' : c}
+            </option>
+          ))}
+        </select>
       </div>
 
       {/* Test Catalogue Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {filteredTests.map(test => (
+        {filteredTests.map((test) => (
           <div
             key={test.id}
             className="bg-white rounded-3xl border border-slate-200 p-6 shadow-card hover:shadow-elevated transition-all flex flex-col justify-between space-y-4"
@@ -118,7 +181,6 @@ export const LabCatalogPage: React.FC = () => {
                 <p className="text-xs text-slate-500 mt-1 leading-relaxed">{test.description}</p>
               </div>
 
-              {/* Parameters info */}
               <div className="p-3 bg-slate-50 rounded-2xl border border-slate-100 text-xs text-slate-600 space-y-1">
                 <div className="flex justify-between">
                   <span className="text-slate-400">Sample Specimen:</span>
@@ -137,7 +199,6 @@ export const LabCatalogPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Price and Action */}
             <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
               <div>
                 <span className="text-[10px] text-slate-400 block uppercase font-bold">Standard Price</span>
@@ -166,6 +227,23 @@ export const LabCatalogPage: React.FC = () => {
           maxWidth="md"
         >
           <form onSubmit={handleConfirmBooking} className="space-y-4">
+            {labs.length > 0 && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Select Verified Laboratory</label>
+                <select
+                  value={selectedLabId}
+                  onChange={(e) => setSelectedLabId(e.target.value)}
+                  className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-800"
+                >
+                  {labs.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.name} ({l.city}) — ★ {l.rating}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                 Sample Collection Preference
@@ -199,25 +277,21 @@ export const LabCatalogPage: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Preferred Date
-              </label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Preferred Date</label>
               <input
                 type="date"
                 value={scheduledDate}
                 min={new Date().toISOString().split('T')[0]}
-                onChange={e => setScheduledDate(e.target.value)}
+                onChange={(e) => setScheduledDate(e.target.value)}
                 className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-800"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Preferred Time Slot
-              </label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Preferred Time Slot</label>
               <select
                 value={scheduledTime}
-                onChange={e => setScheduledTime(e.target.value)}
+                onChange={(e) => setScheduledTime(e.target.value)}
                 className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-800"
               >
                 <option>07:00 AM (Early Fasting)</option>
@@ -238,9 +312,10 @@ export const LabCatalogPage: React.FC = () => {
               </button>
               <button
                 type="submit"
-                className="px-5 py-2.5 bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold rounded-xl shadow-md transition-colors"
+                disabled={submitting}
+                className="px-5 py-2.5 bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-md transition-colors"
               >
-                Confirm Test Booking
+                {submitting ? 'Booking...' : 'Confirm Test Booking'}
               </button>
             </div>
           </form>

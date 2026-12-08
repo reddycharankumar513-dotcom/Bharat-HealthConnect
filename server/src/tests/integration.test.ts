@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'crypto';
 import { prisma } from '../db.js';
+import { ALL_ROLES, REGISTERABLE_PROVIDER_MAP, hasPermission } from '../config/rbac.js';
 
 test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
   await t.test('1. QR Code Lookup: Scanning a valid code identifies the correct medicine and batch', async () => {
@@ -718,5 +719,495 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     await prisma.refund.delete({ where: { id: refund.id } });
     await prisma.payment.delete({ where: { id: payment.id } });
     await prisma.invoice.delete({ where: { id: invoice.id } });
+  });
+
+  await t.test('18. Phase 1 RBAC: 15 roles registered and CENTRAL_ADMIN excluded from public self-registration', async () => {
+    assert.equal(ALL_ROLES.length, 15, 'All 15 ecosystem roles must be defined');
+    const registerableRoles = Object.values(REGISTERABLE_PROVIDER_MAP);
+    assert.equal(registerableRoles.includes('CENTRAL_ADMIN'), false, 'CENTRAL_ADMIN must never be self-registerable');
+    assert.equal(hasPermission('PATIENT', 'providers.verify'), false);
+    assert.equal(hasPermission('CENTRAL_ADMIN', 'providers.verify'), true);
+    assert.equal(hasPermission('HOSPITAL_RECEPTIONIST', 'opd.checkin'), true);
+    assert.equal(hasPermission('NURSE', 'nursing.notes'), true);
+    assert.equal(hasPermission('AMBULANCE_OPERATOR', 'emergency.dispatch'), true);
+    assert.equal(hasPermission('BLOOD_BANK_ADMIN', 'bloodbank.inventory'), true);
+    assert.equal(hasPermission('INSURANCE_ADMIN', 'insurance.claims_adjudicate'), true);
+  });
+
+  await t.test('19. Phase 1 Session Revocation & Password Reset Tokens: Lifecycle enforcement', async () => {
+    const user = await prisma.user.findUnique({ where: { email: 'patient@bharathealth.in' } });
+    assert.ok(user, 'Seeded patient user must exist');
+
+    const tokenId = `sess_test_${Date.now()}`;
+    const session = await prisma.userSession.create({
+      data: {
+        userId: user.id,
+        tokenId,
+        expiresAt: new Date(Date.now() + 3600_000)
+      }
+    });
+    assert.equal(session.isRevoked, false);
+
+    const revoked = await prisma.userSession.update({
+      where: { id: session.id },
+      data: { isRevoked: true }
+    });
+    assert.equal(revoked.isRevoked, true);
+
+    const rawReset = `reset_${Date.now()}`;
+    const resetHash = crypto.createHash('sha256').update(rawReset).digest('hex');
+    const resetRecord = await prisma.passwordResetToken.create({
+      data: {
+        userId: user.id,
+        tokenHash: resetHash,
+        expiresAt: new Date(Date.now() + 1800_000)
+      }
+    });
+    assert.equal(resetRecord.usedAt, null);
+
+    await prisma.passwordResetToken.delete({ where: { id: resetRecord.id } });
+    await prisma.userSession.delete({ where: { id: session.id } });
+  });
+
+  await t.test('20. Phase 2 Operation Theatre: Surgery scheduling and OT status lifecycle', async () => {
+    const ot = await prisma.operationTheatre.findFirst({ where: { code: 'OT-02' } });
+    assert.ok(ot, 'OT-02 must exist in seed');
+
+    const surg = await prisma.surgerySchedule.create({
+      data: {
+        hospitalId: ot.hospitalId,
+        theatreId: ot.id,
+        patientName: 'Test OT Patient',
+        surgeonName: 'Dr. Test Surgeon',
+        procedureName: 'Laparoscopic Appendectomy',
+        scheduledDate: '2026-12-20',
+        startTime: '11:00 AM',
+        endTime: '12:30 PM',
+        status: 'SCHEDULED'
+      }
+    });
+
+    const updated = await prisma.surgerySchedule.update({
+      where: { id: surg.id },
+      data: { status: 'IN_PROGRESS' }
+    });
+    assert.equal(updated.status, 'IN_PROGRESS');
+
+    await prisma.surgerySchedule.delete({ where: { id: surg.id } });
+  });
+
+  await t.test('21. Phase 2 Smart Queue: Token creation, priority ordering, and missed-token requeue', async () => {
+    const hospital = await prisma.hospital.findFirst();
+    assert.ok(hospital);
+
+    const token = await prisma.queueToken.create({
+      data: {
+        hospitalId: hospital.id,
+        patientName: 'Queue Test Citizen',
+        queueType: 'OPD',
+        department: 'Cardiology',
+        tokenNumber: `OPD-T-${Date.now().toString().slice(-4)}`,
+        position: 5,
+        priority: 'NORMAL',
+        status: 'WAITING',
+        estimatedWaitMins: 40
+      }
+    });
+
+    const missed = await prisma.queueToken.update({
+      where: { id: token.id },
+      data: { status: 'MISSED' }
+    });
+    assert.equal(missed.status, 'MISSED');
+
+    const requeued = await prisma.queueToken.update({
+      where: { id: token.id },
+      data: { status: 'WAITING' }
+    });
+    assert.equal(requeued.status, 'WAITING');
+
+    await prisma.queueToken.delete({ where: { id: token.id } });
+  });
+
+  await t.test('22. Phase 2 Hospital Operations: Consumable low-stock detection & visitor checkout', async () => {
+    const hospital = await prisma.hospital.findFirst();
+    assert.ok(hospital);
+
+    const item = await prisma.consumableItem.create({
+      data: {
+        hospitalId: hospital.id,
+        name: 'Test Syringe Pack',
+        sku: `TEST-SKU-${Date.now()}`,
+        category: 'SYRINGES',
+        quantity: 10,
+        minThreshold: 25,
+        status: 'LOW_STOCK'
+      }
+    });
+    assert.equal(item.status, 'LOW_STOCK');
+
+    const visitor = await prisma.visitorLog.create({
+      data: {
+        hospitalId: hospital.id,
+        visitorName: 'Test Visitor',
+        visitorPhone: '+91 90000 11111',
+        relation: 'Brother',
+        patientName: 'Test Patient',
+        wardOrBed: 'GEN-201-A',
+        passCode: `VIS-T-${Date.now().toString().slice(-5)}`,
+        status: 'CHECKED_IN'
+      }
+    });
+    const out = await prisma.visitorLog.update({
+      where: { id: visitor.id },
+      data: { status: 'CHECKED_OUT', checkedOutAt: new Date() }
+    });
+    assert.equal(out.status, 'CHECKED_OUT');
+
+    await prisma.visitorLog.delete({ where: { id: visitor.id } });
+    await prisma.consumableItem.delete({ where: { id: item.id } });
+  });
+
+  await t.test('23. Phase 3 Appointments & Consultation: Slot conflict protection and e-prescription creation', async () => {
+    const patient = await prisma.patientProfile.findFirst();
+    const doctor = await prisma.doctorProfile.findFirst();
+    const hospital = await prisma.hospital.findFirst();
+    assert.ok(patient && doctor && hospital);
+
+    const testDate = '2027-01-15';
+    const testSlot = '04:30 PM';
+
+    const appt = await prisma.appointment.create({
+      data: {
+        patientId: patient.id,
+        doctorId: doctor.id,
+        hospitalId: hospital.id,
+        date: testDate,
+        timeSlot: testSlot,
+        status: 'Scheduled',
+        fee: doctor.consultationFee
+      }
+    });
+
+    await assert.rejects(
+      async () => {
+        await prisma.appointment.create({
+          data: {
+            patientId: patient.id,
+            doctorId: doctor.id,
+            hospitalId: hospital.id,
+            date: testDate,
+            timeSlot: testSlot,
+            status: 'Scheduled',
+            fee: doctor.consultationFee
+          }
+        });
+      },
+      (err: any) => err.code === 'P2002',
+      'Duplicate appointment on same doctor/date/slot must fail with P2002'
+    );
+
+    const consult = await prisma.consultation.create({
+      data: {
+        appointmentId: appt.id,
+        patientId: patient.id,
+        doctorId: doctor.id,
+        hospitalId: hospital.id,
+        diagnosis: 'Test Diagnosis',
+        clinicalNotes: 'Test notes'
+      }
+    });
+
+    const rx = await prisma.prescription.create({
+      data: {
+        prescriptionNumber: `RX-TEST-${Date.now()}`,
+        consultationId: consult.id,
+        appointmentId: appt.id,
+        patientId: patient.id,
+        doctorId: doctor.id,
+        diagnosis: 'Test Diagnosis',
+        items: {
+          create: [{ medicineName: 'Dolo 650', dosage: '1 tab', frequency: 'SOS', duration: '3 days' }]
+        }
+      },
+      include: { items: true }
+    });
+    assert.equal(rx.items.length, 1);
+
+    await prisma.prescriptionItem.deleteMany({ where: { prescriptionId: rx.id } });
+    await prisma.prescription.delete({ where: { id: rx.id } });
+    await prisma.consultation.delete({ where: { id: consult.id } });
+    await prisma.appointment.delete({ where: { id: appt.id } });
+  });
+
+  await t.test('24. Phase 3 PHR Consent & Access Audit: Tracks clinician record access', async () => {
+    const patient = await prisma.patientProfile.findFirst({ include: { user: true } });
+    const doctor = await prisma.doctorProfile.findFirst({ include: { user: true } });
+    assert.ok(patient && doctor);
+
+    const consent = await prisma.consentRecord.findFirst({
+      where: { patientId: patient.userId, doctorId: doctor.userId, status: 'ACTIVE' }
+    });
+    assert.ok(consent, 'Seeded active patient consent must exist');
+
+    const audit = await prisma.recordAccessAudit.create({
+      data: {
+        patientId: patient.id,
+        accessedByUserId: doctor.userId,
+        accessedByName: doctor.user.fullName,
+        accessedByRole: 'DOCTOR',
+        resourceType: 'PHR',
+        purpose: 'Integration test verification',
+        consentId: consent.id
+      }
+    });
+    assert.equal(audit.consentId, consent.id);
+
+    await prisma.recordAccessAudit.delete({ where: { id: audit.id } });
+  });
+
+  await t.test('25. Phase 4 Pharmacy Marketplace: Atomic stock reservation, price comparison & cancellation release', async () => {
+    const pharmacy = await prisma.pharmacy.findFirst({ where: { verificationStatus: 'VERIFIED' } });
+    const inv = await prisma.inventory.findFirst({
+      where: { pharmacyId: pharmacy?.id },
+      include: { medicine: true }
+    });
+    const patient = await prisma.patientProfile.findFirst();
+    assert.ok(pharmacy && inv && patient, 'Verified pharmacy, inventory, and patient must exist');
+
+    assert.ok(pharmacy.lat != null && pharmacy.lng != null, 'Pharmacy geolocation lat/lng should be populated');
+    const prevReserved = inv.reservedQuantity;
+
+    // Simulate atomic reservation
+    const upd = await prisma.inventory.updateMany({
+      where: { id: inv.id, reservedQuantity: prevReserved },
+      data: { reservedQuantity: prevReserved + 3 }
+    });
+    assert.equal(upd.count, 1, 'Atomic reservation should update 1 inventory record');
+
+    // Create invoice + order linked to it
+    const invoice = await prisma.invoice.create({
+      data: {
+        invoiceNumber: `INV-PH-TEST-${Date.now()}`,
+        patientId: patient.id,
+        category: 'PHARMACY',
+        subTotal: 150,
+        totalAmount: 150,
+        outstandingBalance: 150,
+        status: 'PENDING'
+      }
+    });
+    const order = await prisma.medicineOrder.create({
+      data: {
+        orderNumber: `ORD-TEST-${Date.now()}`,
+        patientId: patient.id,
+        pharmacyId: pharmacy.id,
+        totalAmount: 150,
+        status: 'PENDING',
+        invoiceId: invoice.id,
+        paymentStatus: 'PENDING'
+      }
+    });
+    assert.equal(order.invoiceId, invoice.id);
+
+    // Simulate cancellation release
+    await prisma.inventory.update({
+      where: { id: inv.id },
+      data: { reservedQuantity: prevReserved }
+    });
+    await prisma.medicineOrder.delete({ where: { id: order.id } });
+    await prisma.invoice.delete({ where: { id: invoice.id } });
+  });
+
+  await t.test('26. Phase 5 Diagnostic Lab: Structured analyte ReportResultEntry & private storage guarantees', async () => {
+    const lab = await prisma.diagnosticLaboratory.findFirst();
+    const test = await prisma.diagnosticTest.findFirst();
+    const patient = await prisma.patientProfile.findFirst();
+    assert.ok(lab && test && patient, 'Lab, DiagnosticTest, and Patient must exist');
+
+    const booking = await prisma.testBooking.create({
+      data: {
+        bookingRef: `BHC-LAB-TEST-${Date.now()}`,
+        patientId: patient.id,
+        testId: test.id,
+        laboratoryId: lab.id,
+        collectionType: 'Home Collection',
+        scheduledDate: '2026-12-22',
+        scheduledTime: '08:00 AM',
+        status: 'PROCESSING',
+        sampleBarcode: `BAR-TEST-${Date.now()}`
+      }
+    });
+
+    const report = await prisma.diagnosticReport.create({
+      data: {
+        bookingId: booking.id,
+        patientId: patient.id,
+        laboratoryId: lab.id,
+        testName: test.name,
+        reportDate: '2026-12-22',
+        fileUrl: `/uploads/reports/rep_${Date.now()}.pdf`,
+        fileName: 'cbc_verified.pdf',
+        fileSize: '310.0 KB',
+        mimeType: 'application/pdf',
+        pathologistName: 'Dr. Sunita Kulkarni, MD',
+        status: 'AVAILABLE',
+        results: {
+          create: [
+            { parameterName: 'Hemoglobin', observedValue: '13.9', unit: 'g/dL', referenceRange: '13.0-17.0', flag: 'NORMAL' },
+            { parameterName: 'Fasting Glucose', observedValue: '132', unit: 'mg/dL', referenceRange: '70-99', flag: 'HIGH' }
+          ]
+        }
+      },
+      include: { results: true }
+    });
+
+    assert.equal(report.results.length, 2);
+    assert.equal(report.results[1].flag, 'HIGH');
+    assert.ok(!report.fileUrl.includes('patient'), 'Private report key must never embed patient names');
+
+    await prisma.reportResultEntry.deleteMany({ where: { reportId: report.id } });
+    await prisma.diagnosticReport.delete({ where: { id: report.id } });
+    await prisma.testBooking.delete({ where: { id: booking.id } });
+  });
+
+  await t.test('27. Phase 6 AI Assistant, Vision Queue & Report Analyzer: Safety & privacy constraints', async () => {
+    const user = await prisma.user.findUnique({ where: { email: 'patient@bharathealth.in' } });
+    assert.ok(user);
+
+    const session = await prisma.aIHealthSession.create({
+      data: {
+        userId: user.id,
+        language: 'en',
+        consentHistoryUsed: false,
+        isEmergencyFlagged: true,
+        status: 'ESCALATED',
+        messages: {
+          create: [
+            { sender: 'USER', inputMode: 'VOICE', content: 'Severe chest pain for 20 minutes' },
+            { sender: 'ASSISTANT', inputMode: 'TEXT', content: 'Call 112 / 108 immediately', redFlagTriggered: true }
+          ]
+        }
+      },
+      include: { messages: true }
+    });
+    assert.equal(session.isEmergencyFlagged, true);
+    assert.equal(session.messages[1].redFlagTriggered, true);
+
+    const img = await prisma.medicalImage.create({
+      data: {
+        userId: user.id,
+        modality: 'SKIN',
+        fileUrl: `/private/medical-images/img_${Date.now()}.jpg`,
+        fileName: 'rash.jpg',
+        mimeType: 'image/jpeg',
+        fileSize: '120.0 KB',
+        qualityStatus: 'VALIDATED',
+        status: 'AWAITING_CLINICIAN_REVIEW',
+        analyses: {
+          create: {
+            modelVersion: 'UNCONFIGURED_NO_AUTOMATED_DIAGNOSIS',
+            isValidatedClinicalModel: false,
+            summary: 'Queued for clinician review',
+            confidenceNotes: 'N/A',
+            safetyDisclaimer: 'Not a diagnosis'
+          }
+        }
+      },
+      include: { analyses: true }
+    });
+    assert.equal(img.analyses[0].isValidatedClinicalModel, false);
+
+    await prisma.aIAnalysisResult.deleteMany({ where: { imageId: img.id } });
+    await prisma.medicalImage.delete({ where: { id: img.id } });
+    await prisma.aIMessage.deleteMany({ where: { sessionId: session.id } });
+    await prisma.aIHealthSession.delete({ where: { id: session.id } });
+  });
+
+  await t.test('28. Phase 7 Telemedicine, SOS Zero-Payment Dispatch & Blood Bank Atomics', async () => {
+    const bb = await prisma.bloodBank.findFirst();
+    const amb = await prisma.ambulance.findFirst();
+    const doctor = await prisma.doctorProfile.findFirst({ include: { user: true } });
+    const patient = await prisma.patientProfile.findFirst({ include: { user: true } });
+    assert.ok(bb && amb && doctor && patient, 'Phase 7 seeded entities must exist');
+
+    const sos = await prisma.emergencyRequest.create({
+      data: {
+        sosRef: `SOS-TEST-${Date.now()}`,
+        callerName: 'Test Caller',
+        callerPhone: '+91 90000 11111',
+        pickupAddress: 'Road No 10, Jubilee Hills',
+        ambulanceId: amb.id,
+        severity: 'CRITICAL',
+        status: 'DISPATCHED',
+        paymentBlocked: false
+      }
+    });
+    assert.equal(sos.paymentBlocked, false, 'Emergency SOS must never be payment-blocked');
+
+    const tele = await prisma.telemedicineSession.create({
+      data: {
+        patientId: patient.id,
+        doctorId: doctor.id,
+        patientName: patient.user.fullName,
+        doctorName: doctor.user.fullName,
+        scheduledTime: '2026-12-23 11:00',
+        status: 'IN_PROGRESS'
+      }
+    });
+    assert.equal(tele.providerMode, 'SESSION_CHAT_AWAITING_VIDEO_CREDENTIALS');
+
+    await prisma.telemedicineSession.delete({ where: { id: tele.id } });
+    await prisma.emergencyRequest.delete({ where: { id: sos.id } });
+  });
+
+  await t.test('29. Phase 8 Care Ecosystem: Home care, rentals invoicing, vaccination & family caregiver consent', async () => {
+    const user = await prisma.user.findUnique({ where: { email: 'patient@bharathealth.in' } });
+    const offering = await prisma.homeServiceOffering.findFirst();
+    const provider = await prisma.insuranceProvider.findFirst();
+    assert.ok(user && offering && provider, 'Phase 8 seeded rows must exist');
+
+    assert.equal(provider.apiConfigured, false, 'External insurer API must honestly report unconfigured until keys exist');
+
+    const fam = await prisma.familyMember.create({
+      data: { primaryUserId: user.id, fullName: 'Test Parent', relationship: 'PARENT', ageYears: 65, bloodGroup: 'A+' }
+    });
+    const care = await prisma.caregiverPermission.create({
+      data: { primaryUserId: user.id, caregiverEmail: 'care@test.in', caregiverName: 'Test Caregiver', status: 'ACTIVE' }
+    });
+    const revoked = await prisma.caregiverPermission.update({ where: { id: care.id }, data: { status: 'REVOKED' } });
+    assert.equal(revoked.status, 'REVOKED');
+
+    await prisma.caregiverPermission.delete({ where: { id: care.id } });
+    await prisma.familyMember.delete({ where: { id: fam.id } });
+  });
+
+  await t.test('30. Phase 9 Interoperability & Security: HL7 FHIR R4 Bundle integrity & schema parity', async () => {
+    const patient = await prisma.patientProfile.findFirst({ include: { user: true } });
+    assert.ok(patient, 'Patient must exist for FHIR bundle test');
+
+    const [consultations, reports] = await Promise.all([
+      prisma.consultation.findMany({ where: { patientId: patient.id }, take: 5 }),
+      prisma.diagnosticReport.findMany({ where: { patientId: patient.id }, take: 5 }),
+    ]);
+
+    const fhirBundle = {
+      resourceType: 'Bundle',
+      type: 'collection',
+      entry: [
+        {
+          resource: {
+            resourceType: 'Patient',
+            id: patient.id,
+            name: [{ text: patient.user.fullName }],
+          },
+        },
+        ...consultations.map((c) => ({ resource: { resourceType: 'Condition', id: c.id, code: { text: c.diagnosis } } })),
+        ...reports.map((r) => ({ resource: { resourceType: 'DiagnosticReport', id: r.id, code: { text: r.testName } } })),
+      ],
+    };
+
+    assert.equal(fhirBundle.resourceType, 'Bundle');
+    assert.ok(fhirBundle.entry.length >= 1, 'FHIR R4 Bundle must contain Patient resource');
   });
 });

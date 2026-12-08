@@ -1,35 +1,19 @@
 import { Router, Response } from 'express';
+import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { prisma } from '../db.js';
 import { authenticateToken, AuthenticatedRequest } from '../middleware/auth.js';
+import {
+  getPermissionsForRole,
+  getRedirectUrlForRole,
+  REGISTERABLE_PROVIDER_MAP,
+  ROLE_MATRIX
+} from '../config/rbac.js';
 
 const router = Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'bharat_healthconnect_secure_jwt_token_secret_2026_innovation';
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
-
-const getRedirectUrlForRole = (role: string): string => {
-  switch (role) {
-    case 'CENTRAL_ADMIN':
-      return '/admin';
-    case 'HOSPITAL_ADMIN':
-      return '/hospital';
-    case 'DOCTOR':
-      return '/doctor';
-    case 'HOSPITAL_STAFF':
-      return '/hospital/staff';
-    case 'PHARMACIST':
-      return '/pharmacy';
-    case 'LAB_ADMIN':
-    case 'LAB_STAFF':
-      return '/laboratory';
-    case 'SUPPLIER':
-      return '/supplier';
-    case 'PATIENT':
-    default:
-      return '/patient';
-  }
-};
 
 // POST /api/auth/login
 router.post('/login', async (req, res): Promise<void> => {
@@ -49,8 +33,10 @@ router.post('/login', async (req, res): Promise<void> => {
         ]
       },
       include: {
+        organization: true,
         patientProfile: true,
         doctorProfile: true,
+        hospitalStaff: true,
         pharmacistProfile: true,
         labStaff: true,
         supplier: true
@@ -64,6 +50,17 @@ router.post('/login', async (req, res): Promise<void> => {
 
     const isMatch = await bcrypt.compare(password, user.passwordHash);
     if (!isMatch) {
+      await prisma.auditLog.create({
+        data: {
+          userId: user.id,
+          userRole: user.role,
+          action: 'LOGIN_FAILED',
+          resource: 'User',
+          resourceId: user.id,
+          ipAddress: req.ip,
+          details: JSON.stringify({ email: user.email, reason: 'Incorrect password' })
+        }
+      });
       res.status(401).json({ success: false, message: 'Invalid email or password.' });
       return;
     }
@@ -76,14 +73,34 @@ router.post('/login', async (req, res): Promise<void> => {
       return;
     }
 
-    if (user.status === 'SUSPENDED') {
-      res.status(403).json({ success: false, message: 'This account has been suspended by administration.' });
+    if (user.status === 'SUSPENDED' || user.status === 'DEACTIVATED') {
+      res.status(403).json({ success: false, message: 'This account has been suspended or deactivated by administration.' });
       return;
     }
 
-    // Generate JWT
+    // Create revocable session
+    const tokenId = crypto.randomUUID();
+    const ttlDays = rememberMe ? 30 : 7;
+    const expiresAt = new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000);
+
+    await prisma.userSession.create({
+      data: {
+        userId: user.id,
+        tokenId,
+        ipAddress: req.ip || null,
+        userAgent: req.headers['user-agent']?.slice(0, 250) || null,
+        expiresAt
+      }
+    });
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { lastLoginAt: new Date() }
+    });
+
+    // Generate JWT with session id
     const token = jwt.sign(
-      { id: user.id, email: user.email, role: user.role, fullName: user.fullName },
+      { id: user.id, sid: tokenId, email: user.email, role: user.role, fullName: user.fullName },
       JWT_SECRET,
       { expiresIn: (rememberMe ? '30d' : JWT_EXPIRES_IN) as any }
     );
@@ -96,17 +113,25 @@ router.post('/login', async (req, res): Promise<void> => {
         action: 'LOGIN',
         resource: 'User',
         resourceId: user.id,
-        details: JSON.stringify({ email: user.email, role: user.role, timestamp: new Date() })
+        ipAddress: req.ip,
+        details: JSON.stringify({ email: user.email, role: user.role, sessionId: tokenId, timestamp: new Date() })
       }
     });
 
     const redirectUrl = getRedirectUrlForRole(user.role);
+    const permissions = getPermissionsForRole(user.role);
+
+    const hospitalId = user.hospitalStaff?.hospitalId || user.doctorProfile?.hospitalId || user.organization?.hospitalId || null;
+    const pharmacyId = user.pharmacistProfile?.pharmacyId || user.organization?.pharmacyId || null;
+    const laboratoryId = user.labStaff?.laboratoryId || user.organization?.laboratoryId || null;
+    const supplierId = user.supplier?.id || user.organization?.supplierId || null;
 
     res.json({
       success: true,
       message: 'Login successful.',
       token,
       redirectUrl,
+      permissions,
       user: {
         id: user.id,
         fullName: user.fullName,
@@ -116,7 +141,12 @@ router.post('/login', async (req, res): Promise<void> => {
         city: user.city,
         state: user.state,
         abhaId: user.abhaId,
-        avatarUrl: user.avatarUrl
+        avatarUrl: user.avatarUrl,
+        organizationId: user.organizationId,
+        hospitalId,
+        pharmacyId,
+        laboratoryId,
+        supplierId
       }
     });
   } catch (error) {
@@ -135,18 +165,29 @@ router.post('/register', async (req, res): Promise<void> => {
     password,
     city,
     state,
-    // Provider specific fields:
-    providerType, // 'Doctor' | 'Hospital' | 'Pharmacy' | 'Diagnostic Lab' | 'Supplier'
+    requestedRole, // Explicitly rejected if user attempts privileged escalation on patient signup
+    providerType,
     organizationName,
     licenseNumber,
-    registrationNumber,
-    specialty,
-    qualification,
     address
   } = req.body;
 
   if (!fullName || !email || !password) {
     res.status(400).json({ success: false, message: 'Name, email, and password are required.' });
+    return;
+  }
+
+  if (password.length < 8) {
+    res.status(400).json({ success: false, message: 'Password must be at least 8 characters long.' });
+    return;
+  }
+
+  // Prevent privilege escalation during ordinary registration
+  if (requestedRole && requestedRole !== 'PATIENT') {
+    res.status(403).json({
+      success: false,
+      message: 'Privileged roles cannot be selected during registration. Provider onboarding requires administrative verification.'
+    });
     return;
   }
 
@@ -168,12 +209,50 @@ router.post('/register', async (req, res): Promise<void> => {
     const passwordHash = await bcrypt.hash(password, 10);
 
     if (accountType === 'provider') {
-      // Map providerType to Role
-      let role = 'DOCTOR';
-      if (providerType === 'Hospital') role = 'HOSPITAL_ADMIN';
-      else if (providerType === 'Pharmacy') role = 'PHARMACIST';
-      else if (providerType === 'Diagnostic Lab') role = 'LAB_ADMIN';
-      else if (providerType === 'Supplier') role = 'SUPPLIER';
+      const mappedRole = REGISTERABLE_PROVIDER_MAP[providerType];
+      if (!mappedRole) {
+        res.status(400).json({
+          success: false,
+          message: 'Invalid provider type selected. Allowed: Doctor, Hospital, Pharmacy, Diagnostic Lab, Supplier, Ambulance Service, Blood Bank, Insurance Provider.'
+        });
+        return;
+      }
+
+      if (!licenseNumber || !organizationName) {
+        res.status(400).json({
+          success: false,
+          message: 'Organization name and government registration/license number are required for provider verification.'
+        });
+        return;
+      }
+
+      const orgTypeMap: Record<string, string> = {
+        DOCTOR: 'HOSPITAL',
+        HOSPITAL_ADMIN: 'HOSPITAL',
+        PHARMACY_ADMIN: 'PHARMACY',
+        PHARMACIST: 'PHARMACY',
+        LAB_ADMIN: 'LABORATORY',
+        SUPPLIER: 'SUPPLIER',
+        AMBULANCE_OPERATOR: 'AMBULANCE_ORG',
+        BLOOD_BANK_ADMIN: 'BLOOD_BANK',
+        INSURANCE_ADMIN: 'INSURANCE_PROVIDER'
+      };
+
+      const org = await prisma.organization.create({
+        data: {
+          name: organizationName,
+          type: orgTypeMap[mappedRole] || 'HOSPITAL',
+          registrationCode: `ORG-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`,
+          licenseNumber,
+          verificationStatus: 'PENDING',
+          city: city || 'Hyderabad',
+          state: state || 'Telangana',
+          address: address || '',
+          phone: phone?.trim(),
+          email: email.trim().toLowerCase(),
+          isActive: false
+        }
+      });
 
       const newUser = await prisma.user.create({
         data: {
@@ -181,14 +260,14 @@ router.post('/register', async (req, res): Promise<void> => {
           email: email.trim().toLowerCase(),
           phone: phone?.trim(),
           passwordHash,
-          role,
-          status: 'PENDING_VERIFICATION', // Providers require admin approval!
+          role: mappedRole,
+          status: 'PENDING_VERIFICATION', // Providers always require Central Admin approval
+          organizationId: org.id,
           city: city || 'Hyderabad',
           state: state || 'Telangana'
         }
       });
 
-      // Audit Log
       await prisma.auditLog.create({
         data: {
           userId: newUser.id,
@@ -196,7 +275,7 @@ router.post('/register', async (req, res): Promise<void> => {
           action: 'PROVIDER_REGISTER',
           resource: 'User',
           resourceId: newUser.id,
-          details: JSON.stringify({ providerType, organizationName, licenseNumber, status: 'PENDING_VERIFICATION' })
+          details: JSON.stringify({ providerType, organizationId: org.id, organizationName, licenseNumber, status: 'PENDING_VERIFICATION' })
         }
       });
 
@@ -208,7 +287,7 @@ router.post('/register', async (req, res): Promise<void> => {
       return;
     }
 
-    // Patient Registration (Immediately Active)
+    // Patient Registration (Always forced to role PATIENT, immediately active)
     const newUser = await prisma.user.create({
       data: {
         fullName,
@@ -229,8 +308,19 @@ router.post('/register', async (req, res): Promise<void> => {
       }
     });
 
+    const tokenId = crypto.randomUUID();
+    await prisma.userSession.create({
+      data: {
+        userId: newUser.id,
+        tokenId,
+        ipAddress: req.ip || null,
+        userAgent: req.headers['user-agent']?.slice(0, 250) || null,
+        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+      }
+    });
+
     const token = jwt.sign(
-      { id: newUser.id, email: newUser.email, role: newUser.role, fullName: newUser.fullName },
+      { id: newUser.id, sid: tokenId, email: newUser.email, role: newUser.role, fullName: newUser.fullName },
       JWT_SECRET,
       { expiresIn: JWT_EXPIRES_IN as any }
     );
@@ -241,6 +331,7 @@ router.post('/register', async (req, res): Promise<void> => {
       message: 'Patient account created successfully.',
       token,
       redirectUrl: '/patient',
+      permissions: getPermissionsForRole(newUser.role),
       user: {
         id: newUser.id,
         fullName: newUser.fullName,
@@ -272,8 +363,12 @@ router.get('/me', authenticateToken, async (req: AuthenticatedRequest, res: Resp
         city: true,
         state: true,
         abhaId: true,
+        organizationId: true,
+        branchId: true,
+        organization: true,
         patientProfile: true,
         doctorProfile: true,
+        hospitalStaff: true,
         pharmacistProfile: true,
         labStaff: true,
         supplier: true
@@ -285,33 +380,198 @@ router.get('/me', authenticateToken, async (req: AuthenticatedRequest, res: Resp
       return;
     }
 
-    res.json({ success: true, user, redirectUrl: getRedirectUrlForRole(user.role) });
+    res.json({
+      success: true,
+      user: {
+        ...user,
+        hospitalId: req.user!.hospitalId,
+        pharmacyId: req.user!.pharmacyId,
+        laboratoryId: req.user!.laboratoryId,
+        supplierId: req.user!.supplierId
+      },
+      permissions: req.user!.permissions,
+      redirectUrl: getRedirectUrlForRole(user.role)
+    });
   } catch (error) {
     res.status(500).json({ success: false, message: 'Failed to retrieve user profile.' });
   }
 });
 
-// POST /api/auth/forgot-password
-router.post('/forgot-password', async (req, res): Promise<void> => {
-  const { email } = req.body;
-  // Security standard: Never reveal whether an email address belongs to a registered account
+// GET /api/auth/roles - Public role metadata catalog (non-sensitive)
+router.get('/roles', (_req, res: Response) => {
   res.json({
     success: true,
-    message: 'If an account exists with this email address, a secure password reset link has been dispatched.'
+    roles: Object.values(ROLE_MATRIX).map(r => ({
+      code: r.code,
+      name: r.name,
+      description: r.description,
+      frontendRole: r.frontendRole,
+      redirectUrl: r.redirectUrl
+    }))
   });
 });
 
-// POST /api/auth/reset-password
-router.post('/reset-password', async (req, res): Promise<void> => {
-  const { token, newPassword } = req.body;
-  if (!newPassword || newPassword.length < 6) {
-    res.status(400).json({ success: false, message: 'Password must be at least 6 characters.' });
+// POST /api/auth/logout - Revoke current session
+router.post('/logout', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    if (req.user?.sessionId) {
+      await prisma.userSession.updateMany({
+        where: { tokenId: req.user.sessionId, userId: req.user.id },
+        data: { isRevoked: true }
+      });
+    }
+    await prisma.auditLog.create({
+      data: {
+        userId: req.user!.id,
+        userRole: req.user!.role,
+        action: 'LOGOUT',
+        resource: 'UserSession',
+        resourceId: req.user!.sessionId || req.user!.id
+      }
+    });
+    res.json({ success: true, message: 'Signed out and session revoked.' });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Failed to sign out.' });
+  }
+});
+
+// GET /api/auth/sessions - List active sessions for authenticated user
+router.get('/sessions', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const sessions = await prisma.userSession.findMany({
+      where: { userId: req.user!.id, isRevoked: false, expiresAt: { gt: new Date() } },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, tokenId: true, ipAddress: true, userAgent: true, expiresAt: true, createdAt: true }
+    });
+    res.json({ success: true, sessions, currentSessionId: req.user!.sessionId });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Failed to retrieve sessions.' });
+  }
+});
+
+// POST /api/auth/sessions/revoke-all - Revoke all active sessions for user
+router.post('/sessions/revoke-all', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    await prisma.userSession.updateMany({
+      where: { userId: req.user!.id },
+      data: { isRevoked: true }
+    });
+    res.json({ success: true, message: 'All active sessions have been revoked.' });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Failed to revoke sessions.' });
+  }
+});
+
+// POST /api/auth/forgot-password - Create cryptographic PasswordResetToken
+router.post('/forgot-password', async (req, res): Promise<void> => {
+  const { email } = req.body;
+  const genericMsg = 'If an account exists with this email address, a secure password reset token has been generated.';
+
+  if (!email || typeof email !== 'string') {
+    res.status(400).json({ success: false, message: 'Valid email address is required.' });
     return;
   }
-  res.json({
-    success: true,
-    message: 'Password has been reset successfully. Please sign in with your new credentials.'
-  });
+
+  try {
+    const user = await prisma.user.findUnique({ where: { email: email.trim().toLowerCase() } });
+    let demoResetToken: string | undefined;
+
+    if (user) {
+      const rawToken = crypto.randomBytes(24).toString('hex');
+      const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+
+      await prisma.passwordResetToken.create({
+        data: {
+          userId: user.id,
+          tokenHash,
+          expiresAt: new Date(Date.now() + 30 * 60 * 1000)
+        }
+      });
+
+      await prisma.auditLog.create({
+        data: {
+          userId: user.id,
+          userRole: user.role,
+          action: 'PASSWORD_RESET_REQUEST',
+          resource: 'User',
+          resourceId: user.id
+        }
+      });
+
+      // Only expose demo reset token preview when SMTP email delivery is not configured and not in strict production
+      if (!process.env.SMTP_HOST && process.env.NODE_ENV !== 'production') {
+        demoResetToken = rawToken;
+      }
+    }
+
+    res.json({
+      success: true,
+      message: genericMsg,
+      deliveryMode: process.env.SMTP_HOST ? 'EMAIL_DISPATCHED' : 'DEMO_SIMULATION_AWAITING_SMTP',
+      ...(demoResetToken ? { demoResetToken } : {})
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Failed to initiate password reset.' });
+  }
+});
+
+// POST /api/auth/reset-password - Verify cryptographic token, update password, revoke sessions
+router.post('/reset-password', async (req, res): Promise<void> => {
+  const { token, newPassword } = req.body;
+
+  if (!token || typeof token !== 'string') {
+    res.status(400).json({ success: false, message: 'Reset token is required.' });
+    return;
+  }
+
+  if (!newPassword || typeof newPassword !== 'string' || newPassword.length < 8) {
+    res.status(400).json({ success: false, message: 'New password must be at least 8 characters long.' });
+    return;
+  }
+
+  try {
+    const tokenHash = crypto.createHash('sha256').update(token.trim()).digest('hex');
+    const resetRecord = await prisma.passwordResetToken.findUnique({
+      where: { tokenHash }
+    });
+
+    if (!resetRecord || resetRecord.usedAt || resetRecord.expiresAt < new Date()) {
+      res.status(400).json({ success: false, message: 'Invalid or expired password reset token.' });
+      return;
+    }
+
+    const passwordHash = await bcrypt.hash(newPassword, 10);
+
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id: resetRecord.userId },
+        data: { passwordHash }
+      }),
+      prisma.passwordResetToken.update({
+        where: { id: resetRecord.id },
+        data: { usedAt: new Date() }
+      }),
+      prisma.userSession.updateMany({
+        where: { userId: resetRecord.userId },
+        data: { isRevoked: true }
+      }),
+      prisma.auditLog.create({
+        data: {
+          userId: resetRecord.userId,
+          action: 'PASSWORD_RESET_COMPLETED',
+          resource: 'User',
+          resourceId: resetRecord.userId
+        }
+      })
+    ]);
+
+    res.json({
+      success: true,
+      message: 'Password has been reset successfully and existing sessions were signed out. Please sign in with your new credentials.'
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Failed to reset password.' });
+  }
 });
 
 export default router;

@@ -1,100 +1,151 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { DiagnosticBooking, SampleStatus } from '../../types';
+import { api } from '../../services/api';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { LabReportApprovalModal } from './LabReportApprovalModal';
-import { 
-  ClipboardCheck, 
-  Barcode, 
-  Clock, 
-  Truck, 
-  FlaskConical, 
-  ShieldCheck, 
-  CheckCircle2, 
-  User, 
+import { UploadReportModal } from '../../components/laboratory/UploadReportModal';
+import { DiagnosticBooking } from '../../types';
+import {
   Search,
-  ArrowRight
+  CheckCircle2,
+  ArrowRight,
+  Barcode,
+  UploadCloud,
+  RefreshCw,
 } from 'lucide-react';
 
+const DB_STAGES = [
+  'BOOKED',
+  'SAMPLE_COLLECTED',
+  'PROCESSING',
+  'COMPLETED',
+  'REPORT_UPLOADED',
+  'AVAILABLE_TO_PATIENT',
+] as const;
+
 export const LabSampleTrackingPage: React.FC = () => {
-  const { diagnosticBookings, updateSampleStatus, showToast } = useApp();
-
-  const [activeApproval, setActiveApproval] = useState<DiagnosticBooking | null>(null);
+  const { diagnosticBookings, updateSampleStatus, isAuthenticated, showToast } = useApp();
+  const [liveBookings, setLiveBookings] = useState<any[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [activeApproval, setActiveApproval] = useState<DiagnosticBooking | null>(null);
+  const [uploadTarget, setUploadTarget] = useState<DiagnosticBooking | null>(null);
 
-  const stages: SampleStatus[] = [
-    'Order Placed',
-    'Sample Collected',
-    'In Transit',
-    'Processing',
-    'Verified & Approved',
-    'Delivered to Patient'
-  ];
-
-  const getStageIndex = (status: SampleStatus) => {
-    const idx = stages.indexOf(status);
-    return idx === -1 ? 0 : idx;
-  };
-
-  const handleAdvanceStage = (booking: DiagnosticBooking) => {
-    const currentIdx = getStageIndex(booking.status);
-    if (currentIdx < stages.length - 1) {
-      const nextStage = stages[currentIdx + 1];
-
-      // If advancing to Verified & Approved, launch approval modal
-      if (nextStage === 'Verified & Approved') {
-        setActiveApproval(booking);
-      } else {
-        updateSampleStatus(booking.id, nextStage);
-      }
+  const loadBookings = async () => {
+    if (!isAuthenticated) return;
+    setLoading(true);
+    try {
+      const res = await api.get('/lab/bookings');
+      if (res.success && Array.isArray(res.bookings)) setLiveBookings(res.bookings);
+    } finally {
+      setLoading(false);
     }
   };
 
-  const filteredBookings = diagnosticBookings.filter(b => 
-    b.bookingRef.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    b.patientName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    b.testName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    (b.sampleBarcode && b.sampleBarcode.toLowerCase().includes(searchTerm.toLowerCase()))
+  useEffect(() => {
+    loadBookings();
+  }, [isAuthenticated]);
+
+  const rows: any[] =
+    liveBookings.length > 0
+      ? liveBookings.map((b) => ({
+          id: b.id,
+          bookingRef: b.bookingRef,
+          testId: b.testId,
+          testName: b.test?.name || 'Diagnostic Panel',
+          patientId: b.patientId || '',
+          patientName: b.patient?.user?.fullName || 'Patient',
+          patientPhone: b.patient?.user?.phone || '',
+          collectionType: b.collectionType,
+          scheduledDate: b.scheduledDate,
+          scheduledTime: b.scheduledTime,
+          status: b.status,
+          sampleBarcode: b.sampleBarcode,
+          technicianName: b.technicianName,
+          priceINR: b.test?.priceINR || 0,
+          isDemo: false,
+        }))
+      : diagnosticBookings;
+
+  const filteredBookings = rows.filter(
+    (b) =>
+      b.testName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      b.patientName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      b.bookingRef.toLowerCase().includes(searchTerm.toLowerCase())
   );
+
+  const getStageIndex = (status: string) => {
+    const idx = DB_STAGES.indexOf(status as any);
+    if (idx !== -1) return idx;
+    const legacy = ['Order Placed', 'Sample Collected', 'In Transit', 'Processing', 'Verified & Approved', 'Delivered to Patient'];
+    return Math.max(0, legacy.indexOf(status));
+  };
+
+  const handleAdvanceStage = async (booking: DiagnosticBooking) => {
+    const idx = getStageIndex(booking.status);
+    if (idx >= DB_STAGES.length - 1) return;
+    const nextStage = DB_STAGES[idx + 1];
+
+    if (liveBookings.length > 0 && isAuthenticated) {
+      const res = await api.put(`/lab/bookings/${booking.id}/sample-status`, {
+        status: nextStage,
+        technicianName: booking.technicianName || 'Lab Technician',
+      });
+      if (res.success) {
+        showToast(res.message || `Updated to ${nextStage}`, 'success');
+        loadBookings();
+      } else {
+        showToast(res.message || 'Failed to update sample stage', 'error');
+      }
+      return;
+    }
+
+    updateSampleStatus(booking.id, nextStage as any);
+  };
 
   return (
     <div className="space-y-6 pb-12">
-      {/* Header */}
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
-          <ClipboardCheck className="w-6 h-6 text-teal-600" />
-          Phlebotomy Sample Tracking & Lifecycle Management
-        </h1>
-        <p className="text-xs text-slate-500 mt-1">
-          Monitor specimen collection, automated barcode generation, cold transport, and pathologist sign-off
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
+            Barcoded Sample & Diagnostic Workflow Tracking
+          </h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Track specimen lifecycle from phlebotomy collection to encrypted patient PDF report release
+          </p>
+        </div>
+
+        <button
+          onClick={loadBookings}
+          className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1.5"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+          <span>Sync Queue</span>
+        </button>
       </div>
 
-      {/* Search Input */}
       <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-card">
-        <div className="relative max-w-md">
+        <div className="relative">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
           <input
             type="text"
-            placeholder="Search by Barcode, Booking Ref, Patient name..."
+            placeholder="Search by Booking Ref, Patient Name, or Test Name..."
             value={searchTerm}
-            onChange={e => setSearchTerm(e.target.value)}
-            className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm focus:outline-hidden focus:ring-2 focus:ring-teal-500 focus:bg-white"
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm"
           />
         </div>
       </div>
 
-      {/* Bookings Tracking Cards */}
       <div className="space-y-4">
-        {filteredBookings.map(booking => {
+        {filteredBookings.map((booking) => {
           const currentStageIdx = getStageIndex(booking.status);
 
           return (
             <div
               key={booking.id}
-              className="bg-white rounded-3xl border border-slate-200 p-6 shadow-card hover:shadow-elevated transition-all space-y-5"
+              className="bg-white rounded-3xl border border-slate-200 p-6 shadow-card space-y-5"
             >
-              {/* Header Info */}
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
@@ -105,14 +156,14 @@ export const LabSampleTrackingPage: React.FC = () => {
                   </div>
                   <h3 className="font-bold text-base text-slate-900">{booking.testName}</h3>
                   <p className="text-xs text-slate-500">
-                    Patient: <strong>{booking.patientName}</strong> ({booking.patientPhone}) • {booking.collectionType}
+                    Patient: <strong>{booking.patientName}</strong> • {booking.collectionType}
                   </p>
                 </div>
 
                 <div className="text-left sm:text-right text-xs">
                   <div className="flex items-center gap-1.5 font-mono text-slate-700 font-bold bg-slate-100 px-2.5 py-1 rounded-lg">
                     <Barcode className="w-4 h-4 text-slate-500" />
-                    <span>{booking.sampleBarcode || 'BAR-AUTO-GEN'}</span>
+                    <span>{booking.sampleBarcode || 'BAR-PENDING'}</span>
                   </div>
                   <span className="text-[10px] text-slate-400 block mt-1">
                     Scheduled: {booking.scheduledDate} at {booking.scheduledTime}
@@ -120,62 +171,55 @@ export const LabSampleTrackingPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Multi-step Visual Progress Bar */}
-              <div className="space-y-2">
-                <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 text-center text-[10px] font-semibold text-slate-600">
-                  {stages.map((stg, idx) => {
-                    const isCompleted = idx <= currentStageIdx;
-                    const isCurrent = idx === currentStageIdx;
-
-                    return (
-                      <div
-                        key={stg}
-                        className={`p-2 rounded-xl border transition-all ${
-                          isCurrent
-                            ? 'bg-teal-600 text-white border-teal-600 shadow-2xs font-bold'
-                            : isCompleted
-                              ? 'bg-teal-50 text-teal-800 border-teal-200'
-                              : 'bg-slate-50 text-slate-400 border-slate-100'
-                        }`}
-                      >
-                        <span className="block">{idx + 1}. {stg}</span>
-                      </div>
-                    );
-                  })}
-                </div>
+              <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 text-center text-[10px] font-semibold text-slate-600">
+                {DB_STAGES.map((stg, idx) => {
+                  const isCompleted = idx <= currentStageIdx;
+                  const isCurrent = idx === currentStageIdx;
+                  return (
+                    <div
+                      key={stg}
+                      className={`p-2 rounded-xl border transition-all ${
+                        isCurrent
+                          ? 'bg-teal-600 text-white border-teal-600 font-bold'
+                          : isCompleted
+                            ? 'bg-teal-50 text-teal-800 border-teal-200'
+                            : 'bg-slate-50 text-slate-400 border-slate-100'
+                      }`}
+                    >
+                      {idx + 1}. {stg.replace(/_/g, ' ')}
+                    </div>
+                  );
+                })}
               </div>
 
-              {/* Assigned Technician & Workflow Advance Button */}
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pt-2 border-t border-slate-100 text-xs">
                 <span className="text-slate-500">
-                  Phlebotomist: <strong>{booking.technicianName || 'Assigned to Area Phlebotomy Lead'}</strong>
+                  Phlebotomist / Tech: <strong>{booking.technicianName || 'Assigned Lab Team'}</strong>
                 </span>
 
-                <div className="flex items-center gap-2">
-                  {currentStageIdx < stages.length - 1 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {currentStageIdx < DB_STAGES.length - 1 && (
                     <button
                       onClick={() => handleAdvanceStage(booking)}
-                      className="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-xl text-xs shadow-2xs transition-colors flex items-center gap-1.5"
+                      className="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-xl text-xs flex items-center gap-1.5"
                     >
-                      <span>Advance to: {stages[currentStageIdx + 1]}</span>
+                      <span>Advance to: {DB_STAGES[currentStageIdx + 1].replace(/_/g, ' ')}</span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </button>
                   )}
 
-                  {booking.status === 'Processing' && (
-                    <button
-                      onClick={() => setActiveApproval(booking)}
-                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs shadow-2xs transition-colors flex items-center gap-1.5"
-                    >
-                      <ShieldCheck className="w-3.5 h-3.5" />
-                      <span>Sign Diagnostic Report</span>
-                    </button>
-                  )}
+                  <button
+                    onClick={() => setUploadTarget(booking)}
+                    className="px-3.5 py-2 bg-medblue-700 hover:bg-medblue-800 text-white font-bold rounded-xl text-xs flex items-center gap-1.5"
+                  >
+                    <UploadCloud className="w-3.5 h-3.5" />
+                    <span>Upload Verified Report</span>
+                  </button>
 
-                  {booking.status === 'Delivered to Patient' && (
+                  {booking.status === 'AVAILABLE_TO_PATIENT' && (
                     <span className="text-emerald-700 font-bold text-xs bg-emerald-50 px-3 py-1.5 rounded-xl border border-emerald-200 flex items-center gap-1">
                       <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                      Report Delivered to Patient ABHA Locker
+                      Available to Patient
                     </span>
                   )}
                 </div>
@@ -184,6 +228,13 @@ export const LabSampleTrackingPage: React.FC = () => {
           );
         })}
       </div>
+
+      <UploadReportModal
+        isOpen={!!uploadTarget}
+        onClose={() => setUploadTarget(null)}
+        booking={uploadTarget}
+        onSuccess={loadBookings}
+      />
 
       <LabReportApprovalModal
         isOpen={!!activeApproval}

@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { prisma } from '../db.js';
+import { getPermissionsForRole, hasPermission } from '../config/rbac.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'bharat_healthconnect_secure_jwt_token_secret_2026_innovation';
 
@@ -9,6 +10,14 @@ export interface AuthUser {
   email: string;
   role: string;
   fullName: string;
+  sessionId?: string;
+  organizationId?: string | null;
+  branchId?: string | null;
+  hospitalId?: string | null;
+  pharmacyId?: string | null;
+  laboratoryId?: string | null;
+  supplierId?: string | null;
+  permissions: string[];
 }
 
 export interface AuthenticatedRequest extends Request {
@@ -29,12 +38,36 @@ export const authenticateToken = async (
   }
 
   try {
-    const decoded = jwt.verify(token, JWT_SECRET) as AuthUser;
-    
-    // Verify user exists and is active
+    const decoded = jwt.verify(token, JWT_SECRET) as { id: string; sid?: string };
+
+    // Verify user exists, is active, and load organization memberships
     const user = await prisma.user.findUnique({
       where: { id: decoded.id },
-      select: { id: true, email: true, role: true, status: true, fullName: true }
+      select: {
+        id: true,
+        email: true,
+        role: true,
+        status: true,
+        fullName: true,
+        organizationId: true,
+        branchId: true,
+        organization: {
+          select: {
+            id: true,
+            hospitalId: true,
+            pharmacyId: true,
+            laboratoryId: true,
+            supplierId: true,
+            verificationStatus: true,
+            isActive: true
+          }
+        },
+        doctorProfile: { select: { hospitalId: true } },
+        hospitalStaff: { select: { hospitalId: true } },
+        pharmacistProfile: { select: { pharmacyId: true } },
+        labStaff: { select: { laboratoryId: true } },
+        supplier: { select: { id: true } }
+      }
     });
 
     if (!user) {
@@ -47,11 +80,40 @@ export const authenticateToken = async (
       return;
     }
 
+    if (user.status === 'PENDING_VERIFICATION') {
+      res.status(403).json({ success: false, message: 'Provider account is pending Central Administrator approval.' });
+      return;
+    }
+
+    // Check session revocation if token carries a session ID
+    if (decoded.sid) {
+      const session = await prisma.userSession.findUnique({
+        where: { tokenId: decoded.sid }
+      });
+      if (!session || session.isRevoked || session.expiresAt < new Date()) {
+        res.status(401).json({ success: false, message: 'Session has been revoked or expired. Please sign in again.' });
+        return;
+      }
+    }
+
+    const hospitalId = user.hospitalStaff?.hospitalId || user.doctorProfile?.hospitalId || user.organization?.hospitalId || null;
+    const pharmacyId = user.pharmacistProfile?.pharmacyId || user.organization?.pharmacyId || null;
+    const laboratoryId = user.labStaff?.laboratoryId || user.organization?.laboratoryId || null;
+    const supplierId = user.supplier?.id || user.organization?.supplierId || null;
+
     req.user = {
       id: user.id,
       email: user.email,
       role: user.role,
-      fullName: user.fullName
+      fullName: user.fullName,
+      sessionId: decoded.sid,
+      organizationId: user.organizationId,
+      branchId: user.branchId,
+      hospitalId,
+      pharmacyId,
+      laboratoryId,
+      supplierId,
+      permissions: getPermissionsForRole(user.role)
     };
 
     next();
@@ -60,17 +122,94 @@ export const authenticateToken = async (
   }
 };
 
-export const requireRole = (allowedRoles: string[]) => {
+/**
+ * Role guard.
+ * Note: Central Admin is allowed only if allowCentralAdmin !== false; clinical privacy routes can set it false.
+ */
+export const requireRole = (allowedRoles: string[], options: { allowCentralAdmin?: boolean } = {}) => {
+  const { allowCentralAdmin = true } = options;
   return (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
     if (!req.user) {
       res.status(401).json({ success: false, message: 'Unauthorized. Please sign in.' });
       return;
     }
 
-    if (!allowedRoles.includes(req.user.role) && req.user.role !== 'CENTRAL_ADMIN') {
-      res.status(403).json({ 
-        success: false, 
-        message: `Forbidden. Role '${req.user.role}' is not authorized to access this resource.` 
+    const isAllowed =
+      allowedRoles.includes(req.user.role) ||
+      (allowCentralAdmin && req.user.role === 'CENTRAL_ADMIN');
+
+    if (!isAllowed) {
+      res.status(403).json({
+        success: false,
+        message: `Forbidden. Role '${req.user.role}' is not authorized to access this resource.`
+      });
+      return;
+    }
+
+    next();
+  };
+};
+
+/**
+ * Granular permission guard backed by the 15-role RBAC matrix.
+ */
+export const requirePermission = (permission: string) => {
+  return (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
+    if (!req.user) {
+      res.status(401).json({ success: false, message: 'Unauthorized. Please sign in.' });
+      return;
+    }
+
+    if (!hasPermission(req.user.role, permission)) {
+      res.status(403).json({
+        success: false,
+        message: `Forbidden. Missing required permission '${permission}'.`
+      });
+      return;
+    }
+
+    next();
+  };
+};
+
+/**
+ * Organization / Tenant data isolation guard.
+ * Ensures Hospital Admins, Pharmacy Staff, Lab Staff, Suppliers, etc. only access records belonging to their own organization.
+ */
+export const requireOrgAccess = (
+  orgType: 'hospital' | 'pharmacy' | 'laboratory' | 'supplier' | 'organization',
+  getTargetOrgId: (req: AuthenticatedRequest) => string | undefined | null
+) => {
+  return (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
+    if (!req.user) {
+      res.status(401).json({ success: false, message: 'Unauthorized.' });
+      return;
+    }
+
+    if (req.user.role === 'CENTRAL_ADMIN') {
+      next();
+      return;
+    }
+
+    const targetOrgId = getTargetOrgId(req);
+    if (!targetOrgId) {
+      next();
+      return;
+    }
+
+    const userOrgMap: Record<string, string | null | undefined> = {
+      hospital: req.user.hospitalId,
+      pharmacy: req.user.pharmacyId,
+      laboratory: req.user.laboratoryId,
+      supplier: req.user.supplierId,
+      organization: req.user.organizationId
+    };
+
+    const userOrgId = userOrgMap[orgType];
+    if (!userOrgId || userOrgId !== targetOrgId) {
+      res.status(403).json({
+        success: false,
+        message: 'Organization isolation violation: you can only access your authorized organization records.'
       });
       return;
     }

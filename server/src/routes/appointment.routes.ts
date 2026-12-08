@@ -1,0 +1,404 @@
+import { Router, Response } from 'express';
+import { prisma } from '../db.js';
+import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
+
+const router = Router();
+
+// ==========================================
+// 1. PUBLIC DOCTOR DISCOVERY & AVAILABILITY
+// ==========================================
+router.get('/doctors', async (req, res): Promise<void> => {
+  try {
+    const { search, specialty, language, maxFee, symptom } = req.query;
+    const doctors = await prisma.doctorProfile.findMany({
+      where: { verified: true },
+      include: {
+        user: { select: { id: true, fullName: true, city: true, state: true, avatarUrl: true } },
+        hospital: { select: { id: true, name: true, city: true } }
+      },
+      orderBy: { rating: 'desc' }
+    });
+
+    const filtered = doctors.filter(d => {
+      const q = (search as string || '').toLowerCase().trim();
+      const s = (symptom as string || '').toLowerCase().trim();
+      const sp = (specialty as string || '').toLowerCase().trim();
+      const lang = (language as string || '').toLowerCase().trim();
+      const capFee = maxFee ? Number(maxFee) : Infinity;
+
+      const symMatch = !s ||
+        (d.treatedSymptoms || '').toLowerCase().includes(s) ||
+        (d.conditions || '').toLowerCase().includes(s) ||
+        d.specialty.toLowerCase().includes(s);
+
+      const qMatch = !q ||
+        d.user.fullName.toLowerCase().includes(q) ||
+        d.specialty.toLowerCase().includes(q) ||
+        (d.hospital?.name || '').toLowerCase().includes(q) ||
+        (d.treatedSymptoms || '').toLowerCase().includes(q);
+
+      const spMatch = !sp || sp === 'all' || d.specialty.toLowerCase().includes(sp);
+      const langMatch = !lang || lang === 'all' || d.languages.toLowerCase().includes(lang);
+      const feeMatch = d.consultationFee <= capFee;
+
+      return symMatch && qMatch && spMatch && langMatch && feeMatch;
+    });
+
+    res.json({ success: true, doctors: filtered });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to load verified doctors.' });
+  }
+});
+
+// Doctor fetches own profile & availability
+router.get('/doctors/me', authenticateToken, requireRole(['DOCTOR']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const doctor = await prisma.doctorProfile.findUnique({
+      where: { userId: req.user!.id },
+      include: { user: { select: { fullName: true, email: true, phone: true } }, hospital: true }
+    });
+    if (!doctor) {
+      res.status(404).json({ success: false, message: 'Doctor profile not found.' });
+      return;
+    }
+    res.json({ success: true, doctor });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to load doctor profile.' });
+  }
+});
+
+// Doctor updates consultation availability days & slots
+router.patch('/doctors/availability', authenticateToken, requireRole(['DOCTOR']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { availableDays, availableSlots } = req.body;
+    const doctor = await prisma.doctorProfile.update({
+      where: { userId: req.user!.id },
+      data: {
+        ...(availableDays ? { availableDays: Array.isArray(availableDays) ? availableDays.join(', ') : String(availableDays) } : {}),
+        ...(availableSlots ? { availableSlots: Array.isArray(availableSlots) ? availableSlots.join(', ') : String(availableSlots) } : {})
+      }
+    });
+    res.json({ success: true, message: 'Doctor OPD schedule updated.', doctor });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to update schedule.' });
+  }
+});
+
+// ==========================================
+// 2. LIST APPOINTMENTS (ROLE-SCOPED)
+// ==========================================
+router.get('/', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const where: any = {};
+
+    if (req.user!.role === 'PATIENT') {
+      const patient = await prisma.patientProfile.findUnique({ where: { userId: req.user!.id } });
+      if (!patient) {
+        res.json({ success: true, appointments: [] });
+        return;
+      }
+      where.patientId = patient.id;
+    } else if (req.user!.role === 'DOCTOR') {
+      const doctor = await prisma.doctorProfile.findUnique({ where: { userId: req.user!.id } });
+      if (!doctor) {
+        res.json({ success: true, appointments: [] });
+        return;
+      }
+      where.doctorId = doctor.id;
+    } else if (req.user!.role !== 'CENTRAL_ADMIN' && req.user!.hospitalId) {
+      where.hospitalId = req.user!.hospitalId;
+    }
+
+    const appointments = await prisma.appointment.findMany({
+      where,
+      include: {
+        patient: { include: { user: { select: { id: true, fullName: true, phone: true, email: true, abhaId: true } } } },
+        doctor: { include: { user: { select: { id: true, fullName: true } } } },
+        hospital: { select: { id: true, name: true, city: true } },
+        consultation: { include: { prescription: { include: { items: true } } } }
+      },
+      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }]
+    });
+
+    res.json({ success: true, appointments });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to retrieve appointments.' });
+  }
+});
+
+// ==========================================
+// 3. BOOK APPOINTMENT (ATOMIC + INVOICE)
+// ==========================================
+router.post('/', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { doctorId, hospitalId, date, timeSlot, type, symptoms, patientId: explicitPatientId } = req.body;
+
+    if (!doctorId || !date || !timeSlot) {
+      res.status(400).json({ success: false, message: 'Doctor, date, and time slot are required.' });
+      return;
+    }
+
+    let patient = null;
+    if (req.user!.role === 'PATIENT') {
+      patient = await prisma.patientProfile.findUnique({ where: { userId: req.user!.id }, include: { user: true } });
+    } else if (explicitPatientId) {
+      patient = await prisma.patientProfile.findUnique({ where: { id: explicitPatientId }, include: { user: true } });
+    }
+
+    if (!patient) {
+      res.status(400).json({ success: false, message: 'Valid patient profile is required to book an appointment.' });
+      return;
+    }
+
+    const doctor = await prisma.doctorProfile.findUnique({
+      where: { id: doctorId },
+      include: { user: true }
+    });
+    if (!doctor) {
+      res.status(404).json({ success: false, message: 'Selected doctor not found.' });
+      return;
+    }
+
+    const existing = await prisma.appointment.findFirst({
+      where: { doctorId, date, timeSlot, status: { not: 'Cancelled' } }
+    });
+    if (existing) {
+      res.status(409).json({ success: false, message: `Time slot ${timeSlot} on ${date} is already booked.` });
+      return;
+    }
+
+    const targetHospitalId = hospitalId || doctor.hospitalId || 'hosp-aims-hyd';
+
+    const result = await prisma.$transaction(async (tx) => {
+      const appointment = await tx.appointment.create({
+        data: {
+          patientId: patient!.id,
+          doctorId: doctor.id,
+          hospitalId: targetHospitalId,
+          date,
+          timeSlot,
+          status: 'Scheduled',
+          type: type || 'In-Person',
+          fee: doctor.consultationFee,
+          paymentStatus: 'Pending',
+          symptoms: symptoms || 'General consultation'
+        },
+        include: {
+          doctor: { include: { user: { select: { fullName: true } } } },
+          hospital: { select: { name: true } }
+        }
+      });
+
+      const invCount = await tx.invoice.count();
+      const invoice = await tx.invoice.create({
+        data: {
+          invoiceNumber: `INV-${new Date().getFullYear()}-${String(invCount + 1).padStart(4, '0')}`,
+          patientId: patient!.id,
+          hospitalId: targetHospitalId,
+          doctorId: doctor.id,
+          appointmentId: appointment.id,
+          category: 'CONSULTATION',
+          subTotal: doctor.consultationFee,
+          discountAmount: 0,
+          taxAmount: 0,
+          totalAmount: doctor.consultationFee,
+          outstandingBalance: doctor.consultationFee,
+          status: 'PENDING',
+          notes: `OPD Consultation (${appointment.type}) on ${date} at ${timeSlot}`,
+          items: {
+            create: [
+              {
+                serviceCategory: 'DOCTOR_CONSULTATION',
+                description: `Consultation — ${doctor.user.fullName} (${doctor.specialty})`,
+                quantity: 1,
+                unitPrice: doctor.consultationFee,
+                totalPrice: doctor.consultationFee,
+                taxRate: 0
+              }
+            ]
+          }
+        }
+      });
+
+      await tx.notification.create({
+        data: {
+          userId: doctor.userId,
+          title: 'New Patient Appointment Booked',
+          message: `${patient!.user.fullName} booked ${appointment.type} slot on ${date} at ${timeSlot}.`,
+          category: 'appointment',
+          actionUrl: '/doctor/appointments'
+        }
+      });
+
+      return { appointment, invoice };
+    });
+
+    res.status(201).json({
+      success: true,
+      message: `Appointment booked with ${doctor.user.fullName} on ${date} at ${timeSlot}.`,
+      appointment: result.appointment,
+      invoice: result.invoice
+    });
+  } catch (error: any) {
+    if (error.code === 'P2002') {
+      res.status(409).json({ success: false, message: 'Selected slot was just booked by another patient.' });
+      return;
+    }
+    res.status(500).json({ success: false, message: error.message || 'Failed to book appointment.' });
+  }
+});
+
+// ==========================================
+// 4. RESCHEDULE & CANCEL
+// ==========================================
+router.patch('/:id/reschedule', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const { date, timeSlot } = req.body;
+    const existing = await prisma.appointment.findUnique({ where: { id } });
+    if (!existing) {
+      res.status(404).json({ success: false, message: 'Appointment not found.' });
+      return;
+    }
+    const conflict = await prisma.appointment.findFirst({
+      where: { doctorId: existing.doctorId, date, timeSlot, status: { not: 'Cancelled' }, NOT: { id } }
+    });
+    if (conflict) {
+      res.status(409).json({ success: false, message: 'New slot is already taken.' });
+      return;
+    }
+    const updated = await prisma.appointment.update({
+      where: { id },
+      data: { date, timeSlot, status: 'Rescheduled' }
+    });
+    res.json({ success: true, message: 'Appointment rescheduled.', appointment: updated });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to reschedule appointment.' });
+  }
+});
+
+router.patch('/:id/cancel', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const updated = await prisma.appointment.update({
+      where: { id: req.params.id },
+      data: { status: 'Cancelled' }
+    });
+    res.json({ success: true, message: 'Appointment cancelled.', appointment: updated });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to cancel appointment.' });
+  }
+});
+
+// ==========================================
+// 5. UPDATE STATUS & COMPLETE CONSULTATION WITH E-PRESCRIPTION
+// ==========================================
+router.patch('/:id/status', authenticateToken, requireRole(['DOCTOR', 'HOSPITAL_ADMIN', 'HOSPITAL_RECEPTIONIST', 'HOSPITAL_STAFF', 'NURSE']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const { status, clinicalNotes, diagnosis, prescriptions, labReferrals, followUpDate } = req.body;
+
+    const existing = await prisma.appointment.findUnique({
+      where: { id },
+      include: {
+        patient: { include: { user: true } },
+        doctor: { include: { user: true } },
+        hospital: true
+      }
+    });
+    if (!existing) {
+      res.status(404).json({ success: false, message: 'Appointment not found.' });
+      return;
+    }
+
+    const result = await prisma.$transaction(async (tx) => {
+      const updatedAppt = await tx.appointment.update({
+        where: { id },
+        data: {
+          status,
+          ...(clinicalNotes ? { consultationNotes: clinicalNotes } : {}),
+          ...(prescriptions ? { prescriptions: typeof prescriptions === 'string' ? prescriptions : JSON.stringify(prescriptions) } : {}),
+          ...(labReferrals ? { labReferrals: typeof labReferrals === 'string' ? labReferrals : JSON.stringify(labReferrals) } : {})
+        }
+      });
+
+      if (status === 'Completed' && (clinicalNotes || (Array.isArray(prescriptions) && prescriptions.length > 0))) {
+        const consultation = await tx.consultation.upsert({
+          where: { appointmentId: existing.id },
+          update: {
+            diagnosis: diagnosis || 'Clinical Evaluation',
+            clinicalNotes: clinicalNotes || 'OPD Consultation completed.',
+            followUpDate: followUpDate || null
+          },
+          create: {
+            appointmentId: existing.id,
+            patientId: existing.patientId,
+            doctorId: existing.doctorId,
+            hospitalId: existing.hospitalId,
+            chiefComplaint: existing.symptoms,
+            diagnosis: diagnosis || 'Clinical Evaluation',
+            clinicalNotes: clinicalNotes || 'OPD Consultation completed.',
+            followUpDate: followUpDate || null
+          }
+        });
+
+        const rxItems = Array.isArray(prescriptions) ? prescriptions.filter((p: any) => p.medicineName) : [];
+        if (rxItems.length > 0) {
+          const rxNumber = `RX-${new Date().getFullYear()}-${String(Date.now()).slice(-5)}`;
+          await tx.prescription.upsert({
+            where: { consultationId: consultation.id },
+            update: {},
+            create: {
+              prescriptionNumber: rxNumber,
+              consultationId: consultation.id,
+              appointmentId: existing.id,
+              patientId: existing.patientId,
+              doctorId: existing.doctorId,
+              diagnosis: diagnosis || 'Clinical Evaluation',
+              instructions: followUpDate ? `Follow-up on ${followUpDate}` : 'Take medications as directed.',
+              items: {
+                create: rxItems.map((item: any) => ({
+                  medicineName: item.medicineName,
+                  dosage: item.dosage || '1 Tablet',
+                  frequency: item.frequency || 'Once Daily',
+                  duration: item.duration || '5 Days',
+                  instructions: item.instructions || 'After food'
+                }))
+              }
+            }
+          });
+        }
+
+        await tx.medicalRecord.create({
+          data: {
+            patientId: existing.patientId,
+            recordType: 'CLINICAL_NOTE',
+            title: `OPD Consultation — ${existing.doctor.specialty}`,
+            summary: diagnosis || 'OPD Clinical Evaluation',
+            details: clinicalNotes || 'Consultation completed',
+            doctorName: existing.doctor.user.fullName,
+            hospitalName: existing.hospital.name,
+            recordDate: existing.date
+          }
+        });
+
+        await tx.notification.create({
+          data: {
+            userId: existing.patient.userId,
+            title: 'Consultation Summary & E-Prescription Ready',
+            message: `${existing.doctor.user.fullName} signed your clinical summary and digital prescription.`,
+            category: 'appointment',
+            actionUrl: '/patient/records'
+          }
+        });
+      }
+
+      return updatedAppt;
+    });
+
+    res.json({ success: true, message: `Appointment status updated to ${status}.`, appointment: result });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message || 'Failed to update appointment.' });
+  }
+});
+
+export default router;

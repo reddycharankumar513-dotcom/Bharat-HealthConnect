@@ -1,6 +1,7 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
+import { ROLE_LABELS } from '../../types';
 import { 
   LayoutDashboard, 
   Calendar, 
@@ -24,7 +25,10 @@ import {
   History,
   Package,
   BedDouble,
-  Sparkles
+  Sparkles,
+  Siren,
+  Droplets,
+  ClipboardList
 } from 'lucide-react';
 
 interface NavItem {
@@ -51,6 +55,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ className = '' }) => {
     patient: [
       { label: 'Patient Dashboard', path: '/patient', icon: <LayoutDashboard className="w-4 h-4" /> },
       { label: 'My Appointments', path: '/patient/appointments', icon: <Calendar className="w-4 h-4" />, count: scheduledApts },
+      { label: 'Live Queue Tokens', path: '/patient/queues', icon: <Clock className="w-4 h-4" /> },
       { label: 'Inpatient Stay & Beds', path: '/patient/admissions', icon: <BedDouble className="w-4 h-4" /> },
       { label: 'Diagnostic Reports', path: '/patient/reports', icon: <FlaskConical className="w-4 h-4" /> },
       { label: 'Medicine Marketplace', path: '/patient/marketplace', icon: <Pill className="w-4 h-4" /> },
@@ -58,6 +63,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ className = '' }) => {
       { label: 'Find Hospitals', path: '/hospitals', icon: <Building2 className="w-4 h-4" /> },
       { label: 'Find Doctors', path: '/doctors', icon: <Stethoscope className="w-4 h-4" /> },
       { label: 'Medical Records', path: '/patient/records', icon: <FileText className="w-4 h-4" /> },
+      { label: 'AI Report Analyzer', path: '/patient/report-analyzer', icon: <Sparkles className="w-4 h-4" /> },
+      { label: 'Medical Imaging Queue', path: '/patient/imaging', icon: <ClipboardCheck className="w-4 h-4" /> },
+      { label: 'Telemedicine Consults', path: '/patient/telemedicine', icon: <Stethoscope className="w-4 h-4" /> },
+      { label: 'Home Healthcare', path: '/patient/home-care', icon: <HeartPulse className="w-4 h-4" /> },
+      { label: 'Equipment Rentals', path: '/patient/rentals', icon: <Package className="w-4 h-4" /> },
+      { label: 'Vaccination Centers', path: '/patient/vaccinations', icon: <ShieldCheck className="w-4 h-4" /> },
+      { label: 'Family Health & Care', path: '/patient/family', icon: <Users className="w-4 h-4" /> },
       { label: 'Payments & PM-JAY', path: '/patient/payments', icon: <CreditCard className="w-4 h-4" /> },
       { label: 'Patient Profile & ABHA', path: '/patient/profile', icon: <User className="w-4 h-4" /> },
     ],
@@ -65,10 +77,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ className = '' }) => {
       { label: 'Doctor Dashboard', path: '/doctor', icon: <LayoutDashboard className="w-4 h-4" /> },
       { label: 'Appointment Calendar', path: '/doctor/appointments', icon: <Calendar className="w-4 h-4" />, count: scheduledApts },
       { label: 'Inpatients & Ward Rounds', path: '/doctor/inpatients', icon: <BedDouble className="w-4 h-4" /> },
+      { label: 'Telemedicine Console', path: '/doctor/telemedicine', icon: <Stethoscope className="w-4 h-4" /> },
       { label: 'Slot Availability', path: '/doctor/availability', icon: <Clock className="w-4 h-4" /> },
     ],
     hospital: [
       { label: 'Hospital Operations', path: '/hospital', icon: <LayoutDashboard className="w-4 h-4" /> },
+      { label: 'AI Operations Insights', path: '/hospital/ai-insights', icon: <Sparkles className="w-4 h-4" /> },
+      { label: 'Smart Queues & Display', path: '/hospital/queues', icon: <Clock className="w-4 h-4" /> },
+      { label: 'Operation Theatres (OT)', path: '/hospital/ot', icon: <HeartPulse className="w-4 h-4" /> },
       { label: 'Bed Command Center', path: '/hospital/beds', icon: <BedDouble className="w-4 h-4" /> },
       { label: 'Financial Management', path: '/hospital/finance', icon: <CreditCard className="w-4 h-4" /> },
       { label: 'Wards & Rooms Layout', path: '/hospital/wards', icon: <Building2 className="w-4 h-4" /> },
@@ -80,6 +96,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ className = '' }) => {
     ],
     staff: [
       { label: 'Staff & Triage Hub', path: '/staff/dashboard', icon: <Users className="w-4 h-4" /> },
+      { label: 'Smart Queue Counter', path: '/staff/queues', icon: <Clock className="w-4 h-4" /> },
       { label: 'Bed Grid & Availability', path: '/staff/beds', icon: <BedDouble className="w-4 h-4" /> },
       { label: 'Billing & Cashier Desk', path: '/staff/finance', icon: <CreditCard className="w-4 h-4" /> },
       { label: 'Inpatient Admissions', path: '/staff/admissions', icon: <Users className="w-4 h-4" /> },
@@ -107,12 +124,43 @@ export const Sidebar: React.FC<SidebarProps> = ({ className = '' }) => {
       { label: 'Supplier Hub', path: '/supplier', icon: <Truck className="w-4 h-4" /> },
       { label: 'Wholesale Orders', path: '/supplier', icon: <Package className="w-4 h-4" /> },
     ],
+    receptionist: [
+      { label: 'Receptionist Desk', path: '/receptionist', icon: <ClipboardList className="w-4 h-4" /> },
+      { label: 'Smart Queue Board', path: '/hospital/queues', icon: <Clock className="w-4 h-4" /> },
+      { label: 'Admissions & Intake', path: '/staff/admissions', icon: <Users className="w-4 h-4" /> },
+      { label: 'Live Bed Grid', path: '/staff/beds', icon: <BedDouble className="w-4 h-4" /> },
+      { label: 'Counter Cashier Desk', path: '/staff/finance', icon: <CreditCard className="w-4 h-4" /> },
+    ],
+    nurse: [
+      { label: 'Nursing Station Hub', path: '/nurse', icon: <HeartPulse className="w-4 h-4" /> },
+      { label: 'Operation Theatres', path: '/hospital/ot', icon: <Stethoscope className="w-4 h-4" /> },
+      { label: 'ICU Telemetry Hub', path: '/hospital/icu', icon: <HeartPulse className="w-4 h-4" /> },
+      { label: 'Inpatient Admissions', path: '/hospital/admissions', icon: <Users className="w-4 h-4" /> },
+      { label: 'Bed Readiness Grid', path: '/hospital/beds', icon: <BedDouble className="w-4 h-4" /> },
+    ],
+    pharmacy_admin: [
+      { label: 'Pharmacy Admin Console', path: '/pharmacy/admin', icon: <LayoutDashboard className="w-4 h-4" /> },
+      { label: 'Inventory & QR Sales', path: '/pharmacy/inventory', icon: <Pill className="w-4 h-4" /> },
+      { label: 'Stock Movement Ledger', path: '/pharmacy/transactions', icon: <History className="w-4 h-4" /> },
+      { label: 'Purchase Orders', path: '/pharmacy/orders', icon: <ShoppingCart className="w-4 h-4" />, count: pendingPOs },
+    ],
+    ambulance: [
+      { label: 'Ambulance Dispatch Hub', path: '/ambulance', icon: <Siren className="w-4 h-4" /> },
+      { label: 'Emergency Network', path: '/emergency', icon: <AlertCircle className="w-4 h-4" /> },
+    ],
+    blood_bank: [
+      { label: 'Blood Bank Console', path: '/blood-bank', icon: <Droplets className="w-4 h-4" /> },
+    ],
+    insurance: [
+      { label: 'Insurance & Claims Hub', path: '/insurance', icon: <ShieldCheck className="w-4 h-4" /> },
+    ],
     admin: [
       { label: 'Central Administration', path: '/admin', icon: <LayoutDashboard className="w-4 h-4" /> },
       { label: 'Financial Management', path: '/admin/finance', icon: <CreditCard className="w-4 h-4" /> },
       { label: 'Hospital Beds Network', path: '/hospital/beds', icon: <BedDouble className="w-4 h-4" /> },
       { label: 'Provider Verifications', path: '/admin/verifications', icon: <FileCheck2 className="w-4 h-4" />, count: pendingVerifs },
       { label: 'Audit & Security Logs', path: '/admin/audit', icon: <ShieldCheck className="w-4 h-4" /> },
+      { label: 'AI Intelligence (9 Modules)', path: '/admin/ai-insights', icon: <Sparkles className="w-4 h-4" /> },
       { label: 'Dispute Redressal', path: '/admin/disputes', icon: <AlertCircle className="w-4 h-4" /> },
     ]
   };
@@ -132,13 +180,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ className = '' }) => {
               <span className="text-[10px] uppercase font-bold text-teal-700 tracking-wider block">
                 Portal View
               </span>
-              <p className="text-sm font-bold text-slate-800 capitalize truncate">
-                {currentRole === 'hospital' ? 'Hospital Admin' : 
-                 currentRole === 'laboratory' ? 'Diagnostic Lab' : 
-                 currentRole === 'lab_staff' ? 'Lab Technician' :
-                 currentRole === 'staff' ? 'Hospital Staff' :
-                 currentRole === 'supplier' ? 'Medical Supplier' :
-                 currentRole === 'admin' ? 'Central Admin' : currentRole}
+              <p className="text-sm font-bold text-slate-800 truncate">
+                {ROLE_LABELS[currentRole] || currentRole}
               </p>
             </div>
           </div>

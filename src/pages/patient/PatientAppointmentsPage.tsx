@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { api } from '../../services/api';
 import { Appointment } from '../../types';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { AppointmentBookingModal } from '../../components/patient/AppointmentBookingModal';
@@ -19,14 +20,49 @@ import {
 } from 'lucide-react';
 
 export const PatientAppointmentsPage: React.FC = () => {
-  const { appointments, cancelAppointment, showToast } = useApp();
+  const { appointments, isAuthenticated, cancelAppointment, showToast } = useApp();
 
   const [activeTab, setActiveTab] = useState<'all' | 'upcoming' | 'completed' | 'cancelled'>('upcoming');
   const [bookingModalOpen, setBookingModalOpen] = useState(false);
   const [rescheduleData, setRescheduleData] = useState<Appointment | undefined>(undefined);
   const [cancelId, setCancelId] = useState<string | null>(null);
+  const [dbAppointments, setDbAppointments] = useState<Appointment[]>([]);
 
-  const filteredAppointments = appointments.filter(apt => {
+  const loadAppointments = async () => {
+    if (!isAuthenticated) return;
+    const res = await api.get('/appointments');
+    if (res.success && Array.isArray(res.appointments)) {
+      const mapped: Appointment[] = res.appointments.map((a: any) => ({
+        id: a.id,
+        patientId: a.patientId,
+        patientName: a.patient?.user?.fullName || 'Patient',
+        patientPhone: a.patient?.user?.phone || '',
+        doctorId: a.doctorId,
+        doctorName: a.doctor?.user?.fullName || 'Specialist',
+        doctorSpecialty: a.doctor?.specialty || '',
+        hospitalId: a.hospitalId,
+        hospitalName: a.hospital?.name || 'Hospital',
+        date: a.date,
+        timeSlot: a.timeSlot,
+        type: a.type,
+        status: a.status,
+        fee: a.fee,
+        paymentStatus: a.paymentStatus,
+        symptoms: a.symptoms,
+        consultationNotes: a.consultationNotes,
+        bookedAt: new Date(a.createdAt).toLocaleDateString()
+      }));
+      setDbAppointments(mapped);
+    }
+  };
+
+  useEffect(() => {
+    loadAppointments();
+  }, [isAuthenticated]);
+
+  const effectiveAppointments = isAuthenticated ? dbAppointments : appointments;
+
+  const filteredAppointments = effectiveAppointments.filter(apt => {
     if (activeTab === 'upcoming') {
       return apt.status === 'Scheduled' || apt.status === 'Rescheduled' || apt.status === 'In Consultation' || apt.status === 'Checked In';
     }
@@ -44,11 +80,18 @@ export const PatientAppointmentsPage: React.FC = () => {
     setBookingModalOpen(true);
   };
 
-  const handleConfirmCancel = () => {
-    if (cancelId) {
+  const handleConfirmCancel = async () => {
+    if (!cancelId) return;
+    if (isAuthenticated && !cancelId.startsWith('apt-')) {
+      const res = await api.patch(`/appointments/${cancelId}/cancel`, {});
+      if (res.success) {
+        showToast('Appointment cancelled', 'info');
+        loadAppointments();
+      }
+    } else {
       cancelAppointment(cancelId, 'Patient requested cancellation');
-      setCancelId(null);
     }
+    setCancelId(null);
   };
 
   return (
@@ -228,6 +271,7 @@ export const PatientAppointmentsPage: React.FC = () => {
         onClose={() => {
           setBookingModalOpen(false);
           setRescheduleData(undefined);
+          loadAppointments();
         }}
         appointmentToReschedule={rescheduleData}
       />

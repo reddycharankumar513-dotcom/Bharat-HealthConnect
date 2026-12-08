@@ -3,8 +3,11 @@ dist
 .env
 uploads/reports/*
 !uploads/reports/.gitkeep
+uploads/medical-images/*
+!uploads/medical-images/.gitkeep
 dev.db
 dev.db-journal
 
 .vercel
 .env*
+!.env.example

@@ -17,6 +17,15 @@ import {
   Lock
 } from 'lucide-react';
 
+interface ReportResultItem {
+  id: string;
+  parameterName: string;
+  observedValue: string;
+  unit: string;
+  referenceRange: string;
+  flag: string;
+}
+
 interface ReportData {
   id: string;
   bookingId: string;
@@ -27,6 +36,8 @@ interface ReportData {
   pathologistName: string;
   summaryNotes?: string;
   status: string;
+  results?: ReportResultItem[];
+  versions?: Array<{ id: string; versionNumber: number; correctionReason: string; correctedBy: string }>;
   laboratory?: {
     name: string;
     city: string;
@@ -298,6 +309,46 @@ export const PatientReportsPage: React.FC = () => {
                   {viewingReport.summaryNotes}
                 </div>
               </div>
+
+              {viewingReport.results && viewingReport.results.length > 0 && (
+                <div>
+                  <h4 className="text-xs font-bold text-slate-700 mb-1.5">Quantitative Analyte Panel</h4>
+                  <div className="border border-slate-200 rounded-2xl overflow-hidden text-xs">
+                    <table className="w-full text-left">
+                      <thead className="bg-slate-50 text-[10px] uppercase text-slate-500">
+                        <tr>
+                          <th className="p-2">Analyte</th>
+                          <th className="p-2">Observed</th>
+                          <th className="p-2">Ref Range</th>
+                          <th className="p-2">Flag</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {viewingReport.results.map((r) => (
+                          <tr key={r.id}>
+                            <td className="p-2 font-semibold text-slate-800">{r.parameterName}</td>
+                            <td className="p-2 font-mono">{r.observedValue} {r.unit}</td>
+                            <td className="p-2 text-slate-500">{r.referenceRange}</td>
+                            <td className="p-2">
+                              <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                r.flag === 'NORMAL' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
+                              }`}>
+                                {r.flag}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {viewingReport.versions && viewingReport.versions.length > 0 && (
+                <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900">
+                  Revision History: v{viewingReport.versions.length} correction(s) logged ({viewingReport.versions[0].correctionReason})
+                </div>
+              )}
 
               <div className="p-3 bg-slate-100 rounded-xl text-[11px] text-slate-500 flex items-center gap-2">
                 <Lock className="w-4 h-4 text-teal-600 flex-shrink-0" />

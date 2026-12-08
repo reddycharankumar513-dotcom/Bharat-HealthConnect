@@ -1,0 +1,225 @@
+import { Router, Response } from 'express';
+import { prisma } from '../db.js';
+import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
+
+const router = Router();
+
+// ==========================================
+// 1. PATIENT UNIFIED PERSONAL HEALTH RECORD (PHR)
+// ==========================================
+router.get('/phr', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const patient = await prisma.patientProfile.findUnique({
+      where: { userId: req.user!.id },
+      include: {
+        user: { select: { id: true, fullName: true, email: true, phone: true, abhaId: true, city: true, state: true } },
+        medicalRecords: { orderBy: { recordDate: 'desc' } },
+        prescriptionRecords: {
+          include: {
+            doctor: { include: { user: { select: { fullName: true } } } },
+            items: true
+          },
+          orderBy: { createdAt: 'desc' }
+        },
+        diagnosticReports: {
+          include: { laboratory: { select: { name: true } } },
+          orderBy: { reportDate: 'desc' }
+        },
+        admissions: {
+          include: { hospital: { select: { name: true } }, discharge: true },
+          orderBy: { admissionDate: 'desc' }
+        },
+        consultations: {
+          include: { doctor: { include: { user: { select: { fullName: true } } } } },
+          orderBy: { createdAt: 'desc' }
+        },
+        recordAccessLogs: { orderBy: { accessedAt: 'desc' }, take: 50 }
+      }
+    });
+
+    if (!patient) {
+      res.status(404).json({ success: false, message: 'Patient health profile not found.' });
+      return;
+    }
+
+    res.json({ success: true, phr: patient });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to retrieve Personal Health Record.' });
+  }
+});
+
+// Add personal medical record (patient upload / external summary)
+router.post('/phr', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const patient = await prisma.patientProfile.findUnique({ where: { userId: req.user!.id } });
+    if (!patient) {
+      res.status(403).json({ success: false, message: 'Patient profile required.' });
+      return;
+    }
+    const { recordType, title, summary, details, doctorName, hospitalName, recordDate } = req.body;
+    if (!title || !summary) {
+      res.status(400).json({ success: false, message: 'Record title and clinical summary are required.' });
+      return;
+    }
+    const record = await prisma.medicalRecord.create({
+      data: {
+        patientId: patient.id,
+        recordType: recordType || 'CLINICAL_NOTE',
+        title,
+        summary,
+        details,
+        doctorName,
+        hospitalName,
+        recordDate: recordDate || new Date().toISOString().split('T')[0]
+      }
+    });
+    res.status(201).json({ success: true, record });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to save medical record.' });
+  }
+});
+
+// ==========================================
+// 2. CONSENT-GATED DOCTOR ACCESS TO PATIENT PHR
+// ==========================================
+router.get('/patient/:patientId', authenticateToken, requireRole(['DOCTOR'], { allowCentralAdmin: false }), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { patientId } = req.params;
+    const patient = await prisma.patientProfile.findUnique({
+      where: { id: patientId },
+      include: {
+        user: { select: { id: true, fullName: true, abhaId: true, city: true, state: true } },
+        medicalRecords: { orderBy: { recordDate: 'desc' } },
+        prescriptionRecords: { include: { items: true }, orderBy: { createdAt: 'desc' } },
+        diagnosticReports: { orderBy: { reportDate: 'desc' } },
+        admissions: { include: { discharge: true }, orderBy: { admissionDate: 'desc' } }
+      }
+    });
+
+    if (!patient) {
+      res.status(404).json({ success: false, message: 'Patient not found.' });
+      return;
+    }
+
+    const consent = await prisma.consentRecord.findFirst({
+      where: {
+        patientId: patient.userId,
+        doctorId: req.user!.id,
+        status: 'ACTIVE'
+      }
+    });
+
+    if (!consent) {
+      res.status(403).json({
+        success: false,
+        message: 'Patient consent is required before accessing Personal Health Records.'
+      });
+      return;
+    }
+
+    // Patient-visible access audit trail
+    await prisma.recordAccessAudit.create({
+      data: {
+        patientId: patient.id,
+        accessedByUserId: req.user!.id,
+        accessedByName: req.user!.fullName,
+        accessedByRole: req.user!.role,
+        resourceType: 'PHR',
+        resourceId: patient.id,
+        purpose: `Clinician chart review under consent (${consent.scope})`,
+        consentId: consent.id
+      }
+    });
+
+    res.json({ success: true, patient, consentScope: consent.scope });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to fetch consented patient record.' });
+  }
+});
+
+// ==========================================
+// 3. ABDM CONSENT MANAGER
+// ==========================================
+router.get('/consent', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const [consents, doctors] = await Promise.all([
+      prisma.consentRecord.findMany({
+        where: { patientId: req.user!.id },
+        include: {
+          doctor: {
+            select: {
+              id: true,
+              fullName: true,
+              doctorProfile: { select: { specialty: true, hospital: { select: { name: true } } } }
+            }
+          }
+        },
+        orderBy: { grantedAt: 'desc' }
+      }),
+      prisma.doctorProfile.findMany({
+        where: { verified: true },
+        include: {
+          user: { select: { id: true, fullName: true } },
+          hospital: { select: { name: true } }
+        }
+      })
+    ]);
+
+    res.json({ success: true, consents, availableDoctors: doctors });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to load consent records.' });
+  }
+});
+
+router.post('/consent', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { doctorUserId, scope } = req.body;
+    if (!doctorUserId) {
+      res.status(400).json({ success: false, message: 'Doctor user ID is required.' });
+      return;
+    }
+
+    const existing = await prisma.consentRecord.findFirst({
+      where: { patientId: req.user!.id, doctorId: doctorUserId, status: 'ACTIVE' }
+    });
+    if (existing) {
+      res.json({ success: true, message: 'Consent already active.', consent: existing });
+      return;
+    }
+
+    const consent = await prisma.consentRecord.create({
+      data: {
+        patientId: req.user!.id,
+        doctorId: doctorUserId,
+        scope: scope || 'ALL_RECORDS',
+        status: 'ACTIVE',
+        expiresAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000)
+      }
+    });
+
+    res.status(201).json({ success: true, message: 'ABHA health record consent granted.', consent });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to grant consent.' });
+  }
+});
+
+router.patch('/consent/:id/revoke', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const existing = await prisma.consentRecord.findUnique({ where: { id: req.params.id } });
+    if (!existing || existing.patientId !== req.user!.id) {
+      res.status(404).json({ success: false, message: 'Consent record not found.' });
+      return;
+    }
+
+    const updated = await prisma.consentRecord.update({
+      where: { id: existing.id },
+      data: { status: 'REVOKED', revokedAt: new Date() }
+    });
+
+    res.json({ success: true, message: 'Consent revoked immediately.', consent: updated });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to revoke consent.' });
+  }
+});
+
+export default router;

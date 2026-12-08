@@ -1,176 +1,204 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { api } from '../../services/api';
 import { useApp } from '../../context/AppContext';
 import { StatCard } from '../../components/common/StatCard';
-import { 
-  ShieldCheck, 
-  Users, 
-  Building2, 
-  Stethoscope, 
-  Pill, 
-  FlaskConical, 
-  FileCheck2, 
-  Activity, 
-  CheckCircle2, 
-  AlertTriangle,
+import {
+  ShieldCheck,
+  Users,
+  Building2,
+  Stethoscope,
+  FileCheck2,
+  Activity,
   Server,
   Lock,
-  ArrowRight
+  ArrowRight,
+  RefreshCw,
 } from 'lucide-react';
-import { 
-  BarChart, 
-  Bar, 
-  XAxis, 
-  YAxis, 
-  CartesianGrid, 
-  Tooltip, 
-  ResponsiveContainer, 
-  LineChart, 
-  Line 
-} from 'recharts';
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 
 export const CentralAdminDashboard: React.FC = () => {
-  const { verificationRequests } = useApp();
+  const { isAuthenticated, showToast } = useApp();
+  const [stats, setStats] = useState<any>(null);
+  const [users, setUsers] = useState<any[]>([]);
+  const [abdmStatus, setAbdmStatus] = useState<any>(null);
+  const [loading, setLoading] = useState(false);
 
-  const pendingVerifs = verificationRequests.filter(v => v.status === 'Pending').length;
+  const loadAdminData = async () => {
+    if (!isAuthenticated) return;
+    setLoading(true);
+    try {
+      const [stRes, uRes, abdmRes]: any[] = await Promise.all([
+        api.get('/admin/stats'),
+        api.get('/admin/users'),
+        api.get('/interoperability/abdm/status'),
+      ]);
+      if (stRes.success) setStats(stRes.stats);
+      if (uRes.success) setUsers(uRes.users || []);
+      if (abdmRes.success) setAbdmStatus(abdmRes);
+    } finally {
+      setLoading(false);
+    }
+  };
 
-  const platformMonthlyGrowth = [
-    { month: 'Jun', patients: 12000, providers: 420 },
-    { month: 'Jul', patients: 18500, providers: 510 },
-    { month: 'Aug', patients: 24200, providers: 640 },
-    { month: 'Sep', patients: 31000, providers: 790 },
-    { month: 'Oct', patients: 45000, providers: 980 },
+  useEffect(() => {
+    loadAdminData();
+  }, [isAuthenticated]);
+
+  const toggleUserStatus = async (user: any) => {
+    const nextStatus = user.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
+    const res = await api.patch(`/admin/users/${user.id}/status`, { status: nextStatus });
+    if (res.success) {
+      showToast(`User ${user.fullName} is now ${nextStatus}`, 'success');
+      loadAdminData();
+    }
+  };
+
+  const chartData = [
+    { label: 'Patients', count: stats?.totalPatients ?? 0 },
+    { label: 'Doctors', count: stats?.totalDoctors ?? 0 },
+    { label: 'Hospitals', count: stats?.totalHospitals ?? 0 },
+    { label: 'Pharmacies', count: stats?.totalPharmacies ?? 0 },
+    { label: 'Labs', count: stats?.totalLabs ?? 0 },
   ];
 
-  const systemIntegrations = [
-    { service: 'National Health Authority (ABDM Gateway)', status: 'Operational', latency: '42ms', mode: 'Live ABDM API' },
-    { service: 'NPCI UPI 2.0 Healthcare Gateway', status: 'Operational', latency: '88ms', mode: 'Demo Sandbox' },
-    { service: 'NABL Diagnostic Telemetry Pipe', status: 'Operational', latency: '120ms', mode: 'HL7 FHIR v4' },
-    { service: 'SMS / OTP Gateway (Govt DLT)', status: 'Simulated', latency: '0ms', mode: 'Demo Simulation Mode' },
+  const integrations = [
+    {
+      service: 'ABDM / HL7 FHIR R4 Exchange',
+      status: abdmStatus?.gatewayMode === 'ABDM_SANDBOX_CONFIGURED' ? 'Sandbox Live' : 'FHIR Ready (Awaiting Keys)',
+      mode: abdmStatus?.fhirVersion || 'HL7 FHIR R4',
+    },
+    {
+      service: 'Razorpay Payment Verification & Webhook',
+      status: 'Server Verified',
+      mode: 'HMAC SHA-256 Enforced',
+    },
+    {
+      service: 'Authenticated Private Document Storage',
+      status: 'Active',
+      mode: 'Zero Public Medical URLs',
+    },
   ];
 
   return (
     <div className="space-y-8 pb-12">
-      {/* Header */}
-      <div className="bg-gradient-to-r from-purple-900 via-slate-900 to-teal-950 text-white rounded-3xl p-6 sm:p-8 shadow-elevated flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
+      <div className="bg-gradient-to-r from-purple-900 via-slate-900 to-teal-900 text-white rounded-3xl p-6 sm:p-8 shadow-elevated flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
         <div className="space-y-2">
           <div className="flex items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-purple-500/20 text-purple-300 border border-purple-500/30">
-              National Platform Directorate
+            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-purple-500/20 text-purple-200 border border-purple-400/30">
+              MoHFW & National Health Directorate
             </span>
-            <span className="text-xs text-purple-200">ABDM Ecosystem Tier-1</span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Central HealthConnect Administration</h1>
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Central Platform Command Hub</h1>
           <p className="text-xs text-slate-300">
-            Provider licensing verification, platform-wide audit security trails, and health exchange metrics
+            Live database governance across 15 RBAC roles, provider onboarding, FHIR R4 interoperability, and security audits
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
-          <Link
-            to="/admin/verifications"
-            className="px-4 py-2.5 bg-purple-500 hover:bg-purple-400 text-slate-950 font-bold text-xs rounded-xl shadow-md transition-colors flex items-center gap-1.5"
-          >
+        <div className="flex flex-wrap items-center gap-2">
+          <button onClick={loadAdminData} className="p-2.5 bg-white/10 hover:bg-white/20 rounded-xl text-white">
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+          </button>
+          <Link to="/admin/verifications" className="px-4 py-2.5 bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs rounded-xl flex items-center gap-1.5">
             <FileCheck2 className="w-4 h-4" />
-            <span>Review Verifications ({pendingVerifs})</span>
+            <span>Pending Verifications ({stats?.pendingProviders ?? 0})</span>
+          </Link>
+          <Link to="/admin/audit" className="px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white font-semibold text-xs rounded-xl flex items-center gap-1.5">
+            <Lock className="w-4 h-4" />
+            <span>Security Audits</span>
+            <ArrowRight className="w-3.5 h-3.5" />
           </Link>
         </div>
       </div>
 
-      {/* Security Privacy Notice */}
-      <div className="p-3 bg-purple-50 border border-purple-200 rounded-xl text-xs text-purple-950 flex items-center gap-2">
-        <Lock className="w-4 h-4 text-purple-600 flex-shrink-0" />
-        <span>
-          <strong>Role Governance:</strong> Platform administrators have governance & auditing authority only. In compliance with DPDP regulations, personal clinical consultation notes and patient diagnoses are strictly end-to-end encrypted and restricted from central admin viewing.
-        </span>
-      </div>
-
-      {/* Metrics Cards */}
+      {/* Live Metrics */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
-          title="Registered Citizens"
-          value="45,820"
-          subtitle="ABHA Health ID linked"
-          icon={<Users className="w-5 h-5 text-teal-600" />}
-          iconBgColor="bg-teal-50"
-          trend={{ value: '+24% this month', isPositive: true }}
-        />
-        <StatCard
-          title="Verified Physicians"
-          value="1,420"
-          subtitle="State Council Certified"
-          icon={<Stethoscope className="w-5 h-5 text-sky-600" />}
-          iconBgColor="bg-sky-50"
-        />
-        <StatCard
-          title="Empanelled Hospitals"
-          value="340"
-          subtitle="Public & Private Centers"
-          icon={<Building2 className="w-5 h-5 text-indigo-600" />}
-          iconBgColor="bg-indigo-50"
-        />
-        <StatCard
-          title="Pending Verifications"
-          value={pendingVerifs}
-          subtitle="Licenses awaiting audit"
-          icon={<FileCheck2 className="w-5 h-5 text-purple-600" />}
-          iconBgColor="bg-purple-50"
-          badge="Action Required"
-        />
+        <StatCard title="Registered Patients" value={stats?.totalPatients ?? 0} subtitle="Live database count" icon={<Users className="w-5 h-5 text-teal-600" />} iconBgColor="bg-teal-50" />
+        <StatCard title="Verified Doctors" value={stats?.totalDoctors ?? 0} subtitle="Clinical specialists" icon={<Stethoscope className="w-5 h-5 text-sky-600" />} iconBgColor="bg-sky-50" />
+        <StatCard title="Empanelled Hospitals" value={stats?.totalHospitals ?? 0} subtitle="Public & Private" icon={<Building2 className="w-5 h-5 text-indigo-600" />} iconBgColor="bg-indigo-50" />
+        <StatCard title="Active Platform Users" value={stats?.totalUsers ?? users.length} subtitle="Across 15 RBAC roles" icon={<ShieldCheck className="w-5 h-5 text-purple-600" />} iconBgColor="bg-purple-50" />
       </div>
 
-      {/* Platform Analytics Growth Chart */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-        <div className="lg:col-span-8 bg-white p-6 rounded-3xl border border-slate-200 shadow-card space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <Activity className="w-4 h-4 text-teal-600" />
-                Monthly Citizen Adoption & Provider Network Expansion
-              </h3>
-              <p className="text-xs text-slate-500">Citizen ABHA registrations and empanelled institutions</p>
-            </div>
-          </div>
-
-          <div className="h-64 w-full pt-4">
+        <div className="lg:col-span-7 bg-white p-6 rounded-3xl border border-slate-200 shadow-card space-y-4">
+          <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+            <Activity className="w-4 h-4 text-teal-600" />
+            Live Network Entity Distribution
+          </h3>
+          <div className="h-60 w-full pt-2">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={platformMonthlyGrowth}>
+              <BarChart data={chartData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                <XAxis dataKey="month" stroke="#94a3b8" fontSize={11} />
-                <YAxis stroke="#94a3b8" fontSize={11} />
+                <XAxis dataKey="label" stroke="#94a3b8" fontSize={11} />
+                <YAxis stroke="#94a3b8" fontSize={11} allowDecimals={false} />
                 <Tooltip />
-                <Bar dataKey="patients" fill="#0d9488" radius={[6, 6, 0, 0]} name="Registered Patients" />
-                <Bar dataKey="providers" fill="#7c3aed" radius={[6, 6, 0, 0]} name="Healthcare Providers" />
+                <Bar dataKey="count" fill="#0d9488" radius={[6, 6, 0, 0]} name="Live Count" />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </div>
 
-        {/* Integration Status Table */}
-        <div className="lg:col-span-4 bg-white p-6 rounded-3xl border border-slate-200 shadow-card space-y-4">
+        <div className="lg:col-span-5 bg-white p-6 rounded-3xl border border-slate-200 shadow-card space-y-4">
           <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
             <Server className="w-4 h-4 text-teal-600" />
-            Core National Gateway Status
+            Interoperability & Gateway Compliance Status
           </h3>
-
-          <div className="space-y-3 pt-1">
-            {systemIntegrations.map((item, idx) => (
-              <div key={idx} className="p-3 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-1">
-                <div className="flex items-center justify-between text-xs">
-                  <strong className="text-slate-800 line-clamp-1">{item.service}</strong>
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                    item.status === 'Operational' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-700'
-                  }`}>
-                    {item.status}
-                  </span>
+          <div className="space-y-3">
+            {integrations.map((item, idx) => (
+              <div key={idx} className="p-3 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-1 text-xs">
+                <div className="flex items-center justify-between">
+                  <strong className="text-slate-800">{item.service}</strong>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">{item.status}</span>
                 </div>
-                <div className="flex items-center justify-between text-[11px] text-slate-500">
-                  <span>{item.mode}</span>
-                  <span className="font-mono">{item.latency}</span>
-                </div>
+                <div className="text-[11px] text-slate-500">{item.mode}</div>
               </div>
             ))}
           </div>
+        </div>
+      </div>
+
+      {/* Live 15-Role Account Governance & Suspension Table */}
+      <div className="bg-white rounded-3xl border border-slate-200 shadow-card overflow-hidden">
+        <div className="p-5 border-b border-slate-100 flex items-center justify-between">
+          <h2 className="text-base font-bold text-slate-900">15-Role User Governance Console ({users.length})</h2>
+          <span className="text-xs text-slate-500">Suspend/Reactivate accounts with audit trail</span>
+        </div>
+        <div className="overflow-x-auto max-h-80 overflow-y-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-50 text-[10px] uppercase text-slate-500 font-bold">
+              <tr>
+                <th className="p-3.5">Full Name</th>
+                <th className="p-3.5">Email</th>
+                <th className="p-3.5">Role</th>
+                <th className="p-3.5">Status</th>
+                <th className="p-3.5 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {users.map((u) => (
+                <tr key={u.id}>
+                  <td className="p-3.5 font-bold text-slate-900">{u.fullName}</td>
+                  <td className="p-3.5 text-slate-600 font-mono">{u.email}</td>
+                  <td className="p-3.5"><span className="px-2 py-0.5 bg-slate-100 rounded text-[10px] font-bold">{u.role}</span></td>
+                  <td className="p-3.5">
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${u.status === 'ACTIVE' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>
+                      {u.status}
+                    </span>
+                  </td>
+                  <td className="p-3.5 text-right">
+                    {u.role !== 'CENTRAL_ADMIN' && (
+                      <button
+                        onClick={() => toggleUserStatus(u)}
+                        className={`px-3 py-1 rounded-lg text-[11px] font-bold ${u.status === 'ACTIVE' ? 'bg-rose-50 text-rose-700 hover:bg-rose-100' : 'bg-emerald-600 text-white'}`}
+                      >
+                        {u.status === 'ACTIVE' ? 'Suspend' : 'Activate'}
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </div>
     </div>

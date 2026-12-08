@@ -1,74 +1,119 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { api } from '../../services/api';
 import { useApp } from '../../context/AppContext';
-import { mockMedicalRecords, mockPrescriptions } from '../../data/mockRecords';
-import { 
-  FileText, 
-  Pill, 
-  ShieldAlert, 
-  Download, 
-  Share2, 
-  CheckCircle2, 
-  Eye, 
-  Lock, 
-  Calendar, 
-  Building2, 
-  Stethoscope,
-  Info
+import {
+  FileText,
+  Pill,
+  ShieldAlert,
+  Download,
+  Lock,
+  Calendar,
+  Eye,
+  Plus,
+  CheckCircle2,
+  History
 } from 'lucide-react';
 
 export const PatientMedicalRecordsPage: React.FC = () => {
   const { patientProfile, showToast } = useApp();
+  const [activeTab, setActiveTab] = useState<'records' | 'prescriptions' | 'consent' | 'audit'>('records');
+  const [phr, setPhr] = useState<any>(null);
+  const [consents, setConsents] = useState<any[]>([]);
+  const [doctors, setDoctors] = useState<any[]>([]);
+  const [newRecord, setNewRecord] = useState({ title: '', summary: '', recordType: 'CLINICAL_NOTE', doctorName: '', hospitalName: '' });
+  const [showAddForm, setShowAddForm] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<'records' | 'prescriptions' | 'consent'>('records');
-
-  // Consent sharing state demo
-  const [sharingPermissions, setSharingPermissions] = useState<Record<string, boolean>>({
-    'Apollo Health City': true,
-    'NIMS Hyderabad': true,
-    'Bharat Diagnostic Hub': true,
-    'Third-Party Research Analytics': false,
-  });
-
-  const toggleConsent = (provider: string) => {
-    setSharingPermissions(prev => {
-      const next = !prev[provider];
-      showToast(`Consent ${next ? 'Granted' : 'Revoked'} for ${provider}`, next ? 'success' : 'warning');
-      return { ...prev, [provider]: next };
-    });
+  const loadData = async () => {
+    const [phrRes, conRes] = await Promise.all([
+      api.get('/records/phr'),
+      api.get('/records/consent')
+    ]);
+    if (phrRes.success && phrRes.phr) setPhr(phrRes.phr);
+    if (conRes.success) {
+      setConsents(conRes.consents || []);
+      setDoctors(conRes.availableDoctors || []);
+    }
   };
+
+  useEffect(() => {
+    loadData();
+  }, []);
+
+  const handleAddRecord = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await api.post('/records/phr', newRecord);
+    if (res.success) {
+      showToast('Personal health record added to ABHA Locker', 'success');
+      setShowAddForm(false);
+      setNewRecord({ title: '', summary: '', recordType: 'CLINICAL_NOTE', doctorName: '', hospitalName: '' });
+      loadData();
+    } else {
+      showToast(res.message || 'Unable to save health record', 'error');
+    }
+  };
+
+  const handleGrantConsent = async (doctorUserId: string) => {
+    const res = await api.post('/records/consent', { doctorUserId, scope: 'ALL_RECORDS' });
+    if (res.success) {
+      showToast('ABHA consent granted', 'success');
+      loadData();
+    }
+  };
+
+  const handleRevokeConsent = async (consentId: string) => {
+    const res = await api.patch(`/records/consent/${consentId}/revoke`, {});
+    if (res.success) {
+      showToast('Consent revoked immediately', 'warning');
+      loadData();
+    }
+  };
+
+  const records = phr?.medicalRecords || [];
+  const prescriptions = phr?.prescriptionRecords || [];
+  const reports = phr?.diagnosticReports || [];
+  const accessLogs = phr?.recordAccessLogs || [];
+  const allergies = phr?.allergies || patientProfile.allergies.join(', ');
+  const conditions = phr?.chronicConditions || patientProfile.chronicConditions.join('; ');
+  const abhaId = phr?.user?.abhaId || patientProfile.abhaId;
 
   return (
     <div className="space-y-6 pb-12 max-w-5xl mx-auto">
-      {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
             <FileText className="w-6 h-6 text-teal-600" />
-            Electronic Health Records (ABHA Locker)
+            Unified Personal Health Record (ABHA Locker)
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Linked to ABHA: <strong className="text-slate-800">{patientProfile.abhaId}</strong> • Encrypted FHIR-compliant records
+            Linked to ABHA: <strong className="text-slate-800">{abhaId}</strong> &bull; Consent-controlled patient records & audit history
           </p>
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="px-3 py-1 rounded-full text-xs font-bold bg-teal-50 text-teal-700 border border-teal-200 flex items-center gap-1.5">
+          <button
+            onClick={() => setShowAddForm(!showAddForm)}
+            className="px-3.5 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Add Record</span>
+          </button>
+          <span className="px-3 py-2 rounded-xl text-xs font-bold bg-teal-50 text-teal-700 border border-teal-200 flex items-center gap-1.5">
             <Lock className="w-3.5 h-3.5" />
             Consent Controlled
           </span>
         </div>
       </div>
 
-      {/* Critical Allergy & Conditions Alert Banner */}
+      {/* Allergy & Chronic Condition Banner */}
       <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="p-2 bg-amber-100 text-amber-700 rounded-xl flex-shrink-0">
             <ShieldAlert className="w-5 h-5" />
           </div>
           <div>
-            <h4 className="text-xs font-bold text-amber-900">Patient Allergies & Chronic Conditions</h4>
+            <h4 className="text-xs font-bold text-amber-900">Allergies & Chronic Conditions</h4>
             <p className="text-xs text-amber-800 mt-0.5">
-              Allergies: <strong>{patientProfile.allergies.join(', ')}</strong> | Conditions: {patientProfile.chronicConditions.join('; ')}
+              Allergies: <strong>{allergies || 'None'}</strong> | Conditions: {conditions || 'None'}
             </p>
           </div>
         </div>
@@ -77,80 +122,87 @@ export const PatientMedicalRecordsPage: React.FC = () => {
         </span>
       </div>
 
+      {showAddForm && (
+        <form onSubmit={handleAddRecord} className="bg-white rounded-3xl border border-teal-200 p-5 shadow-card space-y-3">
+          <h3 className="text-sm font-bold text-slate-900">Upload / Log Personal Health Note</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <input type="text" required placeholder="Record Title" value={newRecord.title} onChange={e => setNewRecord(p => ({ ...p, title: e.target.value }))} className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs" />
+            <select value={newRecord.recordType} onChange={e => setNewRecord(p => ({ ...p, recordType: e.target.value }))} className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold">
+              <option value="CLINICAL_NOTE">Clinical Note</option>
+              <option value="IMAGING">Imaging / Radiology Summary</option>
+              <option value="DISCHARGE_SUMMARY">Discharge Summary</option>
+              <option value="IMMUNIZATION">Immunization / Vaccine Record</option>
+            </select>
+            <input type="text" placeholder="Doctor Name" value={newRecord.doctorName} onChange={e => setNewRecord(p => ({ ...p, doctorName: e.target.value }))} className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs" />
+            <input type="text" placeholder="Hospital / Clinic Name" value={newRecord.hospitalName} onChange={e => setNewRecord(p => ({ ...p, hospitalName: e.target.value }))} className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs" />
+          </div>
+          <textarea required rows={2} placeholder="Clinical Summary & Findings..." value={newRecord.summary} onChange={e => setNewRecord(p => ({ ...p, summary: e.target.value }))} className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs" />
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setShowAddForm(false)} className="px-4 py-2 border border-slate-200 rounded-xl text-xs font-semibold">Cancel</button>
+            <button type="submit" className="px-5 py-2 bg-teal-600 text-white font-bold text-xs rounded-xl">Save to PHR</button>
+          </div>
+        </form>
+      )}
+
       {/* Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
-        <button
-          onClick={() => setActiveTab('records')}
-          className={`px-4 py-2 rounded-xl text-xs font-semibold transition-colors ${
-            activeTab === 'records' ? 'bg-teal-600 text-white shadow-2xs' : 'text-slate-600 hover:bg-slate-100'
-          }`}
-        >
-          Diagnostic Reports & Summaries
-        </button>
-        <button
-          onClick={() => setActiveTab('prescriptions')}
-          className={`px-4 py-2 rounded-xl text-xs font-semibold transition-colors ${
-            activeTab === 'prescriptions' ? 'bg-teal-600 text-white shadow-2xs' : 'text-slate-600 hover:bg-slate-100'
-          }`}
-        >
-          Active Digital Prescriptions
-        </button>
-        <button
-          onClick={() => setActiveTab('consent')}
-          className={`px-4 py-2 rounded-xl text-xs font-semibold transition-colors ${
-            activeTab === 'consent' ? 'bg-teal-600 text-white shadow-2xs' : 'text-slate-600 hover:bg-slate-100'
-          }`}
-        >
-          ABHA Data Consent & Sharing Controls
-        </button>
+      <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto">
+        {[
+          { id: 'records', label: `Clinical Timeline (${records.length + reports.length})` },
+          { id: 'prescriptions', label: `Digital Prescriptions (${prescriptions.length})` },
+          { id: 'consent', label: `Consent Manager (${consents.filter(c => c.status === 'ACTIVE').length} Active)` },
+          { id: 'audit', label: `Who Accessed My Records (${accessLogs.length})` }
+        ].map(t => (
+          <button
+            key={t.id}
+            onClick={() => setActiveTab(t.id as any)}
+            className={`px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors ${
+              activeTab === t.id ? 'bg-teal-600 text-white shadow-2xs' : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
       </div>
 
-      {/* Content Area */}
       {activeTab === 'records' && (
         <div className="space-y-4">
-          {mockMedicalRecords.map(rec => (
-            <div
-              key={rec.id}
-              className="bg-white rounded-3xl border border-slate-200 p-6 shadow-card space-y-3"
-            >
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          {records.map((rec: any) => (
+            <div key={rec.id} className="bg-white rounded-3xl border border-slate-200 p-6 shadow-card space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
                 <div>
-                  <div className="flex items-center gap-2">
-                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-teal-700 border border-teal-200">
-                      {rec.type}
-                    </span>
-                    <span className="text-xs text-slate-400 flex items-center gap-1">
-                      <Calendar className="w-3.5 h-3.5" />
-                      {rec.date}
-                    </span>
-                  </div>
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-teal-700 border border-teal-200">{rec.recordType}</span>
+                  <span className="ml-2 text-xs text-slate-400 inline-flex items-center gap-1"><Calendar className="w-3.5 h-3.5" />{rec.recordDate}</span>
                   <h3 className="font-bold text-base text-slate-900 mt-1">{rec.title}</h3>
                 </div>
-
                 <div className="text-right text-xs">
-                  <span className="font-medium text-slate-700 block">{rec.doctorName}</span>
-                  <span className="text-slate-400 text-[11px]">{rec.hospitalName}</span>
+                  <span className="font-medium text-slate-700 block">{rec.doctorName || 'Clinician'}</span>
+                  <span className="text-slate-400 text-[11px]">{rec.hospitalName || 'Network Facility'}</span>
                 </div>
               </div>
-
-              {/* Summary */}
               <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100 text-xs text-slate-700 space-y-1">
-                <span className="font-bold text-slate-900 block">Clinical Summary:</span>
-                <p className="leading-relaxed">{rec.summary}</p>
-                <p className="text-slate-500 pt-1 text-[11px] italic">{rec.details}</p>
+                <p className="font-bold text-slate-900">{rec.summary}</p>
+                {rec.details && <p className="text-slate-600">{rec.details}</p>}
               </div>
+            </div>
+          ))}
 
-              {/* Footer with mock download */}
-              <div className="flex items-center justify-between pt-2">
-                <span className="text-xs text-slate-400">File format: {rec.fileSize}</span>
-                <button
-                  onClick={() => showToast(`Mock report downloaded: ${rec.title}.pdf`, 'info')}
-                  className="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-2xs"
-                >
-                  <Download className="w-4 h-4" />
-                  <span>Download Verified PDF</span>
-                </button>
+          {reports.map((rep: any) => (
+            <div key={rep.id} className="bg-white rounded-3xl border border-slate-200 p-6 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">DIAGNOSTIC REPORT</span>
+                <h3 className="font-bold text-base text-slate-900">{rep.testName}</h3>
+                <p className="text-xs text-slate-500">{rep.laboratory?.name} &bull; {rep.reportDate} &bull; {rep.pathologistName}</p>
+                {rep.summaryNotes && <p className="text-xs text-slate-700 bg-slate-50 p-2.5 rounded-xl mt-2">{rep.summaryNotes}</p>}
               </div>
+              <a
+                href={`/api/lab/reports/download/${rep.id}`}
+                target="_blank"
+                rel="noreferrer"
+                className="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0"
+              >
+                <Download className="w-4 h-4" />
+                <span>Authorized Download</span>
+              </a>
             </div>
           ))}
         </div>
@@ -158,38 +210,30 @@ export const PatientMedicalRecordsPage: React.FC = () => {
 
       {activeTab === 'prescriptions' && (
         <div className="space-y-4">
-          <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-card space-y-4">
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <Pill className="w-4 h-4 text-teal-600" />
-              Active Medication Regimen
-            </h3>
-            <p className="text-xs text-slate-500">
-              Prescribed by Dr. Rajeshwar Rao (Cardiology) and Dr. Sunita Deshmukh (Diabetology)
-            </p>
-
-            <div className="divide-y divide-slate-100">
-              {mockPrescriptions.map(rx => (
-                <div key={rx.id} className="py-4 first:pt-0 last:pb-0 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                  <div className="space-y-1">
-                    <h4 className="font-bold text-sm text-slate-900">{rx.medicineName}</h4>
-                    <p className="text-xs text-teal-700 font-semibold">{rx.dosage} • {rx.frequency}</p>
-                    <p className="text-xs text-slate-500">{rx.instructions}</p>
-                  </div>
-                  <div className="text-right flex items-center sm:flex-col gap-2 sm:gap-1">
-                    <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-700">
-                      Duration: {rx.duration}
-                    </span>
-                    <button
-                      onClick={() => showToast(`Refill request placed for ${rx.medicineName}`, 'success')}
-                      className="text-xs font-bold text-teal-700 hover:underline"
-                    >
-                      Request Refill →
-                    </button>
-                  </div>
+          {prescriptions.map((rx: any) => (
+            <div key={rx.id} className="bg-white rounded-3xl border border-slate-200 p-6 shadow-card space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div>
+                  <span className="font-mono text-xs font-bold text-teal-700">{rx.prescriptionNumber}</span>
+                  <h3 className="font-bold text-sm text-slate-900">{rx.diagnosis}</h3>
+                  <p className="text-xs text-slate-500">Prescribed by {rx.doctor?.user?.fullName || 'Physician'}</p>
                 </div>
-              ))}
+                <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">{rx.status}</span>
+              </div>
+              <div className="divide-y divide-slate-100">
+                {(rx.items || []).map((item: any) => (
+                  <div key={item.id} className="py-3 flex items-center justify-between text-xs">
+                    <div>
+                      <div className="font-bold text-slate-900 flex items-center gap-1.5"><Pill className="w-3.5 h-3.5 text-teal-600" />{item.medicineName}</div>
+                      <p className="text-teal-700 font-semibold">{item.dosage} &bull; {item.frequency}</p>
+                      <p className="text-slate-500">{item.instructions}</p>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-full bg-slate-100 font-semibold">{item.duration}</span>
+                  </div>
+                ))}
+              </div>
             </div>
-          </div>
+          ))}
         </div>
       )}
 
@@ -198,38 +242,70 @@ export const PatientMedicalRecordsPage: React.FC = () => {
           <div>
             <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
               <ShieldAlert className="w-4 h-4 text-teal-600" />
-              ABHA Consent Manager
+              DPDP & ABDM Clinical Consent Controls
             </h3>
             <p className="text-xs text-slate-500 mt-1">
-              Under India's Digital Personal Data Protection (DPDP) Act and ABDM protocols, you have full ownership over which healthcare institutions can access your medical history.
+              Doctors can view your longitudinal PHR and diagnostic files only while an ACTIVE consent record exists.
             </p>
           </div>
 
           <div className="space-y-3">
-            {Object.entries(sharingPermissions).map(([provider, isAllowed]) => (
-              <div
-                key={provider}
-                className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between"
-              >
-                <div>
-                  <h4 className="text-xs font-bold text-slate-900">{provider}</h4>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
-                    {isAllowed ? 'Can view diagnostic reports and past prescriptions' : 'Access blocked'}
-                  </p>
+            {doctors.map(doc => {
+              const activeConsent = consents.find(c => c.doctorId === doc.user.id && c.status === 'ACTIVE');
+              return (
+                <div key={doc.id} className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-4">
+                  <div>
+                    <h4 className="text-xs font-bold text-slate-900">{doc.user.fullName}</h4>
+                    <p className="text-[11px] text-slate-500">{doc.specialty} &bull; {doc.hospital?.name}</p>
+                  </div>
+                  {activeConsent ? (
+                    <button
+                      onClick={() => handleRevokeConsent(activeConsent.id)}
+                      className="px-4 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-rose-600 text-white transition-colors"
+                    >
+                      Granted (Click to Revoke)
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => handleGrantConsent(doc.user.id)}
+                      className="px-4 py-1.5 rounded-xl text-xs font-bold bg-slate-200 hover:bg-teal-600 hover:text-white text-slate-700 transition-colors"
+                    >
+                      Grant Record Consent
+                    </button>
+                  )}
                 </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
-                <button
-                  onClick={() => toggleConsent(provider)}
-                  className={`px-4 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
-                    isAllowed
-                      ? 'bg-emerald-600 text-white shadow-2xs hover:bg-emerald-700'
-                      : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
-                  }`}
-                >
-                  {isAllowed ? 'Granted (Revoke)' : 'Revoked (Allow)'}
-                </button>
-              </div>
-            ))}
+      {activeTab === 'audit' && (
+        <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-card space-y-4">
+          <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+            <History className="w-4 h-4 text-teal-600" />
+            Record Access Transparency Log
+          </h3>
+          <div className="divide-y divide-slate-100 text-xs">
+            {accessLogs.length === 0 ? (
+              <p className="py-6 text-center text-slate-400">No external clinician accesses recorded yet.</p>
+            ) : (
+              accessLogs.map((log: any) => (
+                <div key={log.id} className="py-3 flex items-center justify-between gap-4">
+                  <div>
+                    <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                      <Eye className="w-3.5 h-3.5 text-teal-600" />
+                      <span>{log.accessedByName} ({log.accessedByRole})</span>
+                    </div>
+                    <p className="text-slate-600 mt-0.5">{log.purpose}</p>
+                  </div>
+                  <div className="text-right text-[11px] text-slate-400">
+                    <span className="block font-semibold text-teal-700">{log.resourceType}</span>
+                    <span>{new Date(log.accessedAt).toLocaleString()}</span>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </div>
       )}

@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
+import { ROLE_LABELS } from '../../types';
 import { 
   Heart, 
   Activity, 
@@ -23,7 +24,7 @@ import {
 import { LanguageSelector } from './LanguageSelector';
 
 export const Navbar: React.FC = () => {
-  const { currentRole, setRole, notifications, markAsRead, markAllAsRead, setIsAiModalOpen } = useApp();
+  const { currentRole, authUser, isAuthenticated, logout, notifications, markAsRead, markAllAsRead, setIsAiModalOpen } = useApp();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notifDropdownOpen, setNotifDropdownOpen] = useState(false);
   const notifRef = useRef<HTMLDivElement>(null);
@@ -199,18 +200,31 @@ export const Navbar: React.FC = () => {
 
             {/* Portal Profile Hub & Login */}
             <div className="flex items-center gap-1.5">
-              <Link
-                to="/login"
-                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100 transition-colors"
-              >
-                <span>Sign In</span>
-              </Link>
+              {isAuthenticated ? (
+                <button
+                  onClick={async () => {
+                    await logout();
+                    navigate('/login');
+                  }}
+                  className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700 hover:bg-rose-50 hover:text-rose-700 transition-colors"
+                  title={`Signed in as ${authUser?.fullName}`}
+                >
+                  <span>Sign Out</span>
+                </button>
+              ) : (
+                <Link
+                  to="/login"
+                  className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100 transition-colors"
+                >
+                  <span>Sign In</span>
+                </Link>
+              )}
               <Link
                 to="/roles"
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-teal-600 hover:bg-teal-700 text-white shadow-xs transition-colors"
               >
                 <User className="w-3.5 h-3.5" />
-                <span className="capitalize">{currentRole} Portal</span>
+                <span>{ROLE_LABELS[currentRole] || currentRole}</span>
               </Link>
             </div>
 

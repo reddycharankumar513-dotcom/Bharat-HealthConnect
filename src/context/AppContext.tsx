@@ -1,18 +1,21 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { 
-  UserRole, 
-  Language, 
-  PatientProfile, 
-  Appointment, 
+import {
+  UserRole,
+  AuthSessionUser,
+  BACKEND_TO_FRONTEND_ROLE,
+  Language,
+  PatientProfile,
+  Appointment,
   AppointmentStatus,
-  Medicine, 
-  PurchaseOrder, 
+  Medicine,
+  PurchaseOrder,
   PurchaseOrderStatus,
-  DiagnosticBooking, 
+  DiagnosticBooking,
   SampleStatus,
-  NotificationItem, 
-  VerificationRequest 
+  NotificationItem,
+  VerificationRequest
 } from '../types';
+import { api } from '../services/api';
 import { initialAppointments } from '../data/mockAppointments';
 import { mockPatientProfile } from '../data/mockRecords';
 import { initialMedicines, initialPurchaseOrders, mockSuppliers } from '../data/mockMedicines';
@@ -29,6 +32,12 @@ export interface Toast {
 interface AppContextType {
   currentRole: UserRole;
   setRole: (role: UserRole) => void;
+  authUser: AuthSessionUser | null;
+  isAuthenticated: boolean;
+  permissions: string[];
+  setAuthSession: (user: AuthSessionUser, permissions?: string[]) => void;
+  logout: () => Promise<void>;
+  hasPermission: (permission: string) => boolean;
   language: Language;
   setLanguage: (lang: Language) => void;
   
@@ -80,15 +89,81 @@ interface AppContextType {
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // Role
+  // Role & Authenticated Session
   const [currentRole, setRoleState] = useState<UserRole>(() => {
     return (localStorage.getItem('bhc_current_role') as UserRole) || 'patient';
   });
 
+  const [authUser, setAuthUser] = useState<AuthSessionUser | null>(() => {
+    try {
+      const saved = localStorage.getItem('bhc_user');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const [permissions, setPermissions] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('bhc_permissions');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const isAuthenticated = Boolean(authUser && localStorage.getItem('bhc_auth_token'));
+
+  const setAuthSession = (user: AuthSessionUser, perms: string[] = []) => {
+    setAuthUser(user);
+    setPermissions(perms);
+    localStorage.setItem('bhc_user', JSON.stringify(user));
+    localStorage.setItem('bhc_permissions', JSON.stringify(perms));
+    const mappedRole = BACKEND_TO_FRONTEND_ROLE[user.role] || 'patient';
+    setRoleState(mappedRole);
+    localStorage.setItem('bhc_current_role', mappedRole);
+  };
+
+  const logout = async () => {
+    try {
+      if (localStorage.getItem('bhc_auth_token')) {
+        await api.post('/auth/logout', {});
+      }
+    } catch {
+      // Ignore network errors during logout cleanup
+    }
+    localStorage.removeItem('bhc_auth_token');
+    localStorage.removeItem('bhc_user');
+    localStorage.removeItem('bhc_permissions');
+    setAuthUser(null);
+    setPermissions([]);
+    setRoleState('patient');
+    localStorage.setItem('bhc_current_role', 'patient');
+    showToast('Signed out securely', 'info');
+  };
+
+  const hasPermission = (permission: string) => permissions.includes(permission);
+
+  useEffect(() => {
+    const token = localStorage.getItem('bhc_auth_token');
+    if (!token) return;
+    api.get('/auth/me').then(res => {
+      if (res.success && res.user) {
+        setAuthSession(res.user, res.permissions || []);
+      } else if (res.message && (res.message.includes('Invalid') || res.message.includes('revoked') || res.message.includes('Authentication'))) {
+        localStorage.removeItem('bhc_auth_token');
+        localStorage.removeItem('bhc_user');
+        localStorage.removeItem('bhc_permissions');
+        setAuthUser(null);
+        setPermissions([]);
+      }
+    });
+  }, []);
+
   const setRole = (role: UserRole) => {
     setRoleState(role);
     localStorage.setItem('bhc_current_role', role);
-    showToast(`Switched view to ${role.toUpperCase()} portal`, 'info');
+    showToast(`Switched view to ${role.replace('_', ' ').toUpperCase()} portal`, 'info');
   };
 
   // Language
@@ -99,7 +174,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const setLanguage = (lang: Language) => {
     setLanguageState(lang);
     localStorage.setItem('bhc_language', lang);
-    const langNames = { en: 'English', hi: 'हिन्दी', te: 'తెలుగు', ta: 'தமிழ்' };
+    const langNames: Record<Language, string> = {
+      en: 'English',
+      hi: 'हिन्दी',
+      te: 'తెలుగు',
+      ta: 'தமிழ்',
+      kn: 'ಕನ್ನಡ'
+    };
     showToast(`Language set to ${langNames[lang]}`, 'info');
   };
 
@@ -535,6 +616,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       value={{
         currentRole,
         setRole,
+        authUser,
+        isAuthenticated,
+        permissions,
+        setAuthSession,
+        logout,
+        hasPermission,
         language,
         setLanguage,
         patientProfile,

@@ -1,0 +1,545 @@
+import { Router, Response } from 'express';
+import { prisma } from '../db.js';
+import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
+
+const router = Router();
+
+const resolveHospitalScope = (req: AuthenticatedRequest): string => {
+  if (req.user?.role !== 'CENTRAL_ADMIN' && req.user?.hospitalId) {
+    return req.user.hospitalId;
+  }
+  return (req.query.hospitalId as string) || (req.body?.hospitalId as string) || 'hosp-aims-hyd';
+};
+
+// ==========================================
+// 1. PUBLIC HOSPITAL DISCOVERY & OVERVIEW
+// ==========================================
+router.get('/directory', async (req, res): Promise<void> => {
+  try {
+    const { city, search, emergencyOnly, ayushmanOnly } = req.query;
+    const where: any = { verificationStatus: 'VERIFIED' };
+    if (city && city !== 'All') where.city = String(city);
+    if (emergencyOnly === 'true') where.emergencyAvailable = true;
+    if (ayushmanOnly === 'true') where.ayushmanEmpanelled = true;
+    if (search) {
+      where.OR = [
+        { name: { contains: String(search) } },
+        { city: { contains: String(search) } },
+        { specialties: { contains: String(search) } }
+      ];
+    }
+
+    const hospitals = await prisma.hospital.findMany({
+      where,
+      include: {
+        branches: true,
+        hospitalDepts: true,
+        _count: { select: { doctors: true, beds: true, wards: true } }
+      },
+      orderBy: { rating: 'desc' }
+    });
+
+    res.json({ success: true, hospitals });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Failed to load hospital directory.' });
+  }
+});
+
+// Live Hospital Overview Dashboard Metrics
+router.get('/overview', authenticateToken, requireRole(['HOSPITAL_ADMIN', 'HOSPITAL_RECEPTIONIST', 'HOSPITAL_STAFF', 'DOCTOR', 'NURSE']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const hospitalId = resolveHospitalScope(req);
+    const [
+      hospital,
+      branches,
+      departments,
+      totalBeds,
+      occupiedBeds,
+      icuBedsFree,
+      activeAdmissions,
+      waitingQueueCount,
+      scheduledSurgeries,
+      openComplaints,
+      checkedInVisitors,
+      lowStockConsumables,
+      staffCount
+    ] = await Promise.all([
+      prisma.hospital.findUnique({ where: { id: hospitalId } }),
+      prisma.hospitalBranch.findMany({ where: { hospitalId } }),
+      prisma.hospitalDepartment.findMany({ where: { hospitalId } }),
+      prisma.bed.count({ where: { hospitalId } }),
+      prisma.bed.count({ where: { hospitalId, status: 'OCCUPIED' } }),
+      prisma.bed.count({ where: { hospitalId, bedCategory: 'ICU', status: 'AVAILABLE' } }),
+      prisma.admission.count({ where: { hospitalId, admissionStatus: 'ADMITTED' } }),
+      prisma.queueToken.count({ where: { hospitalId, status: { in: ['WAITING', 'CALLED'] } } }),
+      prisma.surgerySchedule.count({ where: { hospitalId, status: { in: ['SCHEDULED', 'PRE_OP', 'IN_PROGRESS'] } } }),
+      prisma.hospitalComplaint.count({ where: { hospitalId, status: { in: ['OPEN', 'IN_REVIEW', 'ESCALATED'] } } }),
+      prisma.visitorLog.count({ where: { hospitalId, status: 'CHECKED_IN' } }),
+      prisma.consumableItem.count({ where: { hospitalId, status: { in: ['LOW_STOCK', 'OUT_OF_STOCK'] } } }),
+      prisma.hospitalStaff.count({ where: { hospitalId } })
+    ]);
+
+    res.json({
+      success: true,
+      hospital,
+      overview: {
+        branchesCount: branches.length,
+        departmentsCount: departments.length,
+        totalBeds,
+        occupiedBeds,
+        availableBeds: Math.max(0, totalBeds - occupiedBeds),
+        occupancyRate: totalBeds > 0 ? Number(((occupiedBeds / totalBeds) * 100).toFixed(1)) : 0,
+        icuBedsFree,
+        activeAdmissions,
+        waitingQueueCount,
+        scheduledSurgeries,
+        openComplaints,
+        checkedInVisitors,
+        lowStockConsumables,
+        staffCount
+      }
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Failed to load hospital overview.' });
+  }
+});
+
+// ==========================================
+// 2. BRANCHES, DEPARTMENTS & SERVICE PRICING
+// ==========================================
+router.get('/branches', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const hospitalId = resolveHospitalScope(req);
+    const branches = await prisma.hospitalBranch.findMany({ where: { hospitalId }, orderBy: { createdAt: 'asc' } });
+    res.json({ success: true, branches });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to load branches.' });
+  }
+});
+
+router.post('/branches', authenticateToken, requireRole(['HOSPITAL_ADMIN']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const hospitalId = resolveHospitalScope(req);
+    const { name, code, address, city, state, pincode, phone, operatingHours } = req.body;
+    if (!name || !code || !address || !phone) {
+      res.status(400).json({ success: false, message: 'Branch name, code, address, and phone are required.' });
+      return;
+    }
+    const branch = await prisma.hospitalBranch.create({
+      data: { hospitalId, name, code, address, city: city || 'Hyderabad', state: state || 'Telangana', pincode, phone, operatingHours: operatingHours || '24x7' }
+    });
+    res.status(201).json({ success: true, branch });
+  } catch (error: any) {
+    res.status(400).json({ success: false, message: error.message || 'Failed to create branch.' });
+  }
+});
+
+router.get('/departments', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const hospitalId = resolveHospitalScope(req);
+    const departments = await prisma.hospitalDepartment.findMany({ where: { hospitalId }, orderBy: { name: 'asc' } });
+    const services = await prisma.hospitalServicePricing.findMany({ where: { hospitalId }, orderBy: { department: 'asc' } });
+    res.json({ success: true, departments, services });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to load departments.' });
+  }
+});
+
+router.post('/departments', authenticateToken, requireRole(['HOSPITAL_ADMIN']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const hospitalId = resolveHospitalScope(req);
+    const { name, code, headDoctorName, floor, phone } = req.body;
+    if (!name || !code) {
+      res.status(400).json({ success: false, message: 'Department name and code are required.' });
+      return;
+    }
+    const department = await prisma.hospitalDepartment.create({
+      data: { hospitalId, name, code, headDoctorName, floor, phone }
+    });
+    res.status(201).json({ success: true, department });
+  } catch (error: any) {
+    res.status(400).json({ success: false, message: error.message || 'Failed to add department.' });
+  }
+});
+
+router.post('/services', authenticateToken, requireRole(['HOSPITAL_ADMIN']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const hospitalId = resolveHospitalScope(req);
+    const { department, serviceName, category, priceINR, taxRate } = req.body;
+    if (!department || !serviceName || priceINR === undefined) {
+      res.status(400).json({ success: false, message: 'Department, service name, and price are required.' });
+      return;
+    }
+    const service = await prisma.hospitalServicePricing.create({
+      data: { hospitalId, department, serviceName, category: category || 'OPD', priceINR: Number(priceINR), taxRate: Number(taxRate || 0) }
+    });
+    res.status(201).json({ success: true, service });
+  } catch (error: any) {
+    res.status(400).json({ success: false, message: error.message || 'Failed to add service pricing.' });
+  }
+});
+
+// ==========================================
+// 3. OPERATION THEATRE & SURGERY SCHEDULING
+// ==========================================
+router.get('/ot', authenticateToken, requireRole(['HOSPITAL_ADMIN', 'DOCTOR', 'NURSE', 'HOSPITAL_STAFF']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const hospitalId = resolveHospitalScope(req);
+    const [theatres, surgeries] = await Promise.all([
+      prisma.operationTheatre.findMany({ where: { hospitalId }, orderBy: { code: 'asc' } }),
+      prisma.surgerySchedule.findMany({
+        where: { hospitalId },
+        include: { theatre: true },
+        orderBy: [{ scheduledDate: 'asc' }, { startTime: 'asc' }]
+      })
+    ]);
+    res.json({ success: true, theatres, surgeries });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to load operation theatre schedule.' });
+  }
+});
+
+router.post('/ot', authenticateToken, requireRole(['HOSPITAL_ADMIN']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const hospitalId = resolveHospitalScope(req);
+    const { name, code, floor, specialty, equipmentSummary } = req.body;
+    if (!name || !code || !specialty) {
+      res.status(400).json({ success: false, message: 'Theatre name, code, and specialty are required.' });
+      return;
+    }
+    const theatre = await prisma.operationTheatre.create({
+      data: { hospitalId, name, code, floor: floor || '2nd Floor Surgical Wing', specialty, equipmentSummary }
+    });
+    res.status(201).json({ success: true, theatre });
+  } catch (error: any) {
+    res.status(400).json({ success: false, message: error.message || 'Failed to create OT room.' });
+  }
+});
+
+router.post('/surgeries', authenticateToken, requireRole(['HOSPITAL_ADMIN', 'DOCTOR']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const hospitalId = resolveHospitalScope(req);
+    const { theatreId, patientName, patientId, surgeonName, surgeonId, anesthetistName, procedureName, scheduledDate, startTime, endTime, priority, preOpChecklist, equipmentNotes } = req.body;
+    if (!theatreId || !patientName || !surgeonName || !procedureName || !scheduledDate || !startTime || !endTime) {
+      res.status(400).json({ success: false, message: 'Theatre, patient, surgeon, procedure, date, and time window are required.' });
+      return;
+    }
+
+    const conflict = await prisma.surgerySchedule.findFirst({
+      where: {
+        theatreId,
+        scheduledDate,
+        startTime,
+        status: { notIn: ['CANCELLED', 'COMPLETED'] }
+      }
+    });
+    if (conflict) {
+      res.status(409).json({ success: false, message: `Operation Theatre is already booked at ${startTime} on ${scheduledDate}.` });
+      return;
+    }
+
+    const surgery = await prisma.surgerySchedule.create({
+      data: {
+        hospitalId,
+        theatreId,
+        patientName,
+        patientId,
+        surgeonName,
+        surgeonId,
+        anesthetistName,
+        procedureName,
+        scheduledDate,
+        startTime,
+        endTime,
+        priority: priority || 'ELECTIVE',
+        preOpChecklist,
+        equipmentNotes
+      },
+      include: { theatre: true }
+    });
+    res.status(201).json({ success: true, surgery });
+  } catch (error: any) {
+    res.status(400).json({ success: false, message: error.message || 'Failed to schedule surgery.' });
+  }
+});
+
+router.patch('/surgeries/:id/status', authenticateToken, requireRole(['HOSPITAL_ADMIN', 'DOCTOR', 'NURSE']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const { status, postOpNotes } = req.body;
+    const existing = await prisma.surgerySchedule.findUnique({ where: { id } });
+    if (!existing) {
+      res.status(404).json({ success: false, message: 'Surgery record not found.' });
+      return;
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const surg = await tx.surgerySchedule.update({
+        where: { id },
+        data: { status, ...(postOpNotes ? { postOpNotes } : {}) }
+      });
+
+      let otStatus = 'AVAILABLE';
+      if (status === 'IN_PROGRESS') otStatus = 'IN_SURGERY';
+      else if (status === 'POST_OP') otStatus = 'STERILIZATION';
+      else if (status === 'COMPLETED' || status === 'CANCELLED') otStatus = 'AVAILABLE';
+      else if (status === 'PRE_OP') otStatus = 'AVAILABLE';
+
+      await tx.operationTheatre.update({
+        where: { id: existing.theatreId },
+        data: { status: otStatus }
+      });
+
+      return surg;
+    });
+
+    res.json({ success: true, surgery: updated });
+  } catch (error: any) {
+    res.status(400).json({ success: false, message: error.message || 'Failed to update surgery status.' });
+  }
+});
+
+// ==========================================
+// 4. STAFF ROSTER, ATTENDANCE & NURSE TASKS
+// ==========================================
+router.get('/staff', authenticateToken, requireRole(['HOSPITAL_ADMIN', 'HOSPITAL_RECEPTIONIST', 'HOSPITAL_STAFF', 'NURSE', 'DOCTOR']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const hospitalId = resolveHospitalScope(req);
+    const [staff, doctors, attendance] = await Promise.all([
+      prisma.hospitalStaff.findMany({
+        where: { hospitalId },
+        include: { user: { select: { id: true, fullName: true, email: true, phone: true, role: true, status: true } } }
+      }),
+      prisma.doctorProfile.findMany({
+        where: { hospitalId },
+        include: { user: { select: { id: true, fullName: true, email: true, phone: true, status: true } } }
+      }),
+      prisma.staffAttendance.findMany({
+        where: { hospitalId },
+        orderBy: { checkedInAt: 'desc' },
+        take: 50
+      })
+    ]);
+    res.json({ success: true, staff, doctors, attendance });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to load staff roster.' });
+  }
+});
+
+router.post('/attendance', authenticateToken, requireRole(['HOSPITAL_ADMIN', 'HOSPITAL_STAFF', 'HOSPITAL_RECEPTIONIST', 'NURSE']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const hospitalId = resolveHospitalScope(req);
+    const { staffName, role, department, shift, status } = req.body;
+    const today = new Date().toISOString().split('T')[0];
+    const record = await prisma.staffAttendance.create({
+      data: {
+        hospitalId,
+        staffName: staffName || req.user!.fullName,
+        role: role || req.user!.role,
+        department: department || 'General Operations',
+        shift: shift || 'Morning (08:00 - 16:00)',
+        date: today,
+        status: status || 'ON_DUTY'
+      }
+    });
+    res.status(201).json({ success: true, record });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to log attendance.' });
+  }
+});
+
+router.get('/nurse-tasks', authenticateToken, requireRole(['HOSPITAL_ADMIN', 'NURSE', 'DOCTOR', 'HOSPITAL_STAFF']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const hospitalId = resolveHospitalScope(req);
+    const tasks = await prisma.nurseTask.findMany({
+      where: { hospitalId },
+      orderBy: [{ status: 'asc' }, { createdAt: 'desc' }]
+    });
+    res.json({ success: true, tasks });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to load nursing tasks.' });
+  }
+});
+
+router.post('/nurse-tasks', authenticateToken, requireRole(['HOSPITAL_ADMIN', 'NURSE', 'DOCTOR']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const hospitalId = resolveHospitalScope(req);
+    const { patientName, patientId, bedNumber, assignedNurse, title, category, priority, vitalsSnapshot, dueTime } = req.body;
+    if (!patientName || !title) {
+      res.status(400).json({ success: false, message: 'Patient name and task title are required.' });
+      return;
+    }
+    const task = await prisma.nurseTask.create({
+      data: {
+        hospitalId,
+        patientName,
+        patientId,
+        bedNumber,
+        assignedNurse: assignedNurse || req.user!.fullName,
+        title,
+        category: category || 'VITALS',
+        priority: priority || 'NORMAL',
+        vitalsSnapshot: vitalsSnapshot ? (typeof vitalsSnapshot === 'string' ? vitalsSnapshot : JSON.stringify(vitalsSnapshot)) : null,
+        dueTime
+      }
+    });
+    res.status(201).json({ success: true, task });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to create nursing task.' });
+  }
+});
+
+router.patch('/nurse-tasks/:id', authenticateToken, requireRole(['HOSPITAL_ADMIN', 'NURSE', 'DOCTOR']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const { status, vitalsSnapshot } = req.body;
+    const task = await prisma.nurseTask.update({
+      where: { id },
+      data: {
+        ...(status ? { status } : {}),
+        ...(status === 'COMPLETED' ? { completedAt: new Date() } : {}),
+        ...(vitalsSnapshot ? { vitalsSnapshot: typeof vitalsSnapshot === 'string' ? vitalsSnapshot : JSON.stringify(vitalsSnapshot) } : {})
+      }
+    });
+    res.json({ success: true, task });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to update nursing task.' });
+  }
+});
+
+// ==========================================
+// 5. CONSUMABLES, COMPLAINTS & VISITOR PASSES
+// ==========================================
+router.get('/consumables', authenticateToken, requireRole(['HOSPITAL_ADMIN', 'HOSPITAL_STAFF', 'NURSE']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const hospitalId = resolveHospitalScope(req);
+    const items = await prisma.consumableItem.findMany({ where: { hospitalId }, orderBy: { name: 'asc' } });
+    res.json({ success: true, items });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to load consumables.' });
+  }
+});
+
+router.patch('/consumables/:id', authenticateToken, requireRole(['HOSPITAL_ADMIN', 'HOSPITAL_STAFF', 'NURSE']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const quantity = Math.max(0, Number(req.body.quantity));
+    const current = await prisma.consumableItem.findUnique({ where: { id } });
+    if (!current) {
+      res.status(404).json({ success: false, message: 'Consumable not found.' });
+      return;
+    }
+    const status = quantity === 0 ? 'OUT_OF_STOCK' : quantity <= current.minThreshold ? 'LOW_STOCK' : 'IN_STOCK';
+    const item = await prisma.consumableItem.update({
+      where: { id },
+      data: { quantity, status }
+    });
+    res.json({ success: true, item });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to update consumable stock.' });
+  }
+});
+
+router.get('/complaints', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const hospitalId = resolveHospitalScope(req);
+    const complaints = await prisma.hospitalComplaint.findMany({
+      where: { hospitalId },
+      orderBy: { createdAt: 'desc' }
+    });
+    res.json({ success: true, complaints });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to load complaints.' });
+  }
+});
+
+router.post('/complaints', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const hospitalId = resolveHospitalScope(req);
+    const { patientName, patientPhone, department, category, description, priority } = req.body;
+    if (!description || !department) {
+      res.status(400).json({ success: false, message: 'Department and complaint description are required.' });
+      return;
+    }
+    const ticketNumber = `GRV-${new Date().getFullYear()}-${String(Math.floor(1000 + Math.random() * 9000))}`;
+    const complaint = await prisma.hospitalComplaint.create({
+      data: {
+        hospitalId,
+        ticketNumber,
+        patientName: patientName || req.user!.fullName,
+        patientPhone,
+        department,
+        category: category || 'FACILITY',
+        description,
+        priority: priority || 'MEDIUM'
+      }
+    });
+    res.status(201).json({ success: true, complaint });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to register complaint.' });
+  }
+});
+
+router.patch('/complaints/:id', authenticateToken, requireRole(['HOSPITAL_ADMIN', 'HOSPITAL_STAFF', 'HOSPITAL_RECEPTIONIST']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const { status, resolutionNotes } = req.body;
+    const complaint = await prisma.hospitalComplaint.update({
+      where: { id },
+      data: {
+        status,
+        ...(resolutionNotes ? { resolutionNotes } : {}),
+        ...(status === 'RESOLVED' ? { resolvedBy: req.user!.fullName, resolvedAt: new Date() } : {})
+      }
+    });
+    res.json({ success: true, complaint });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to update complaint.' });
+  }
+});
+
+router.get('/visitors', authenticateToken, requireRole(['HOSPITAL_ADMIN', 'HOSPITAL_RECEPTIONIST', 'HOSPITAL_STAFF', 'NURSE']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const hospitalId = resolveHospitalScope(req);
+    const visitors = await prisma.visitorLog.findMany({
+      where: { hospitalId },
+      orderBy: { checkedInAt: 'desc' },
+      take: 100
+    });
+    res.json({ success: true, visitors });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to load visitor logs.' });
+  }
+});
+
+router.post('/visitors', authenticateToken, requireRole(['HOSPITAL_ADMIN', 'HOSPITAL_RECEPTIONIST', 'HOSPITAL_STAFF']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const hospitalId = resolveHospitalScope(req);
+    const { visitorName, visitorPhone, relation, patientName, wardOrBed } = req.body;
+    if (!visitorName || !visitorPhone || !patientName || !wardOrBed) {
+      res.status(400).json({ success: false, message: 'Visitor details, patient name, and ward/bed are required.' });
+      return;
+    }
+    const passCode = `VIS-${String(Math.floor(10000 + Math.random() * 90000))}`;
+    const visitor = await prisma.visitorLog.create({
+      data: { hospitalId, visitorName, visitorPhone, relation: relation || 'Family', patientName, wardOrBed, passCode }
+    });
+    res.status(201).json({ success: true, visitor });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to issue visitor pass.' });
+  }
+});
+
+router.patch('/visitors/:id/checkout', authenticateToken, requireRole(['HOSPITAL_ADMIN', 'HOSPITAL_RECEPTIONIST', 'HOSPITAL_STAFF']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const visitor = await prisma.visitorLog.update({
+      where: { id: req.params.id },
+      data: { status: 'CHECKED_OUT', checkedOutAt: new Date() }
+    });
+    res.json({ success: true, visitor });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to check out visitor.' });
+  }
+});
+
+export default router;

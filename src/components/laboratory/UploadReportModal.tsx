@@ -81,11 +81,7 @@ export const UploadReportModal: React.FC<UploadReportModalProps> = ({ isOpen, on
         setError(res.message || 'Failed to upload diagnostic report.');
       }
     } catch (err: any) {
-      // Fallback for demo state
-      uploadReport(booking.id, '/uploads/reports/sample.pdf', pathologistName);
-      showToast('Diagnostic report published in demo environment!', 'success');
-      if (onSuccess) onSuccess();
-      onClose();
+      setError(err?.message || 'Failed to upload diagnostic report to server.');
     } finally {
       setLoading(false);
     }

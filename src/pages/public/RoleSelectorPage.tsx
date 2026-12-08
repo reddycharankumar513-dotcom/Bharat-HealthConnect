@@ -15,7 +15,11 @@ import {
   CheckCircle2, 
   Lock,
   Truck,
-  UserCheck
+  UserCheck,
+  Siren,
+  Droplets,
+  HeartPulse,
+  ClipboardList
 } from 'lucide-react';
 
 interface RoleCard {
@@ -133,6 +137,78 @@ export const RoleSelectorPage: React.FC = () => {
       borderAccent: 'hover:border-blue-400',
     },
     {
+      role: 'receptionist',
+      title: 'Hospital Receptionist',
+      badge: 'OPD Front Desk',
+      description: 'OPD check-in, walk-in registration, digital token queue management, visitor clearance, and counter payments.',
+      path: '/receptionist',
+      icon: <ClipboardList className="w-6 h-6 text-sky-600" />,
+      persona: 'Lakshmi Narasimha (OPD Front Desk • AIIMS Hyderabad)',
+      features: ['OPD Arrival Check-In', 'Walk-In Intake & Tokens', 'Bed Availability View', 'Counter Billing Collection'],
+      themeColor: 'bg-sky-50',
+      borderAccent: 'hover:border-sky-400',
+    },
+    {
+      role: 'nurse',
+      title: 'Nursing Officer',
+      badge: 'Ward & ICU Care',
+      description: 'Monitor admitted patients, ward rounds, ICU vital telemetry, nursing notes, and bed readiness tasks.',
+      path: '/nurse',
+      icon: <HeartPulse className="w-6 h-6 text-pink-600" />,
+      persona: 'Sister Anitha Joseph, RN (Critical Care ICU)',
+      features: ['Admitted Ward Roster', 'ICU Telemetry Overview', 'Bed Readiness & Turnaround', 'Clinical Triage Support'],
+      themeColor: 'bg-pink-50',
+      borderAccent: 'hover:border-pink-400',
+    },
+    {
+      role: 'pharmacy_admin',
+      title: 'Pharmacy Administrator',
+      badge: 'Store & Chain Ops',
+      description: 'Manage pharmacy formulary pricing, branch inventory oversight, wholesale purchase orders, and stock audit trails.',
+      path: '/pharmacy/admin',
+      icon: <Pill className="w-6 h-6 text-emerald-700" />,
+      persona: 'Raghavendra Rao (Pharmacy Chain Director)',
+      features: ['SKU & Batch Oversight', 'Low-Stock Reorder Approvals', 'Stock Movement Ledger', 'QR Dispensing Governance'],
+      themeColor: 'bg-emerald-50',
+      borderAccent: 'hover:border-emerald-400',
+    },
+    {
+      role: 'ambulance',
+      title: 'Ambulance Operator',
+      badge: '108 Emergency Fleet',
+      description: 'Respond to emergency SOS requests, manage ALS/BLS ambulance readiness, and coordinate hospital trauma handoffs.',
+      path: '/ambulance',
+      icon: <Siren className="w-6 h-6 text-rose-600" />,
+      persona: 'Vikram Singh (108 EMRI Rapid Fleet Operator)',
+      features: ['Zero-Delay SOS Queue', 'Ambulance Fleet Readiness', 'GPS Dispatch Coordination', 'Hospital Emergency Alerting'],
+      themeColor: 'bg-rose-50',
+      borderAccent: 'hover:border-rose-400',
+    },
+    {
+      role: 'blood_bank',
+      title: 'Blood Bank Administrator',
+      badge: 'SBTC Component Bank',
+      description: 'Monitor blood group component units, expiry alerts, donor eligibility screening, and emergency hospital blood requests.',
+      path: '/blood-bank',
+      icon: <Droplets className="w-6 h-6 text-red-600" />,
+      persona: 'Dr. Kavitha Deshmukh (Blood Bank Officer)',
+      features: ['Blood Group & Component Stock', 'Expiry & Safety Alerts', 'Privacy-Protected Donor Registry', 'Emergency Blood Requests'],
+      themeColor: 'bg-red-50',
+      borderAccent: 'hover:border-red-400',
+    },
+    {
+      role: 'insurance',
+      title: 'Insurance Administrator',
+      badge: 'PM-JAY & TPA Desk',
+      description: 'Verify beneficiary health policies, review hospital cashless pre-authorizations, and adjudicate medical claims.',
+      path: '/insurance',
+      icon: <ShieldCheck className="w-6 h-6 text-emerald-700" />,
+      persona: 'Anil Kulkarni (Claims & TPA Directorate)',
+      features: ['Cashless Claim Adjudication', 'Policy Eligibility Checks', 'Billing Settlement Sync', 'NHCX Pre-Auth Tracking'],
+      themeColor: 'bg-emerald-50',
+      borderAccent: 'hover:border-emerald-400',
+    },
+    {
       role: 'admin',
       title: 'Central Platform Administrator',
       badge: 'National Governance',
@@ -163,7 +239,7 @@ export const RoleSelectorPage: React.FC = () => {
           Experience Bharat HealthConnect
         </h1>
         <p className="text-sm text-slate-600 leading-relaxed">
-          Select any of the 9 authorized healthcare workspaces below to preview role-tailored dashboards, live clinical workflows, and data interactions.
+          Select any of the 15 authorized healthcare workspaces below to preview role-tailored dashboards, live clinical workflows, and data interactions.
         </p>
         <div className="pt-2">
           <Link

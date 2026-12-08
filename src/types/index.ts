@@ -1,15 +1,74 @@
-export type UserRole = 
-  | 'patient' 
-  | 'doctor' 
-  | 'hospital' 
+export type UserRole =
+  | 'patient'
+  | 'doctor'
+  | 'hospital'
+  | 'receptionist'
+  | 'nurse'
   | 'staff'
-  | 'pharmacy' 
-  | 'laboratory' 
+  | 'pharmacy'
+  | 'pharmacy_admin'
+  | 'laboratory'
   | 'lab_staff'
   | 'supplier'
+  | 'ambulance'
+  | 'blood_bank'
+  | 'insurance'
   | 'admin';
 
-export type Language = 'en' | 'hi' | 'te' | 'ta';
+export interface AuthSessionUser {
+  id: string;
+  fullName: string;
+  email: string;
+  phone?: string;
+  role: string;
+  city?: string;
+  state?: string;
+  abhaId?: string;
+  avatarUrl?: string;
+  organizationId?: string | null;
+  hospitalId?: string | null;
+  pharmacyId?: string | null;
+  laboratoryId?: string | null;
+  supplierId?: string | null;
+}
+
+export const BACKEND_TO_FRONTEND_ROLE: Record<string, UserRole> = {
+  CENTRAL_ADMIN: 'admin',
+  HOSPITAL_ADMIN: 'hospital',
+  HOSPITAL_RECEPTIONIST: 'receptionist',
+  DOCTOR: 'doctor',
+  NURSE: 'nurse',
+  HOSPITAL_STAFF: 'staff',
+  PATIENT: 'patient',
+  PHARMACIST: 'pharmacy',
+  PHARMACY_ADMIN: 'pharmacy_admin',
+  LAB_ADMIN: 'laboratory',
+  LAB_STAFF: 'lab_staff',
+  SUPPLIER: 'supplier',
+  AMBULANCE_OPERATOR: 'ambulance',
+  BLOOD_BANK_ADMIN: 'blood_bank',
+  INSURANCE_ADMIN: 'insurance',
+};
+
+export const ROLE_LABELS: Record<UserRole, string> = {
+  patient: 'Patient',
+  doctor: 'Doctor',
+  hospital: 'Hospital Admin',
+  receptionist: 'Receptionist',
+  nurse: 'Nurse',
+  staff: 'Hospital Staff',
+  pharmacy: 'Pharmacist',
+  pharmacy_admin: 'Pharmacy Admin',
+  laboratory: 'Lab Admin',
+  lab_staff: 'Lab Technician',
+  supplier: 'Medical Supplier',
+  ambulance: 'Ambulance Operator',
+  blood_bank: 'Blood Bank Admin',
+  insurance: 'Insurance Admin',
+  admin: 'Central Admin',
+};
+
+export type Language = 'en' | 'hi' | 'te' | 'ta' | 'kn';
 
 export interface UserProfile {
   id: string;

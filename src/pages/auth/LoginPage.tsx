@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { api } from '../../services/api';
+import { BACKEND_TO_FRONTEND_ROLE } from '../../types';
 import { 
   Heart, 
   Lock, 
@@ -18,11 +19,15 @@ import {
   Truck, 
   User, 
   HelpCircle,
-  AlertCircle
+  AlertCircle,
+  Siren,
+  Droplets,
+  HeartPulse,
+  ClipboardList
 } from 'lucide-react';
 
 export const LoginPage: React.FC = () => {
-  const { setRole, showToast } = useApp();
+  const { setAuthSession, showToast } = useApp();
   const navigate = useNavigate();
 
   const [identifier, setIdentifier] = useState('');
@@ -33,15 +38,21 @@ export const LoginPage: React.FC = () => {
   const [errorMessage, setErrorMessage] = useState('');
 
   const demoAccounts = [
-    { role: 'admin', label: 'Central Admin', email: 'admin@bharathealth.in', icon: <ShieldCheck className="w-4 h-4 text-purple-600" />, desc: 'Platform oversight & approvals' },
+    { role: 'admin', label: 'Central Admin', email: 'admin@bharathealth.in', icon: <ShieldCheck className="w-4 h-4 text-purple-600" />, desc: 'Platform governance & approvals' },
     { role: 'hospital', label: 'Hospital Admin', email: 'hospital@aiims-hyd.in', icon: <Building2 className="w-4 h-4 text-medblue-600" />, desc: 'AIIMS Hyderabad operations' },
+    { role: 'receptionist', label: 'Receptionist', email: 'receptionist@aiims-hyd.in', icon: <ClipboardList className="w-4 h-4 text-sky-600" />, desc: 'OPD check-in & queue desk' },
     { role: 'doctor', label: 'Doctor', email: 'doctor@bharathealth.in', icon: <Stethoscope className="w-4 h-4 text-teal-600" />, desc: 'Dr. Swaminathan (Cardiology)' },
+    { role: 'nurse', label: 'Nurse', email: 'nurse@aiims-hyd.in', icon: <HeartPulse className="w-4 h-4 text-pink-600" />, desc: 'ICU & ward nursing care' },
     { role: 'staff', label: 'Hospital Staff', email: 'staff@aiims-hyd.in', icon: <User className="w-4 h-4 text-indigo-600" />, desc: 'Admission desk & triage' },
     { role: 'patient', label: 'Patient', email: 'patient@bharathealth.in', icon: <Heart className="w-4 h-4 text-rose-600" />, desc: 'Charan Kumar (ABHA Account)' },
     { role: 'pharmacy', label: 'Pharmacist', email: 'pharmacy@bharathealth.in', icon: <Pill className="w-4 h-4 text-emerald-600" />, desc: 'Sanjeevani MedPlus QR Sales' },
+    { role: 'pharmacy_admin', label: 'Pharmacy Admin', email: 'pharmacy.admin@bharathealth.in', icon: <Pill className="w-4 h-4 text-teal-700" />, desc: 'Catalog, pricing & PO control' },
     { role: 'laboratory', label: 'Lab Admin', email: 'laboratory@bharathealth.in', icon: <FlaskConical className="w-4 h-4 text-amber-600" />, desc: 'Vijaya Bio-Diagnostics' },
     { role: 'lab_staff', label: 'Lab Tech', email: 'tech@bharathealth.in', icon: <FlaskConical className="w-4 h-4 text-cyan-600" />, desc: 'Phlebotomy & Sample Testing' },
     { role: 'supplier', label: 'Medical Supplier', email: 'supplier@bharathealth.in', icon: <Truck className="w-4 h-4 text-blue-600" />, desc: 'Bharat MedLogistics Wholesale' },
+    { role: 'ambulance', label: 'Ambulance Ops', email: 'ambulance@bharathealth.in', icon: <Siren className="w-4 h-4 text-rose-600" />, desc: '108 Rapid SOS Dispatch' },
+    { role: 'blood_bank', label: 'Blood Bank Admin', email: 'bloodbank@bharathealth.in', icon: <Droplets className="w-4 h-4 text-red-600" />, desc: 'Component stock & donors' },
+    { role: 'insurance', label: 'Insurance Admin', email: 'insurance@bharathealth.in', icon: <ShieldCheck className="w-4 h-4 text-emerald-700" />, desc: 'PM-JAY & TPA adjudication' },
   ];
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -64,29 +75,16 @@ export const LoginPage: React.FC = () => {
 
       if (response.success && response.token) {
         localStorage.setItem('bhc_auth_token', response.token);
-        localStorage.setItem('bhc_user', JSON.stringify(response.user));
+        setAuthSession(response.user, response.permissions || []);
 
-        // Map server role to frontend currentRole
-        let mappedRole = 'patient';
-        if (response.user.role === 'CENTRAL_ADMIN') mappedRole = 'admin';
-        else if (response.user.role === 'HOSPITAL_ADMIN') mappedRole = 'hospital';
-        else if (response.user.role === 'DOCTOR') mappedRole = 'doctor';
-        else if (response.user.role === 'HOSPITAL_STAFF') mappedRole = 'staff';
-        else if (response.user.role === 'PHARMACIST') mappedRole = 'pharmacy';
-        else if (response.user.role === 'LAB_ADMIN') mappedRole = 'laboratory';
-        else if (response.user.role === 'LAB_STAFF') mappedRole = 'lab_staff';
-        else if (response.user.role === 'SUPPLIER') mappedRole = 'supplier';
-
-        setRole(mappedRole as any);
+        const mappedRole = BACKEND_TO_FRONTEND_ROLE[response.user.role] || 'patient';
         showToast(`Welcome back, ${response.user.fullName}!`, 'success');
         navigate(response.redirectUrl || `/${mappedRole}`);
       } else {
         setErrorMessage(response.message || 'Invalid login credentials.');
       }
     } catch (err: any) {
-      // Fallback for offline demo state
-      showToast('Connecting in offline demo simulation mode', 'info');
-      navigate('/patient');
+      setErrorMessage(err.message || 'Unable to reach authentication server.');
     } finally {
       setLoading(false);
     }

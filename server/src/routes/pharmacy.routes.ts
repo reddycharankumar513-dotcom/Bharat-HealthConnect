@@ -104,7 +104,7 @@ router.get('/qr/lookup', async (req, res): Promise<void> => {
 });
 
 // POST /api/pharmacy/sale - Concurrency-Safe QR Medicine Sale & Stock Deduction
-router.post('/sale', authenticateToken, requireRole(['PHARMACIST', 'HOSPITAL_STAFF', 'CENTRAL_ADMIN']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/sale', authenticateToken, requireRole(['PHARMACIST', 'PHARMACY_ADMIN', 'HOSPITAL_STAFF', 'CENTRAL_ADMIN']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const { batchId, quantitySold, paymentMode, customerName, customerPhone, prescriptionVerified } = req.body;
 
   if (!batchId || !quantitySold || quantitySold <= 0) {
@@ -281,7 +281,7 @@ router.get('/transactions', async (req, res): Promise<void> => {
 });
 
 // POST /api/pharmacy/purchase-orders - Create purchase reorder request for medical supplier
-router.post('/purchase-orders', authenticateToken, requireRole(['PHARMACIST', 'CENTRAL_ADMIN']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/purchase-orders', authenticateToken, requireRole(['PHARMACIST', 'PHARMACY_ADMIN', 'CENTRAL_ADMIN']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const { medicineId, quantity, supplierId, notes } = req.body;
 
   if (!medicineId || !quantity || quantity <= 0) {
@@ -346,7 +346,7 @@ router.post('/purchase-orders', authenticateToken, requireRole(['PHARMACIST', 'C
 });
 
 // PUT /api/pharmacy/purchase-orders/:id/receive - Simulated Goods-Received Confirmation & Stock Restocking
-router.put('/purchase-orders/:id/receive', authenticateToken, requireRole(['PHARMACIST', 'CENTRAL_ADMIN']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.put('/purchase-orders/:id/receive', authenticateToken, requireRole(['PHARMACIST', 'PHARMACY_ADMIN', 'CENTRAL_ADMIN']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const { id } = req.params;
 
   try {
@@ -438,6 +438,50 @@ router.put('/purchase-orders/:id/receive', authenticateToken, requireRole(['PHAR
   } catch (error) {
     console.error('Goods receipt error:', error);
     res.status(500).json({ success: false, message: 'Failed to process goods received.' });
+  }
+});
+
+// List Purchase Orders for authenticated pharmacy (or all for CENTRAL_ADMIN)
+router.get('/purchase-orders', authenticateToken, requireRole(['PHARMACIST', 'PHARMACY_ADMIN', 'SUPPLIER', 'CENTRAL_ADMIN']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const where: Record<string, unknown> = {};
+    if (req.user?.role !== 'CENTRAL_ADMIN') {
+      if (req.user?.pharmacyId) where.pharmacyId = req.user.pharmacyId;
+      if (req.user?.supplierId) where.supplierId = req.user.supplierId;
+    }
+    const orders = await prisma.purchaseOrder.findMany({
+      where,
+      include: {
+        pharmacy: { select: { id: true, name: true, city: true } },
+        supplier: { select: { id: true, name: true, city: true } },
+        medicine: { select: { id: true, name: true, genericName: true, strength: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    res.json({ purchaseOrders: orders });
+  } catch (err) {
+    console.error('Get purchase orders error:', err);
+    res.status(500).json({ error: 'Failed to fetch purchase orders' });
+  }
+});
+
+// Upload prescription metadata / file reference validation
+router.post('/batches/qr-generate', authenticateToken, requireRole(['PHARMACIST', 'PHARMACY_ADMIN', 'SUPPLIER', 'CENTRAL_ADMIN']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { batchId, batchNumber, medicineId, pharmacyId, expiryDate } = req.body;
+    const effectivePharmacyId = req.user?.pharmacyId || pharmacyId;
+    const qrPayload = JSON.stringify({
+      type: 'BHC_MED_BATCH',
+      batchId: batchId || undefined,
+      batchNumber,
+      medicineId,
+      pharmacyId: effectivePharmacyId,
+      expiryDate,
+    });
+    res.json({ qrCodeData: qrPayload });
+  } catch (err) {
+    console.error('QR generate error:', err);
+    res.status(500).json({ error: 'Failed to generate QR payload' });
   }
 });
 

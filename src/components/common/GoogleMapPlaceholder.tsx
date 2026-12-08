@@ -136,12 +136,25 @@ export const GoogleMapPlaceholder: React.FC<GoogleMapPlaceholderProps> = ({
           <div className="relative z-10 flex items-center justify-between">
             <div className="bg-slate-800/90 backdrop-blur-md border border-slate-700/80 rounded-xl px-3 py-1.5 text-slate-200 text-xs flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span>Geo-Spatial Coordinates: India Medical Grid ({filteredHospitals.length} active facilities)</span>
+              <span>
+                {import.meta.env.VITE_GOOGLE_MAPS_API_KEY
+                  ? `Google Maps Live (${filteredHospitals.length} facilities)`
+                  : `Simulated City Map — Set VITE_GOOGLE_MAPS_API_KEY for live Google Maps (${filteredHospitals.length} facilities)`}
+              </span>
             </div>
             <div className="text-[11px] text-slate-400 bg-slate-800/70 px-2.5 py-1 rounded-lg">
               Lat: {selected ? selected.lat.toFixed(4) : '20.5937'}° N, Lng: {selected ? selected.lng.toFixed(4) : '78.9629'}° E
             </div>
           </div>
+
+          {import.meta.env.VITE_GOOGLE_MAPS_API_KEY && selected && (
+            <iframe
+              title="Google Maps Facility View"
+              className="relative z-10 w-full h-72 rounded-xl border border-slate-700 my-3"
+              loading="lazy"
+              src={`https://www.google.com/maps/embed/v1/place?key=${import.meta.env.VITE_GOOGLE_MAPS_API_KEY}&q=${encodeURIComponent(selected.name + ', ' + selected.city)}`}
+            />
+          )}
 
           {/* Interactive Hospital Pins Distributed on Canvas */}
           <div className="relative z-10 my-auto py-12 flex flex-wrap items-center justify-around gap-6 max-w-4xl mx-auto w-full">
