@@ -243,3 +243,26 @@ html.dark main .border-slate-100 {
 ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
 }
+
+/* Global Zero-Collision & Clinical Hospital Theme Polish */
+main .grid > * {
+  min-width: 0;
+}
+
+.hospital-hero {
+  background: linear-gradient(125deg, #071A2B 0%, #0E2942 52%, #0D9488 130%);
+  color: #ffffff;
+  border: 1px solid rgba(34, 211, 238, 0.16);
+}
+
+.hospital-card {
+  background-color: #ffffff;
+  border: 1px solid rgba(203, 213, 225, 0.75);
+  border-radius: 1rem;
+  box-shadow: 0 4px 14px -4px rgba(7, 26, 43, 0.06);
+}
+
+html.dark .hospital-card {
+  background-color: #0d253d;
+  border-color: rgba(255, 255, 255, 0.12);
+}

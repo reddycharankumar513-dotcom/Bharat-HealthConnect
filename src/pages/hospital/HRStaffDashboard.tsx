@@ -99,7 +99,7 @@ export const HRStaffDashboard: React.FC = () => {
 
   return (
     <div className="space-y-6 pb-12">
-      <div className="bg-gradient-to-r from-[#071A2B] via-[#0E2942] to-teal-950 text-white rounded-3xl p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-elevated">
+      <div className="hospital-hero rounded-3xl p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-elevated min-w-0">
         <div className="space-y-1">
           <span className="px-2.5 py-0.5 rounded-full bg-teal-500/20 text-teal-200 border border-teal-400/30 text-[10px] font-bold uppercase tracking-wider">
             Hospital Workforce Operations

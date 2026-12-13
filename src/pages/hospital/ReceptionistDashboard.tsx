@@ -46,7 +46,7 @@ export const ReceptionistDashboard: React.FC = () => {
 
   return (
     <div className="space-y-8 pb-12">
-      <div className="bg-gradient-to-r from-sky-900 via-slate-900 to-teal-900 text-white rounded-3xl p-6 sm:p-8 shadow-elevated flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
+      <div className="hospital-hero rounded-3xl p-6 sm:p-8 shadow-elevated flex flex-col lg:flex-row items-start lg:items-center justify-between gap-5 min-w-0">
         <div className="space-y-2">
           <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-sky-500/20 text-sky-300 border border-sky-500/30">
             OPD Front Desk & Token Reception

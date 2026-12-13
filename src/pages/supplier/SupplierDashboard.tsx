@@ -104,20 +104,23 @@ export const SupplierDashboard: React.FC = () => {
 
   return (
     <div className="space-y-6 pb-12">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
-            <Truck className="w-6 h-6 text-teal-600" />
-            Medical Supplier Wholesale Command Center
+      {/* Hospital Supply Chain Header */}
+      <div className="hospital-hero rounded-3xl p-6 sm:p-8 shadow-elevated flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 min-w-0">
+        <div className="space-y-1.5 min-w-0">
+          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-cyan-400/20 text-[#22D3EE] border border-cyan-400/30 inline-block">
+            Wholesale Procurement & Logistics
+          </span>
+          <h1 className="text-2xl font-extrabold tracking-tight flex items-center gap-2">
+            <Truck className="w-6 h-6 text-[#22D3EE] shrink-0" />
+            <span className="truncate">Medical Supplier Wholesale Command Center</span>
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Bharat MedLogistics & Wholesale Distributors • GST: 36AAACB1234F1Z8 • Authorized Wholesale Channel
+          <p className="text-xs text-slate-300">
+            Bharat MedLogistics & Wholesale Distributors &bull; GST: 36AAACB1234F1Z8 &bull; Authorized Supply Channel
           </p>
         </div>
 
-        <div className="flex items-center gap-2 p-2 bg-teal-50 border border-teal-200 rounded-xl text-xs text-teal-900 font-bold">
-          <ShieldCheck className="w-4 h-4 text-teal-600" />
+        <div className="flex items-center gap-2 px-3 py-2 bg-white/10 border border-white/20 rounded-xl text-xs text-emerald-200 font-bold shrink-0">
+          <ShieldCheck className="w-4 h-4 text-[#10B981]" />
           <span>Verified CDSCO Supply License</span>
         </div>
       </div>

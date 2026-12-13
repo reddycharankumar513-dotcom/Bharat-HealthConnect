@@ -36,23 +36,23 @@ export const DoctorDashboard: React.FC = () => {
   return (
     <div className="space-y-8 pb-12">
       {/* Header Banner */}
-      <div className="bg-gradient-to-r from-sky-800 to-teal-900 text-white rounded-3xl p-6 sm:p-8 shadow-elevated flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
-        <div className="flex items-center gap-4">
+      <div className="hospital-hero rounded-3xl p-6 sm:p-8 shadow-elevated flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5 min-w-0">
+        <div className="flex items-center gap-4 min-w-0">
           <img
             src={doctor.avatar}
             alt={doctor.name}
-            className="w-16 h-16 rounded-2xl object-cover border-2 border-white/20 shadow-md"
+            className="w-16 h-16 rounded-2xl object-cover border-2 border-cyan-300/40 shadow-md shrink-0"
           />
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-white/10 border border-white/20">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-cyan-400/20 text-[#22D3EE] border border-cyan-400/30">
                 Clinician OPD Console
               </span>
-              <span className="text-xs text-sky-200">MCI-REG: 44102</span>
+              <span className="text-xs text-slate-200">MCI-REG: 44102</span>
             </div>
-            <h1 className="text-xl sm:text-2xl font-bold mt-1">{doctor.name}</h1>
-            <p className="text-xs text-sky-100">
-              Senior Consultant - {doctor.specialty} • {doctor.hospitalName}
+            <h1 className="text-xl sm:text-2xl font-bold mt-1 truncate">{doctor.name}</h1>
+            <p className="text-xs text-slate-200 truncate">
+              Senior Consultant - {doctor.specialty} &bull; {doctor.hospitalName}
             </p>
           </div>
         </div>

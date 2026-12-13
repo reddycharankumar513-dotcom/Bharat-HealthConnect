@@ -144,8 +144,8 @@ export const HospitalComplaintsPage: React.FC = () => {
             </button>
           </form>
 
-          <div className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-card">
-            <table className="w-full text-left text-xs">
+          <div className="bg-white rounded-3xl border border-slate-200 overflow-x-auto shadow-card">
+            <table className="w-full text-left text-xs min-w-[600px]">
               <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] font-bold">
                 <tr>
                   <th className="py-3 px-4">Pass #</th>
@@ -179,8 +179,8 @@ export const HospitalComplaintsPage: React.FC = () => {
       )}
 
       {tab === 'consumables' && (
-        <div className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-card">
-          <table className="w-full text-left text-xs">
+        <div className="bg-white rounded-3xl border border-slate-200 overflow-x-auto shadow-card">
+          <table className="w-full text-left text-xs min-w-[600px]">
             <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] font-bold">
               <tr>
                 <th className="py-3 px-4">SKU</th>

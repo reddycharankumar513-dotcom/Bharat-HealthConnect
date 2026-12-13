@@ -1584,8 +1584,8 @@ export const FinancialManagementDashboard: React.FC = () => {
               </div>
 
               {/* Items Breakdown Table */}
-              <div className="border border-slate-200 rounded-2xl overflow-hidden">
-                <table className="w-full text-left text-xs">
+              <div className="border border-slate-200 rounded-2xl overflow-x-auto">
+                <table className="w-full text-left text-xs min-w-[460px]">
                   <thead className="bg-slate-50 text-slate-500 font-bold uppercase text-[10px] border-b border-slate-200">
                     <tr>
                       <th className="py-2.5 px-3">Item Description</th>

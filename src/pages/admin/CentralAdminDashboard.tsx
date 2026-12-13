@@ -101,16 +101,16 @@ export const CentralAdminDashboard: React.FC = () => {
 
   return (
     <div className="space-y-8 pb-12">
-      <div className="bg-gradient-to-r from-purple-900 via-slate-900 to-teal-900 text-white rounded-3xl p-6 sm:p-8 shadow-elevated flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
-        <div className="space-y-2">
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-purple-500/20 text-purple-200 border border-purple-400/30">
+      <div className="hospital-hero rounded-3xl p-6 sm:p-8 shadow-elevated flex flex-col lg:flex-row items-start lg:items-center justify-between gap-5 min-w-0">
+        <div className="space-y-2 min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-cyan-400/20 text-[#22D3EE] border border-cyan-400/30">
               MoHFW & National Health Directorate
             </span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Central Platform Command Hub</h1>
           <p className="text-xs text-slate-300">
-            Live database governance across 15 RBAC roles, provider onboarding, FHIR R4 interoperability, and security audits
+            Live database governance across all 28 healthcare dashboards, multi-role RBAC, FHIR R4 exchange, and audit trails
           </p>
         </div>
 

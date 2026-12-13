@@ -190,19 +190,19 @@ export const Sidebar: React.FC<SidebarProps> = ({ className = '' }) => {
   const currentNav = roleNavItems[currentRole] || roleNavItems.patient;
 
   return (
-    <aside className={`w-64 bg-white border-r border-slate-200 flex flex-col justify-between p-4 flex-shrink-0 ${className}`}>
-      <div className="space-y-6">
-        {/* Active Role Card */}
-        <div className="p-3.5 bg-gradient-to-br from-slate-50 to-teal-50/50 rounded-2xl border border-slate-200/70">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-teal-600 text-white flex items-center justify-center font-bold text-sm shadow-xs">
+    <aside className={`w-64 bg-white dark:bg-[#0b2238] border-r border-slate-200/90 dark:border-slate-700/80 flex flex-col justify-between p-4 flex-shrink-0 ${className}`}>
+      <div className="space-y-5 min-w-0">
+        {/* Clinical Wing Role Card */}
+        <div className="p-3.5 bg-gradient-to-br from-[#F4F8FC] to-teal-50/70 dark:from-[#071A2B] dark:to-[#0E2942] rounded-2xl border border-slate-200/80 dark:border-slate-700">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#0D9488] to-[#2563EB] text-white flex items-center justify-center font-extrabold text-sm shadow-xs shrink-0">
               {currentRole[0].toUpperCase()}
             </div>
-            <div className="overflow-hidden">
-              <span className="text-[10px] uppercase font-bold text-teal-700 tracking-wider block">
-                Portal View
+            <div className="min-w-0 flex-1">
+              <span className="text-[10px] uppercase font-bold text-[#0D9488] dark:text-[#22D3EE] tracking-wider block">
+                Clinical Wing
               </span>
-              <p className="text-sm font-bold text-slate-800 truncate">
+              <p className="text-sm font-bold text-[#071A2B] dark:text-white truncate">
                 {ROLE_LABELS[currentRole] || currentRole}
               </p>
             </div>
@@ -210,28 +210,28 @@ export const Sidebar: React.FC<SidebarProps> = ({ className = '' }) => {
         </div>
 
         {/* Navigation Links */}
-        <nav className="space-y-1">
-          <div className="px-3 pb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-            Navigation Menu
+        <nav className="space-y-1 min-w-0">
+          <div className="px-3 pb-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+            Department Directory
           </div>
           {currentNav.map(item => (
             <NavLink
               key={item.path}
               to={item.path}
               className={({ isActive }) =>
-                `flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
+                `flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all min-w-0 ${
                   isActive
-                    ? 'bg-teal-50 text-teal-700 font-bold shadow-xs'
-                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                    ? 'bg-teal-50 dark:bg-teal-900/40 text-[#0D9488] dark:text-[#22D3EE] font-bold border border-teal-200/70 dark:border-teal-700/60 shadow-2xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60 hover:text-[#071A2B] dark:hover:text-white'
                 }`
               }
             >
-              <div className="flex items-center gap-2.5">
-                <span className="text-slate-500">{item.icon}</span>
-                <span>{item.label}</span>
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <span className="shrink-0 opacity-85">{item.icon}</span>
+                <span className="truncate">{item.label}</span>
               </div>
               {item.count !== undefined && item.count > 0 && (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-600 text-white">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#0D9488] text-white shrink-0">
                   {item.count}
                 </span>
               )}

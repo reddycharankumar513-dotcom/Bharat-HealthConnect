@@ -27,22 +27,25 @@ export const HospitalStaffDashboard: React.FC = () => {
 
   return (
     <div className="space-y-6 pb-12">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
-            <Users className="w-6 h-6 text-teal-600" />
-            Hospital Staff & Admission Desk Hub
+      {/* Hospital Clinical Header */}
+      <div className="hospital-hero rounded-3xl p-6 sm:p-8 shadow-elevated flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 min-w-0">
+        <div className="space-y-1.5 min-w-0">
+          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-cyan-400/20 text-[#22D3EE] border border-cyan-400/30 inline-block">
+            Outpatient & Admission Intake
+          </span>
+          <h1 className="text-2xl font-extrabold tracking-tight flex items-center gap-2">
+            <Users className="w-6 h-6 text-[#22D3EE] shrink-0" />
+            <span className="truncate">Hospital Staff & Admission Desk Hub</span>
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            AIIMS Hyderabad Outpatient Desk • Head Receptionist: Priya Sundaram • Morning Shift (08:00 AM - 04:00 PM)
+          <p className="text-xs text-slate-300">
+            AIIMS Hyderabad Outpatient Desk &bull; Shift Check-in &amp; Triage Intake
           </p>
         </div>
 
         <button
           type="button"
-          onClick={() => showToast('Demo: Walk-in emergency intake logged', 'info')}
-          className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold shadow-xs flex items-center gap-1.5 transition-colors"
+          onClick={() => showToast('Walk-in emergency intake logged', 'info')}
+          className="px-4 py-2.5 bg-[#DC2626] hover:bg-red-700 text-white rounded-xl text-xs font-bold shadow-xs flex items-center gap-1.5 transition-colors shrink-0"
         >
           <Activity className="w-4 h-4" />
           <span>Walk-in Triage Intake</span>

@@ -21,38 +21,44 @@ export const StatCard: React.FC<StatCardProps> = ({
   subtitle,
   trend,
   icon,
-  iconBgColor = 'bg-teal-50 text-teal-600',
+  iconBgColor = 'bg-teal-50 text-[#0D9488]',
   badge,
 }) => {
   return (
-    <TiltCard3D maxTilt={6} scale={1.02} className="rounded-2xl">
-      <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-3d-card hover:shadow-3d-float transition-all duration-300">
-        <div className="flex items-start justify-between">
-          <div className="transform-style-3d">
-            <div className="flex items-center gap-2 translate-z-10">
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+    <TiltCard3D maxTilt={3.5} scale={1.008} className="rounded-2xl h-full">
+      <div className="h-full bg-white dark:bg-[#0d253d] p-4 sm:p-5 rounded-2xl border border-slate-200/90 dark:border-slate-700/80 shadow-card hover:shadow-elevated transition-all duration-200 flex flex-col justify-between gap-3">
+        <div className="flex items-start justify-between gap-3 min-w-0">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 truncate">
                 {title}
               </span>
               {badge && (
-                <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-teal-50 text-teal-700 border border-teal-200 shadow-sm">
+                <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-teal-50 text-[#0D9488] border border-teal-200 shrink-0">
                   {badge}
                 </span>
               )}
             </div>
-            <div className="text-2xl font-bold text-slate-900 mt-2 tracking-tight translate-z-20">{value}</div>
+            <div
+              className="text-xl sm:text-2xl font-extrabold text-[#071A2B] dark:text-white mt-1.5 tracking-tight tabular-nums truncate"
+              title={String(value)}
+            >
+              {value}
+            </div>
           </div>
-          <div className={`p-3 rounded-xl shadow-sm ${iconBgColor} translate-z-30 transition-transform duration-300 hover:scale-110`}>
+
+          <div className={`p-2.5 sm:p-3 rounded-xl border border-slate-100 dark:border-slate-700/60 shrink-0 ${iconBgColor}`}>
             {icon}
           </div>
         </div>
 
         {(subtitle || trend) && (
-          <div className="mt-4 flex items-center justify-between text-xs text-slate-500 pt-3 border-t border-slate-50 translate-z-10">
-            {subtitle && <span>{subtitle}</span>}
+          <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 pt-2.5 border-t border-slate-100 dark:border-slate-700/70 min-w-0">
+            {subtitle && <span className="truncate">{subtitle}</span>}
             {trend && (
               <span
-                className={`inline-flex items-center font-medium ${
-                  trend.isPositive ? 'text-emerald-600' : 'text-rose-600'
+                className={`inline-flex items-center font-bold shrink-0 ${
+                  trend.isPositive ? 'text-[#10B981]' : 'text-[#DC2626]'
                 }`}
               >
                 {trend.isPositive ? (

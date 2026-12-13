@@ -313,8 +313,8 @@ export const PatientReportsPage: React.FC = () => {
               {viewingReport.results && viewingReport.results.length > 0 && (
                 <div>
                   <h4 className="text-xs font-bold text-slate-700 mb-1.5">Quantitative Analyte Panel</h4>
-                  <div className="border border-slate-200 rounded-2xl overflow-hidden text-xs">
-                    <table className="w-full text-left">
+                  <div className="border border-slate-200 rounded-2xl overflow-x-auto text-xs">
+                    <table className="w-full text-left min-w-[420px]">
                       <thead className="bg-slate-50 text-[10px] uppercase text-slate-500">
                         <tr>
                           <th className="p-2">Analyte</th>

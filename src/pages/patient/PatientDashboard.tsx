@@ -75,7 +75,7 @@ export const PatientDashboard: React.FC = () => {
   return (
     <div className="space-y-8">
       {/* Welcome Banner */}
-      <div className="bg-gradient-to-r from-teal-700 via-teal-800 to-medblue-900 text-white rounded-3xl p-6 sm:p-8 shadow-elevated relative overflow-hidden">
+      <div className="hospital-hero rounded-3xl p-6 sm:p-8 shadow-elevated relative overflow-hidden">
         <div className="relative z-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
           <div className="space-y-2 max-w-xl">
             <div className="flex items-center gap-2">

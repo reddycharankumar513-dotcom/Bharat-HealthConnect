@@ -111,29 +111,32 @@ export const PharmacyDashboard: React.FC = () => {
 
   return (
     <div className="space-y-8 pb-12">
-      {/* Header & Quick CTA */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
+      {/* Hospital Pharmacy Header */}
+      <div className="hospital-hero rounded-3xl p-6 sm:p-8 shadow-elevated flex flex-col lg:flex-row lg:items-center justify-between gap-4 min-w-0">
+        <div className="space-y-1.5 min-w-0">
+          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-cyan-400/20 text-[#22D3EE] border border-cyan-400/30 inline-block">
+            Hospital Pharmacy & POS Counter
+          </span>
+          <h1 className="text-2xl font-extrabold tracking-tight">
             Pharmacy Operations & Smart Supply Control
           </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-xs text-slate-300">
             Unified QR counter dispensing, online patient order queue, and automated procurement sync
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             onClick={loadData}
-            className="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold flex items-center gap-1"
+            className="p-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-semibold flex items-center gap-1"
             title="Refresh live pharmacy metrics"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
 
           <Link
-            to="/pharmacy/scanner"
-            className="px-4 py-2.5 bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs rounded-xl shadow-md flex items-center gap-2 transition-all"
+            to="/pharmacy/inventory"
+            className="px-4 py-2.5 bg-[#0D9488] hover:bg-[#0F766E] text-white font-bold text-xs rounded-xl shadow-md flex items-center gap-2 transition-all"
           >
             <QrCode className="w-4 h-4" />
             <span>Open QR Counter Scanner</span>
