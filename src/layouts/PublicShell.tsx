@@ -1,6 +1,5 @@
 import React from 'react';
 import { Outlet, Link } from 'react-router-dom';
-import { DemoModeBanner } from '../components/common/DemoModeBanner';
 import { Navbar } from '../components/common/Navbar';
 import { ToastContainer } from '../components/common/ToastContainer';
 import { AIAssistantModal } from '../components/chat/AIAssistantModal';
@@ -9,7 +8,6 @@ import { Heart, Shield, PhoneCall, Mail, MapPin, ExternalLink } from 'lucide-rea
 export const PublicShell: React.FC = () => {
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-800">
-      <DemoModeBanner />
       <Navbar />
       
       <main className="flex-1">

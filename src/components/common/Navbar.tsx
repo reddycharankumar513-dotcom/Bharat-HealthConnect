@@ -1,43 +1,79 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
-import { ROLE_LABELS } from '../../types';
-import { 
-  Heart, 
-  Activity, 
-  Bell, 
-  Bot, 
-  PhoneCall, 
-  Menu, 
-  X, 
-  User, 
-  ChevronDown, 
-  CheckCheck, 
-  Calendar, 
-  Building2, 
-  Stethoscope, 
-  Pill, 
-  FlaskConical, 
+import { ROLE_LABELS, UserRole } from '../../types';
+import {
+  Heart,
+  Bell,
+  Bot,
+  PhoneCall,
+  Menu,
+  X,
+  ChevronDown,
+  CheckCheck,
+  Building2,
+  Stethoscope,
+  Pill,
+  FlaskConical,
   ShieldCheck,
-  Search
+  Users,
+  ClipboardList,
+  HeartPulse,
+  Siren,
+  Droplets,
+  Sparkles,
+  ChevronRight,
 } from 'lucide-react';
 import { LanguageSelector } from './LanguageSelector';
 import { triggerOpenSosModal } from '../emergency/GlobalSosWidget';
 
+const PORTAL_META: Record<UserRole, { label: string; icon: React.ReactNode; path: string; badge: string }> = {
+  patient: { label: 'Patient', icon: <Users className="w-3.5 h-3.5" />, path: '/patient', badge: 'bg-teal-600 text-white' },
+  doctor: { label: 'Doctor', icon: <Stethoscope className="w-3.5 h-3.5" />, path: '/doctor', badge: 'bg-sky-600 text-white' },
+  hospital: { label: 'Hospital Admin', icon: <Building2 className="w-3.5 h-3.5" />, path: '/hospital', badge: 'bg-indigo-600 text-white' },
+  receptionist: { label: 'Receptionist', icon: <ClipboardList className="w-3.5 h-3.5" />, path: '/receptionist', badge: 'bg-sky-700 text-white' },
+  nurse: { label: 'Nurse', icon: <HeartPulse className="w-3.5 h-3.5" />, path: '/nurse', badge: 'bg-pink-600 text-white' },
+  staff: { label: 'Staff Desk', icon: <Users className="w-3.5 h-3.5" />, path: '/staff/dashboard', badge: 'bg-indigo-700 text-white' },
+  pharmacy: { label: 'Pharmacist', icon: <Pill className="w-3.5 h-3.5" />, path: '/pharmacy', badge: 'bg-emerald-600 text-white' },
+  pharmacy_admin: { label: 'Pharmacy Admin', icon: <Pill className="w-3.5 h-3.5" />, path: '/pharmacy/admin', badge: 'bg-emerald-700 text-white' },
+  laboratory: { label: 'Diagnostic Lab', icon: <FlaskConical className="w-3.5 h-3.5" />, path: '/laboratory', badge: 'bg-amber-600 text-white' },
+  lab_staff: { label: 'Lab Tech', icon: <FlaskConical className="w-3.5 h-3.5" />, path: '/laboratory/samples', badge: 'bg-cyan-600 text-white' },
+  supplier: { label: 'Supplier Hub', icon: <Pill className="w-3.5 h-3.5" />, path: '/supplier', badge: 'bg-blue-600 text-white' },
+  ambulance: { label: 'Ambulance', icon: <Siren className="w-3.5 h-3.5" />, path: '/ambulance', badge: 'bg-rose-600 text-white' },
+  blood_bank: { label: 'Blood Bank', icon: <Droplets className="w-3.5 h-3.5" />, path: '/blood-bank', badge: 'bg-red-600 text-white' },
+  insurance: { label: 'Insurance', icon: <ShieldCheck className="w-3.5 h-3.5" />, path: '/insurance', badge: 'bg-emerald-700 text-white' },
+  admin: { label: 'Central Admin', icon: <ShieldCheck className="w-3.5 h-3.5" />, path: '/admin', badge: 'bg-purple-600 text-white' },
+};
+
 export const Navbar: React.FC = () => {
-  const { currentRole, authUser, isAuthenticated, logout, notifications, markAsRead, markAllAsRead, setIsAiModalOpen } = useApp();
+  const {
+    currentRole,
+    setRole,
+    authUser,
+    isAuthenticated,
+    logout,
+    notifications,
+    markAsRead,
+    markAllAsRead,
+    setIsAiModalOpen,
+  } = useApp();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notifDropdownOpen, setNotifDropdownOpen] = useState(false);
+  const [roleDropdownOpen, setRoleDropdownOpen] = useState(false);
   const notifRef = useRef<HTMLDivElement>(null);
+  const roleRef = useRef<HTMLDivElement>(null);
   const location = useLocation();
   const navigate = useNavigate();
 
-  const unreadCount = notifications.filter(n => !n.read).length;
+  const unreadCount = notifications.filter((n) => !n.read).length;
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
         setNotifDropdownOpen(false);
+      }
+      if (roleRef.current && !roleRef.current.contains(e.target as Node)) {
+        setRoleDropdownOpen(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -45,41 +81,49 @@ export const Navbar: React.FC = () => {
   }, []);
 
   const navLinks = [
-    { label: 'Hospitals', path: '/hospitals', icon: <Building2 className="w-4 h-4" /> },
-    { label: 'Doctors', path: '/doctors', icon: <Stethoscope className="w-4 h-4" /> },
-    { label: 'Diagnostics', path: '/laboratory/catalog', icon: <FlaskConical className="w-4 h-4" /> },
-    { label: 'Pharmacy', path: '/pharmacy/inventory', icon: <Pill className="w-4 h-4" /> },
+    { label: 'Hospitals', path: '/hospitals', icon: <Building2 className="w-3.5 h-3.5" /> },
+    { label: 'Doctors', path: '/doctors', icon: <Stethoscope className="w-3.5 h-3.5" /> },
+    { label: 'Diagnostics', path: '/laboratory/catalog', icon: <FlaskConical className="w-3.5 h-3.5" /> },
+    { label: 'Pharmacy', path: '/pharmacy/inventory', icon: <Pill className="w-3.5 h-3.5" /> },
   ];
 
+  const activeMeta = PORTAL_META[currentRole] || PORTAL_META.patient;
+
+  const handlePortalSwitch = (role: UserRole) => {
+    setRole(role);
+    setRoleDropdownOpen(false);
+    setMobileMenuOpen(false);
+    navigate(PORTAL_META[role].path);
+  };
+
   return (
-    <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16">
-          {/* Logo & Brand */}
-          <div className="flex items-center gap-6">
-            <Link to="/" className="flex items-center gap-2.5 group">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-teal-600 to-medblue-700 flex items-center justify-center text-white shadow-md group-hover:scale-105 transition-transform">
-                <Heart className="w-5 h-5 fill-white/20 stroke-[2.2]" />
+    <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-xs">
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
+        <div className="flex items-center justify-between gap-3 h-16">
+          {/* Left: Clean Brand Logo & Single-Line Links */}
+          <div className="flex items-center gap-4 lg:gap-6 min-w-0">
+            <Link to="/" className="flex items-center gap-2.5 group shrink-0">
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-teal-600 to-sky-700 flex items-center justify-center text-white shadow-sm group-hover:scale-105 transition-transform">
+                <Heart className="w-4.5 h-4.5 fill-white/20 stroke-[2.3]" />
               </div>
               <div className="flex flex-col">
-                <span className="font-extrabold text-lg tracking-tight text-slate-900 group-hover:text-teal-700 transition-colors">
+                <span className="font-extrabold text-base sm:text-lg tracking-tight text-slate-900 group-hover:text-teal-700 transition-colors whitespace-nowrap">
                   Bharat <span className="text-teal-600">HealthConnect</span>
                 </span>
-                <span className="text-[10px] text-slate-500 font-medium tracking-tight -mt-1 hidden sm:block">
+                <span className="text-[10px] text-slate-500 font-medium tracking-tight -mt-1 hidden 2xl:block whitespace-nowrap">
                   One Nation. One Healthcare Ecosystem.
                 </span>
               </div>
             </Link>
 
-            {/* Public Quick Links */}
-            <nav className="hidden md:flex items-center gap-1">
-              {navLinks.map(link => {
+            <nav className="hidden lg:flex items-center gap-1 shrink-0">
+              {navLinks.map((link) => {
                 const isActive = location.pathname.startsWith(link.path);
                 return (
                   <Link
                     key={link.path}
                     to={link.path}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+                    className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
                       isActive
                         ? 'bg-teal-50 text-teal-700'
                         : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
@@ -93,42 +137,47 @@ export const Navbar: React.FC = () => {
             </nav>
           </div>
 
-          {/* Right Action Icons & Controls */}
-          <div className="flex items-center gap-2 sm:gap-3">
-            {/* Prominent Red Emergency SOS Trigger (Desktop + Mobile, Zero Login/Payment Gate) */}
+          {/* Right: Crisp Single-Line Action Controls */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Prominent Red Emergency SOS Trigger */}
             <button
               type="button"
               onClick={triggerOpenSosModal}
               aria-label="Activate Emergency SOS Dispatch"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black bg-rose-600 text-white border border-rose-700 hover:bg-rose-700 transition-colors shadow-xs"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-black bg-rose-600 text-white border border-rose-700 hover:bg-rose-700 transition-colors shadow-xs whitespace-nowrap shrink-0"
             >
               <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
               <span>SOS</span>
-              <span className="hidden md:inline">112 / 108</span>
+              <span className="hidden xl:inline font-bold text-rose-100">112/108</span>
             </button>
 
             {/* AI Assistant Button */}
             <button
+              type="button"
               onClick={() => setIsAiModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-gradient-to-r from-teal-500/10 to-medblue-500/10 text-teal-800 border border-teal-200/80 hover:bg-teal-100/50 transition-colors"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold bg-teal-50 text-teal-800 border border-teal-200 hover:bg-teal-100/70 transition-colors whitespace-nowrap shrink-0"
             >
               <Bot className="w-4 h-4 text-teal-600" />
-              <span className="hidden sm:inline">AI Assistant</span>
+              <span className="hidden xl:inline">AI Assistant</span>
+              <span className="hidden sm:inline xl:hidden">AI</span>
             </button>
 
             {/* Language Selector */}
-            <LanguageSelector />
+            <div className="hidden sm:block shrink-0">
+              <LanguageSelector />
+            </div>
 
             {/* Notifications Dropdown */}
-            <div className="relative" ref={notifRef}>
+            <div className="relative shrink-0" ref={notifRef}>
               <button
+                type="button"
                 onClick={() => setNotifDropdownOpen(!notifDropdownOpen)}
                 className="relative p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-colors"
                 aria-label="Notifications"
               >
-                <Bell className="w-5 h-5" />
+                <Bell className="w-4.5 h-4.5" />
                 {unreadCount > 0 && (
-                  <span className="absolute top-1.5 right-1.5 w-4 h-4 bg-rose-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center ring-2 ring-white">
+                  <span className="absolute top-1 right-1 w-4 h-4 bg-rose-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center ring-2 ring-white">
                     {unreadCount}
                   </span>
                 )}
@@ -147,6 +196,7 @@ export const Navbar: React.FC = () => {
                     </div>
                     {unreadCount > 0 && (
                       <button
+                        type="button"
                         onClick={markAllAsRead}
                         className="text-[11px] text-teal-600 hover:text-teal-700 font-medium flex items-center gap-1"
                       >
@@ -158,11 +208,9 @@ export const Navbar: React.FC = () => {
 
                   <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
                     {notifications.length === 0 ? (
-                      <div className="p-6 text-center text-xs text-slate-400">
-                        No notifications yet
-                      </div>
+                      <div className="p-6 text-center text-xs text-slate-400">No notifications yet</div>
                     ) : (
-                      notifications.slice(0, 5).map(notif => (
+                      notifications.slice(0, 5).map((notif) => (
                         <div
                           key={notif.id}
                           onClick={() => {
@@ -176,9 +224,11 @@ export const Navbar: React.FC = () => {
                             !notif.read ? 'bg-teal-50/40' : ''
                           }`}
                         >
-                          <span className={`w-2 h-2 mt-1.5 rounded-full flex-shrink-0 ${
-                            !notif.read ? 'bg-teal-600' : 'bg-transparent'
-                          }`} />
+                          <span
+                            className={`w-2 h-2 mt-1.5 rounded-full flex-shrink-0 ${
+                              !notif.read ? 'bg-teal-600' : 'bg-transparent'
+                            }`}
+                          />
                           <div className="flex-1">
                             <p className="font-semibold text-slate-900 leading-snug">{notif.title}</p>
                             <p className="text-slate-500 mt-0.5 line-clamp-2 leading-relaxed">{notif.message}</p>
@@ -202,40 +252,116 @@ export const Navbar: React.FC = () => {
               )}
             </div>
 
-            {/* Portal Profile Hub & Login */}
-            <div className="flex items-center gap-1.5">
-              {isAuthenticated ? (
-                <button
-                  onClick={async () => {
-                    await logout();
-                    navigate('/login');
-                  }}
-                  className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700 hover:bg-rose-50 hover:text-rose-700 transition-colors"
-                  title={`Signed in as ${authUser?.fullName}`}
-                >
-                  <span>Sign Out</span>
-                </button>
-              ) : (
-                <Link
-                  to="/login"
-                  className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100 transition-colors"
-                >
-                  <span>Sign In</span>
-                </Link>
-              )}
-              <Link
-                to="/roles"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-teal-600 hover:bg-teal-700 text-white shadow-xs transition-colors"
+            {/* Auth Action */}
+            {isAuthenticated ? (
+              <button
+                type="button"
+                onClick={async () => {
+                  await logout();
+                  navigate('/login');
+                }}
+                className="hidden sm:inline-flex items-center px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-700 hover:bg-rose-50 hover:text-rose-700 transition-colors whitespace-nowrap shrink-0"
+                title={`Signed in as ${authUser?.fullName}`}
               >
-                <User className="w-3.5 h-3.5" />
-                <span>{ROLE_LABELS[currentRole] || currentRole}</span>
+                Sign Out
+              </button>
+            ) : (
+              <Link
+                to="/login"
+                className="hidden sm:inline-flex items-center px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
+              >
+                Sign In
               </Link>
+            )}
+
+            {/* Unified Portal & Role Switcher Dropdown (Replaces separate top bar cleanly) */}
+            <div className="relative shrink-0" ref={roleRef}>
+              <button
+                type="button"
+                onClick={() => setRoleDropdownOpen((prev) => !prev)}
+                aria-expanded={roleDropdownOpen}
+                aria-haspopup="true"
+                className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold shadow-xs transition-colors whitespace-nowrap ${activeMeta.badge}`}
+              >
+                {activeMeta.icon}
+                <span>{activeMeta.label}</span>
+                <ChevronDown className="w-3.5 h-3.5 opacity-85" />
+              </button>
+
+              {roleDropdownOpen && (
+                <div className="absolute right-0 mt-2 w-80 sm:w-[430px] bg-white rounded-2xl shadow-elevated border border-slate-200 z-50 overflow-hidden">
+                  <div className="px-4 py-3 bg-slate-900 text-white flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="w-3.5 h-3.5 text-teal-300" />
+                      <span className="font-bold uppercase tracking-wider text-[10px]">
+                        {isAuthenticated ? 'Authenticated Portal' : 'Interactive Demo Switcher'}
+                      </span>
+                    </div>
+                    <span className="text-slate-300 font-semibold">{ROLE_LABELS[currentRole] || currentRole}</span>
+                  </div>
+
+                  <div className="p-3 grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                    {(Object.keys(PORTAL_META) as UserRole[]).map((role) => {
+                      const isSelected = currentRole === role;
+                      const meta = PORTAL_META[role];
+                      return (
+                        <button
+                          key={role}
+                          type="button"
+                          onClick={() => handlePortalSwitch(role)}
+                          className={`flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-[11px] font-semibold transition-all text-left ${
+                            isSelected
+                              ? `${meta.badge} shadow-xs`
+                              : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
+                          }`}
+                        >
+                          {meta.icon}
+                          <span className="truncate">{meta.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-xs">
+                    <Link
+                      to="/roles"
+                      onClick={() => setRoleDropdownOpen(false)}
+                      className="font-bold text-teal-700 hover:text-teal-800 inline-flex items-center gap-1"
+                    >
+                      <span>Open Role Hub</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </Link>
+                    {!isAuthenticated ? (
+                      <Link
+                        to="/login"
+                        onClick={() => setRoleDropdownOpen(false)}
+                        className="font-bold text-slate-700 hover:text-slate-900"
+                      >
+                        Sign In →
+                      </Link>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setRoleDropdownOpen(false);
+                          await logout();
+                          navigate('/login');
+                        }}
+                        className="font-bold text-rose-700 hover:underline"
+                      >
+                        Sign Out
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Mobile menu toggle */}
             <button
+              type="button"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="md:hidden p-2 text-slate-600 hover:text-slate-900 rounded-lg"
+              className="lg:hidden p-2 text-slate-600 hover:text-slate-900 rounded-xl hover:bg-slate-100"
               aria-label="Toggle Navigation Menu"
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -246,33 +372,54 @@ export const Navbar: React.FC = () => {
 
       {/* Mobile Drawer Menu */}
       {mobileMenuOpen && (
-        <div className="md:hidden bg-white border-b border-slate-200 px-4 pt-2 pb-5 space-y-2">
-          {navLinks.map(link => (
-            <Link
-              key={link.path}
-              to={link.path}
-              onClick={() => setMobileMenuOpen(false)}
-              className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-semibold text-slate-700 hover:bg-teal-50 hover:text-teal-700"
-            >
-              {link.icon}
-              <span>{link.label}</span>
-            </Link>
-          ))}
-          <div className="pt-2 border-t border-slate-100 flex flex-col gap-2">
+        <div className="lg:hidden bg-white border-b border-slate-200 px-4 pt-2 pb-5 space-y-3">
+          <div className="grid grid-cols-2 gap-1.5">
+            {navLinks.map((link) => (
+              <Link
+                key={link.path}
+                to={link.path}
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-teal-50 hover:text-teal-700"
+              >
+                {link.icon}
+                <span>{link.label}</span>
+              </Link>
+            ))}
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+            <LanguageSelector />
+            {!isAuthenticated ? (
+              <Link
+                to="/login"
+                onClick={() => setMobileMenuOpen(false)}
+                className="px-3.5 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold"
+              >
+                Sign In
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={async () => {
+                  setMobileMenuOpen(false);
+                  await logout();
+                  navigate('/login');
+                }}
+                className="px-3.5 py-1.5 rounded-xl bg-rose-50 text-rose-700 text-xs font-bold"
+              >
+                Sign Out
+              </button>
+            )}
+          </div>
+
+          <div className="pt-1 flex flex-col gap-2">
             <Link
               to="/emergency"
               onClick={() => setMobileMenuOpen(false)}
               className="flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-rose-600 text-white text-xs font-bold"
             >
               <PhoneCall className="w-4 h-4" />
-              <span>Emergency Services (112 / 108)</span>
-            </Link>
-            <Link
-              to="/roles"
-              onClick={() => setMobileMenuOpen(false)}
-              className="flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-slate-100 text-slate-800 text-xs font-semibold"
-            >
-              <span>Demo Role Selector Hub</span>
+              <span>Emergency Hub (112 / 108)</span>
             </Link>
           </div>
         </div>
