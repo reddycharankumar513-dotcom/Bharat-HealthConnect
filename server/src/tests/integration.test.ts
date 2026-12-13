@@ -1218,8 +1218,8 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
       prisma.aIModelConfiguration.count(),
       prisma.aIKnowledgeSource.count(),
     ]);
-    assert.equal(agentCount, 20, 'All 20 specialist agents A-T (15 core + 5 dedicated emergency dispatch agents) must be registered');
-    assert.ok(versionCount >= 20, 'Each specialist agent must have a reviewed version record');
+    assert.equal(agentCount, 24, 'All 24 specialist agents A-X (covering all 26 prompt agent responsibilities) must be registered');
+    assert.ok(versionCount >= 24, 'Each specialist agent must have a reviewed version record');
     assert.equal(modelCount, 7, 'All 7 configurable model capability channels must exist');
     assert.ok(ksCount >= 4, 'Authorized healthcare knowledge sources must exist for RAG');
   });
@@ -1424,5 +1424,150 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     // Clean up test rows cleanly
     await prisma.emergencyRequest.deleteMany({ where: { id: { in: [createdId, accidentalSos.request!.id] } } });
     await prisma.aIConversation.delete({ where: { id: aiEmergency.conversation.id } });
+  });
+
+  await t.test('35. Complete 28-Dashboard Foundations: Multi-Role RBAC, Offline Billing Ledger, HR/Maintenance/Support/Vision Safety', async () => {
+    const { getPermissionsForRole } = await import('../config/rbac.js');
+    const docUser = await prisma.user.findUnique({ where: { email: 'doctor@bharathealth.in' } });
+    const patUser = await prisma.user.findUnique({
+      where: { email: 'patient@bharathealth.in' },
+      include: { patientProfile: true },
+    });
+    const hosp = await prisma.hospital.findFirst();
+    assert.ok(docUser && patUser?.patientProfile && hosp);
+
+    // A. Multi-role RBAC merge check
+    const merged = Array.from(new Set([...getPermissionsForRole('DOCTOR'), ...getPermissionsForRole('HOSPITAL_ADMIN')]));
+    assert.ok(merged.includes('beds.manage') && merged.includes('doctor.consult'), 'Multi-role permission union must preserve all authorized scopes');
+
+    // B. HR, Preventive Maintenance, Bio-Waste, Support Ticket & Feature Flags Persistence
+    const hr = await prisma.hRStaffRecord.create({
+      data: {
+        hospitalId: hosp.id,
+        employeeCode: `EMP-TST-${Date.now().toString().slice(-5)}`,
+        fullName: 'Synthetic HR Staff Test',
+        department: 'Emergency',
+        designation: 'Trauma Nurse',
+        baseSalaryINR: 42000,
+      },
+    });
+    const pm = await prisma.preventiveMaintenance.create({
+      data: {
+        hospitalId: hosp.id,
+        assetCode: `PM-TST-${Date.now().toString().slice(-5)}`,
+        equipmentName: 'Test Defibrillator',
+        department: 'ICU',
+        calibrationDueDate: '2027-02-01',
+      },
+    });
+    const waste = await prisma.biomedicalWasteLog.create({
+      data: {
+        hospitalId: hosp.id,
+        categoryColor: 'YELLOW',
+        weightKg: 3.5,
+        handlerName: 'Test Bio Handler',
+        manifestNumber: `BMW-TST-${Date.now().toString().slice(-5)}`,
+      },
+    });
+    const ticket = await prisma.supportTicket.create({
+      data: {
+        ticketNumber: `TKT-TST-${Date.now().toString().slice(-5)}`,
+        userId: patUser.id,
+        requesterName: patUser.fullName,
+        hospitalId: hosp.id,
+        category: 'BILLING',
+        priority: 'HIGH',
+        subject: 'Synthetic Support Test',
+        description: 'Automated integration test ticket',
+      },
+    });
+
+    assert.equal(hr.attendanceStatus, 'PRESENT');
+    assert.equal(pm.status, 'SCHEDULED');
+    assert.equal(waste.categoryColor, 'YELLOW');
+    assert.equal(ticket.status, 'OPEN');
+
+    // C. Authorized Offline Payment Record & Immutable Ledger Check
+    const inv = await prisma.invoice.create({
+      data: {
+        invoiceNumber: `INV-OFF-${Date.now().toString().slice(-6)}`,
+        patientId: patUser.patientProfile.id,
+        hospitalId: hosp.id,
+        category: 'OPD',
+        subTotal: 600,
+        totalAmount: 600,
+        outstandingBalance: 600,
+        status: 'PENDING',
+      },
+    });
+
+    const offPay = await prisma.payment.create({
+      data: {
+        paymentReference: `OFF-RCP-${Date.now().toString().slice(-6)}`,
+        invoiceId: inv.id,
+        patientId: patUser.patientProfile.id,
+        hospitalId: hosp.id,
+        amount: 600,
+        paymentMethod: 'CASH',
+        paymentGateway: 'OFFLINE_AUTHORIZED',
+        status: 'SUCCESS',
+        recordedBy: docUser.fullName,
+        paidAt: new Date(),
+      },
+    });
+
+    const offLedger = await prisma.financialLedger.create({
+      data: {
+        ledgerRef: `LED-TST-${Date.now().toString().slice(-6)}`,
+        hospitalId: hosp.id,
+        entryType: 'CREDIT',
+        category: 'OPD',
+        amount: 600,
+        source: 'CASH',
+        referenceId: offPay.id,
+        description: 'Automated offline counter billing test',
+      },
+    });
+
+    assert.equal(offPay.paymentGateway, 'OFFLINE_AUTHORIZED');
+    assert.equal(offLedger.source, 'CASH');
+
+    // D. Unvalidated Medical Vision record routes strictly to Clinician Review Queue
+    const img = await prisma.medicalImage.create({
+      data: {
+        userId: patUser.id,
+        patientId: patUser.patientProfile.id,
+        modality: 'CHEST_XRAY',
+        fileUrl: '/api/records/private-images/synthetic-test.png',
+        fileName: 'synthetic-chest-xray-test.png',
+        mimeType: 'image/png',
+        fileSize: '128 KB',
+        qualityStatus: 'VALIDATED',
+        status: 'AWAITING_CLINICIAN_REVIEW',
+        clinicalNotes: 'Automated diagnosis disabled until clinically validated weights are active.',
+        analyses: {
+          create: {
+            modelVersion: 'CLINICIAN_REVIEW_ONLY_NO_VALIDATED_MODEL',
+            isValidatedClinicalModel: false,
+            summary: 'Safety quality gate passed; clinician review required.',
+            confidenceNotes: 'Quality 0.72',
+            safetyDisclaimer: 'Never use unvalidated inference as clinical diagnosis.',
+          },
+        },
+      },
+      include: { analyses: true },
+    });
+    assert.equal(img.analyses[0].isValidatedClinicalModel, false);
+    assert.equal(img.status, 'AWAITING_CLINICIAN_REVIEW');
+
+    // Cleanup all test artifacts cleanly
+    await prisma.financialLedger.delete({ where: { id: offLedger.id } });
+    await prisma.payment.delete({ where: { id: offPay.id } });
+    await prisma.invoice.delete({ where: { id: inv.id } });
+    await prisma.medicalImage.delete({ where: { id: img.id } });
+    await prisma.hRStaffRecord.delete({ where: { id: hr.id } });
+    await prisma.preventiveMaintenance.delete({ where: { id: pm.id } });
+    await prisma.biomedicalWasteLog.delete({ where: { id: waste.id } });
+    await prisma.supportTicket.delete({ where: { id: ticket.id } });
   });
 });

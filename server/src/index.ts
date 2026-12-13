@@ -28,6 +28,7 @@ import emergencyRoutes from './routes/emergency.routes.js';
 import bloodbankRoutes from './routes/bloodbank.routes.js';
 import { homeCareRouter, rentalsRouter, vaccinationsRouter, familyRouter } from './routes/ecosystem.routes.js';
 import interopRoutes from './routes/interop.routes.js';
+import operationsRoutes from './routes/operations.routes.js';
 
 dotenv.config();
 
@@ -95,6 +96,7 @@ app.use('/api/rentals', rentalsRouter);
 app.use('/api/vaccinations', vaccinationsRouter);
 app.use('/api/family', familyRouter);
 app.use('/api/interoperability', interopRoutes);
+app.use('/api/operations', operationsRoutes);
 
 // Billing, Payments & Finance Routes (v1 supported)
 app.use('/api/billing', billingRoutes);

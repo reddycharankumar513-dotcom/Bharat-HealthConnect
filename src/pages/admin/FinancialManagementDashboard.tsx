@@ -502,7 +502,7 @@ export const FinancialManagementDashboard: React.FC = () => {
             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-teal-500/20 text-teal-300 border border-teal-500/30">
               National Treasury & Hospital Accounts
             </span>
-            <span className="text-xs text-teal-200">Razorpay Live Gateway & PM-JAY Cashless</span>
+            <span className="text-xs text-teal-200">Authorized Offline Billing & PM-JAY Cashless Records Only</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Financial & Billing Operations</h1>
           <p className="text-xs text-slate-300 max-w-2xl">
@@ -761,7 +761,7 @@ export const FinancialManagementDashboard: React.FC = () => {
                 <div className="p-4 rounded-2xl bg-white/5 border border-white/10 space-y-1">
                   <span className="text-xs text-teal-200">Daily Clearing House</span>
                   <div className="text-lg font-bold text-white">T+0 Realtime</div>
-                  <p className="text-[11px] text-slate-400">NPCI / Razorpay Direct Settlement</p>
+                  <p className="text-[11px] text-slate-400">Authorized Offline Cash / POS / NEFT Settlement</p>
                 </div>
                 <div className="p-4 rounded-2xl bg-white/5 border border-white/10 space-y-1">
                   <span className="text-xs text-teal-200">Duplicate Check Idempotency</span>
@@ -1185,7 +1185,7 @@ export const FinancialManagementDashboard: React.FC = () => {
             <div className="p-6 border-b border-slate-200 flex items-center justify-between">
               <div>
                 <h3 className="text-base font-bold text-slate-900">Patient Refund Approvals & Reversals</h3>
-                <p className="text-xs text-slate-500">Execute automated Razorpay gateway payment reversal refunds with atomic debit accounting</p>
+                <p className="text-xs text-slate-500">Process authorized offline cash/bank refund vouchers with atomic debit ledger accounting</p>
               </div>
               <span className="px-2.5 py-1 bg-amber-50 text-amber-700 text-xs font-bold rounded-lg border border-amber-200">
                 {refunds.filter(r => r.status === 'REQUESTED').length} Pending Requests

@@ -97,16 +97,16 @@ export const PatientPaymentsPage: React.FC = () => {
   const [policies, setPolicies] = useState<InsurancePolicy[]>([]);
   const [claims, setClaims] = useState<InsuranceClaim[]>([]);
   const [loading, setLoading] = useState(true);
-  const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [message, setMessage] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
 
   // Active view tab
   const [activeTab, setActiveTab] = useState<'INVOICES' | 'INSURANCE' | 'HISTORY'>('INVOICES');
 
-  // Checkout modal
+  // Offline settlement modal
   const [showCheckoutModal, setShowCheckoutModal] = useState(false);
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [paymentAmount, setPaymentAmount] = useState<number>(0);
-  const [paymentMethod, setPaymentMethod] = useState('RAZORPAY_UPI');
+  const [paymentMethod, setPaymentMethod] = useState('CASH');
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
 
   // Claim modal
@@ -155,7 +155,7 @@ export const PatientPaymentsPage: React.FC = () => {
   const totalOutstanding = invoices.reduce((sum, inv) => sum + inv.outstandingBalance, 0);
   const totalInsuranceCovered = invoices.reduce((sum, inv) => sum + inv.insuranceCovered, 0);
 
-  // Razorpay Checkout Execution
+  // Offline Counter Billing Instructions Modal
   const handleInitiatePayment = (invoice: Invoice) => {
     setSelectedInvoice(invoice);
     setPaymentAmount(invoice.outstandingBalance);
@@ -163,58 +163,11 @@ export const PatientPaymentsPage: React.FC = () => {
   };
 
   const handleExecutePayment = async () => {
-    if (!selectedInvoice || paymentAmount <= 0) {
-      setMessage({ type: 'error', text: 'Please enter a valid payment amount.' });
-      return;
-    }
-
-    setIsProcessingPayment(true);
-    try {
-      // Step 1: Create Order on Backend
-      const orderRes = await api.post('/payments/create-order', {
-        invoiceId: selectedInvoice.id,
-        amount: paymentAmount,
-        idempotencyKey: `IDEMP-${Date.now()}-${selectedInvoice.id}`
-      });
-
-      if (!orderRes.success) {
-        setMessage({ type: 'error', text: orderRes.message || 'Order creation failed.' });
-        setIsProcessingPayment(false);
-        return;
-      }
-
-      const { id: orderId } = orderRes.order;
-
-      // Step 2: Simulate Razorpay Gateway client response & HMAC Signature
-      const mockPaymentId = `pay_${Date.now()}`;
-      const mockSignature = `sig_mock_verified_${Date.now()}`;
-
-      // Step 3: Verify Signature on Backend
-      const verifyRes = await api.post('/payments/verify', {
-        invoiceId: selectedInvoice.id,
-        razorpayOrderId: orderId,
-        razorpayPaymentId: mockPaymentId,
-        razorpaySignature: mockSignature,
-        paymentMethod
-      });
-
-      if (verifyRes.success) {
-        setMessage({
-          type: 'success',
-          text: `Payment of ₹${paymentAmount.toLocaleString('en-IN')} verified & settled! Invoice status updated.`
-        });
-        setShowCheckoutModal(false);
-        setSelectedInvoice(null);
-        fetchFinancialData();
-      } else {
-        setMessage({ type: 'error', text: verifyRes.message || 'Payment signature verification failed.' });
-      }
-    } catch (err: any) {
-      console.error('Payment error:', err);
-      setMessage({ type: 'error', text: err.message || 'Payment transaction encountered an error.' });
-    } finally {
-      setIsProcessingPayment(false);
-    }
+    setMessage({
+      type: 'info',
+      text: `Offline settlement requested for Invoice ${selectedInvoice?.invoiceNumber} (₹${paymentAmount.toLocaleString('en-IN')}). Online gateways are disabled; present this invoice number at Hospital Billing / Reception / Pharmacy desk for authorized receipt posting.`,
+    });
+    setShowCheckoutModal(false);
   };
 
   // Submit Insurance Claim
@@ -265,7 +218,7 @@ export const PatientPaymentsPage: React.FC = () => {
               Patient Billing, Payments & Health Insurance
             </h1>
             <p className="text-sm text-slate-300 max-w-2xl">
-              Pay OPD consultations, diagnostic lab panels, inpatient bed stays, and pharmacy orders securely via Razorpay UPI, cards, net banking, or Ayushman Bharat PM-JAY.
+              View itemized OPD, diagnostic lab, inpatient stay & pharmacy invoices, offline settlement receipts, and Ayushman Bharat PM-JAY cashless claims. Online gateways are disabled.
             </p>
           </div>
 
@@ -306,7 +259,7 @@ export const PatientPaymentsPage: React.FC = () => {
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-3d-card">
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-400 block">Paid & Settled</span>
             <div className="text-2xl font-black text-emerald-600 mt-2">₹{totalPaid.toLocaleString('en-IN')}</div>
-            <span className="text-[11px] text-emerald-700 font-semibold">Instant Razorpay UPI & Cards</span>
+            <span className="text-[11px] text-emerald-700 font-semibold">Authorized Offline Receipts</span>
           </div>
         </TiltCard3D>
 
@@ -622,8 +575,8 @@ export const PatientPaymentsPage: React.FC = () => {
                   ₹
                 </div>
                 <div>
-                  <h3 className="text-xl font-bold text-slate-900">Razorpay Secure Checkout</h3>
-                  <p className="text-xs text-slate-500">256-Bit Encrypted Healthcare Settlement</p>
+                  <h3 className="text-xl font-bold text-slate-900">Offline Counter Billing & Settlement</h3>
+                  <p className="text-xs text-slate-500">Authorized Hospital / Pharmacy / Lab Desk Payment Only</p>
                 </div>
               </div>
               <button onClick={() => setShowCheckoutModal(false)}><X className="w-5 h-5 text-slate-500" /></button>
@@ -652,13 +605,13 @@ export const PatientPaymentsPage: React.FC = () => {
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Select Payment Method:</label>
+                <label className="block font-semibold text-slate-700 mb-1">Select Offline Settlement Mode:</label>
                 <div className="grid grid-cols-2 gap-2 text-xs">
                   {[
-                    { id: 'RAZORPAY_UPI', label: 'UPI (GPay/PhonePe)', icon: '📱' },
-                    { id: 'RAZORPAY_CARD', label: 'Credit / Debit Card', icon: '💳' },
-                    { id: 'RAZORPAY_NETBANKING', label: 'Net Banking', icon: '🏛️' },
-                    { id: 'PMJAY_VOUCHER', label: 'Ayushman PM-JAY', icon: '🇮🇳' },
+                    { id: 'CASH', label: 'Billing Counter Cash', icon: '💵' },
+                    { id: 'POS_CARD_OFFLINE', label: 'Desk POS Card Slip', icon: '💳' },
+                    { id: 'BANK_NEFT', label: 'Bank NEFT / Challan', icon: '🏛️' },
+                    { id: 'INSURANCE_CASHLESS_AUTH', label: 'TPA / PM-JAY Cashless', icon: '🇮🇳' },
                   ].map((m) => (
                     <button
                       key={m.id}
@@ -679,7 +632,7 @@ export const PatientPaymentsPage: React.FC = () => {
 
               <div className="p-3 bg-blue-50 rounded-xl text-[11px] text-blue-800 flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-blue-600 flex-shrink-0" />
-                <span>Zero gateway surcharge. Instant digital receipt will be generated automatically.</span>
+                <span>Online gateways are disabled by policy. Settle at Hospital / Pharmacy / Lab desk for an authorized audit receipt.</span>
               </div>
             </div>
 
@@ -688,21 +641,14 @@ export const PatientPaymentsPage: React.FC = () => {
                 onClick={() => setShowCheckoutModal(false)}
                 className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl"
               >
-                Cancel
+                Close
               </button>
               <button
                 onClick={handleExecutePayment}
                 disabled={isProcessingPayment}
-                className="px-5 py-2.5 text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-3d-button flex items-center gap-2"
+                className="px-5 py-2.5 text-xs font-bold bg-[#0D9488] hover:bg-[#0F766E] text-white rounded-xl flex items-center gap-2"
               >
-                {isProcessingPayment ? (
-                  <>
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    <span>Verifying with Bank...</span>
-                  </>
-                ) : (
-                  <span>Authorize Payment of ₹{paymentAmount.toLocaleString('en-IN')}</span>
-                )}
+                <span>Record Offline Counter Intent (₹{paymentAmount.toLocaleString('en-IN')})</span>
               </button>
             </div>
           </div>

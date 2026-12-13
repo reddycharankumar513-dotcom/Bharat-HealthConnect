@@ -92,14 +92,22 @@ import { AmbulanceOperatorDashboard } from './pages/emergency/AmbulanceOperatorD
 import { LiveEmergencyTrackerPage } from './pages/emergency/LiveEmergencyTrackerPage';
 import { EmergencyControlRoomPage } from './pages/emergency/EmergencyControlRoomPage';
 import { GlobalSosWidget } from './components/emergency/GlobalSosWidget';
+import { GlobalSearchModal } from './components/common/GlobalSearchModal';
 import { BloodBankDashboard } from './pages/bloodbank/BloodBankDashboard';
 import { InsuranceAdminDashboard } from './pages/insurance/InsuranceAdminDashboard';
+import { HRStaffDashboard } from './pages/hospital/HRStaffDashboard';
+import { LabTechnicianDashboard } from './pages/laboratory/LabTechnicianDashboard';
+import { MedicalVisionDashboard } from './pages/ai/MedicalVisionDashboard';
+import { PredictiveAnalyticsDashboard } from './pages/admin/PredictiveAnalyticsDashboard';
+import { MaintenanceHousekeepingDashboard } from './pages/hospital/MaintenanceHousekeepingDashboard';
+import { SupportGrievanceDashboard } from './pages/public/SupportGrievanceDashboard';
 
 export const App: React.FC = () => {
   return (
     <AppProvider>
       <BrowserRouter>
         <GlobalSosWidget />
+        <GlobalSearchModal />
         <Routes>
           {/* Public Views */}
           <Route element={<PublicShell />}>
@@ -191,6 +199,19 @@ export const App: React.FC = () => {
             <Route path="/laboratory/dashboard" element={<LabDashboard />} />
             <Route path="/laboratory/catalog" element={<LabCatalogPage />} />
             <Route path="/laboratory/samples" element={<LabSampleTrackingPage />} />
+            <Route path="/laboratory/technician" element={<ProtectedRoute allowedRoles={['lab_staff', 'laboratory', 'admin']}><LabTechnicianDashboard /></ProtectedRoute>} />
+
+            {/* Dedicated Hospital Ops, AI Vision, Predictive Analytics, Ecosystem & Support Dashboards */}
+            <Route path="/hr" element={<ProtectedRoute allowedRoles={['hospital', 'admin', 'staff']}><HRStaffDashboard /></ProtectedRoute>} />
+            <Route path="/maintenance" element={<ProtectedRoute allowedRoles={['hospital', 'staff', 'nurse', 'admin']}><MaintenanceHousekeepingDashboard /></ProtectedRoute>} />
+            <Route path="/vision" element={<MedicalVisionDashboard />} />
+            <Route path="/analytics" element={<ProtectedRoute allowedRoles={['hospital', 'admin', 'pharmacy_admin', 'laboratory', 'doctor']}><PredictiveAnalyticsDashboard /></ProtectedRoute>} />
+            <Route path="/support" element={<SupportGrievanceDashboard />} />
+            <Route path="/telemedicine" element={<TelemedicinePage />} />
+            <Route path="/home-care" element={<HomeHealthcarePage />} />
+            <Route path="/rentals" element={<EquipmentRentalPage />} />
+            <Route path="/vaccinations" element={<VaccinationPage />} />
+            <Route path="/finance" element={<ProtectedRoute allowedRoles={['admin', 'hospital', 'staff', 'receptionist']}><FinancialManagementDashboard /></ProtectedRoute>} />
 
             {/* Medical Supplier Portal */}
             <Route path="/supplier" element={<SupplierDashboard />} />

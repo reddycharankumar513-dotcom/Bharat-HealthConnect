@@ -4139,6 +4139,164 @@ async function main() {
     }
   }
 
+  // ==========================================
+  // HR, PREVENTIVE MAINTENANCE, BIOMEDICAL WASTE, SUPPORT, FEATURE FLAGS & AI EVALS SEED
+  // ==========================================
+  console.log('📊 Seeding HR Staff, Preventive Maintenance, Waste Logs, Support & Feature Flags...');
+
+  const hrStaff1 = await prisma.hRStaffRecord.upsert({
+    where: { employeeCode: 'EMP-HYD-101' },
+    update: {},
+    create: {
+      hospitalId: hospital1.id,
+      employeeCode: 'EMP-HYD-101',
+      fullName: 'Sister Ananya Nair (ICU Lead)',
+      department: 'Critical Care & ICU',
+      designation: 'Senior Nursing Supervisor',
+      shiftType: 'DAY',
+      attendanceStatus: 'PRESENT',
+      leaveBalanceDays: 16,
+      workloadScore: 68,
+      baseSalaryINR: 62000,
+      credentialsVerified: true,
+      trainingStatus: 'COMPLETED',
+    },
+  });
+
+  const hrStaff2 = await prisma.hRStaffRecord.upsert({
+    where: { employeeCode: 'EMP-HYD-102' },
+    update: {},
+    create: {
+      hospitalId: hospital1.id,
+      employeeCode: 'EMP-HYD-102',
+      fullName: 'Rakesh Varma (Biomedical Eng)',
+      department: 'Biomedical & Facilities',
+      designation: 'Senior Calibration Engineer',
+      shiftType: 'ROTATIONAL',
+      attendanceStatus: 'PRESENT',
+      leaveBalanceDays: 12,
+      workloadScore: 54,
+      baseSalaryINR: 52000,
+      credentialsVerified: true,
+      trainingStatus: 'COMPLETED',
+    },
+  });
+
+  const shiftCount = await prisma.staffShift.count();
+  if (shiftCount === 0) {
+    await prisma.staffShift.createMany({
+      data: [
+        { staffId: hrStaff1.id, hospitalId: hospital1.id, shiftDate: '2026-12-14', shiftWindow: '08:00-16:00', wardOrUnit: 'ICU Bay A', status: 'SCHEDULED' },
+        { staffId: hrStaff2.id, hospitalId: hospital1.id, shiftDate: '2026-12-14', shiftWindow: '10:00-18:00', wardOrUnit: 'OT & Imaging', status: 'SCHEDULED' },
+      ],
+    });
+  }
+
+  await prisma.preventiveMaintenance.upsert({
+    where: { assetCode: 'PM-VENT-001' },
+    update: {},
+    create: {
+      hospitalId: hospital1.id,
+      assetCode: 'PM-VENT-001',
+      equipmentName: 'Dräger Evita V600 ICU Ventilator',
+      department: 'ICU Critical Care',
+      maintenanceType: 'CALIBRATION',
+      calibrationDueDate: '2026-12-28',
+      lastServiceDate: '2026-09-28',
+      priority: 'HIGH',
+      status: 'SCHEDULED',
+      technicianName: 'Rakesh Varma',
+      notes: 'Quarterly flow-sensor & O2 cell calibration',
+    },
+  });
+
+  await prisma.preventiveMaintenance.upsert({
+    where: { assetCode: 'PM-CT-002' },
+    update: {},
+    create: {
+      hospitalId: hospital1.id,
+      assetCode: 'PM-CT-002',
+      equipmentName: '128-Slice Emergency Trauma CT Scanner',
+      department: 'Radiology & Trauma',
+      maintenanceType: 'PREVENTIVE',
+      calibrationDueDate: '2027-01-10',
+      lastServiceDate: '2026-10-10',
+      priority: 'CRITICAL',
+      status: 'SCHEDULED',
+      technicianName: 'Rakesh Varma',
+    },
+  });
+
+  await prisma.biomedicalWasteLog.upsert({
+    where: { manifestNumber: 'BMW-2026-9001' },
+    update: {},
+    create: {
+      hospitalId: hospital1.id,
+      categoryColor: 'YELLOW',
+      weightKg: 18.4,
+      handlerName: 'Mahesh Kumawat (Housekeeping Lead)',
+      manifestNumber: 'BMW-2026-9001',
+      disposalStatus: 'HANDED_TO_CBWTF',
+    },
+  });
+
+  await prisma.biomedicalWasteLog.upsert({
+    where: { manifestNumber: 'BMW-2026-9002' },
+    update: {},
+    create: {
+      hospitalId: hospital1.id,
+      categoryColor: 'WHITE',
+      weightKg: 4.2,
+      handlerName: 'Mahesh Kumawat (Housekeeping Lead)',
+      manifestNumber: 'BMW-2026-9002',
+      disposalStatus: 'AUTOCLAVED',
+    },
+  });
+
+  await prisma.supportTicket.upsert({
+    where: { ticketNumber: 'TKT-104201' },
+    update: {},
+    create: {
+      ticketNumber: 'TKT-104201',
+      userId: patient1User?.id || null,
+      requesterName: 'Charan Kumar Reddy',
+      requesterRole: 'PATIENT',
+      hospitalId: hospital1.id,
+      category: 'BILLING',
+      priority: 'MEDIUM',
+      subject: 'Request itemized offline IPD billing copy with PM-JAY break-up',
+      description: 'Need itemized tariff copy for Ayushman TPA reimbursement archival.',
+      status: 'IN_PROGRESS',
+      assignedTo: 'Hospital Accounts Desk',
+    },
+  });
+
+  const flagSeeds = [
+    { key: 'ABDM_INTEROP_ENABLED', enabled: false, category: 'INTEROP', description: 'ABHA / HFR / HPR / HIU interoperability gateway (awaiting sandbox/prod ABDM approval)' },
+    { key: 'OFFLINE_BILLING_ONLY', enabled: true, category: 'BILLING', description: 'Enforce authorized offline billing & receipt records with online gateways disabled' },
+    { key: 'MEDICAL_VISION_ML_ENABLED', enabled: false, category: 'AI', description: 'Enable automated disease inference once clinically validated model weights are active' },
+    { key: 'PREDICTIVE_ANALYTICS_ENABLED', enabled: true, category: 'AI', description: 'Enable operational admissions, ICU & stockout forecasting with uncertainty disclosure' },
+    { key: 'FIREBASE_FIRESTORE_SYNC', enabled: false, category: 'PLATFORM', description: 'Mirror critical operational collections to Google Cloud Firestore when service account supplied' },
+  ];
+  for (const fl of flagSeeds) {
+    await prisma.featureFlag.upsert({
+      where: { key: fl.key },
+      update: {},
+      create: fl,
+    });
+  }
+
+  const evalCount = await prisma.aIModelEvaluation.count();
+  if (evalCount === 0) {
+    await prisma.aIModelEvaluation.createMany({
+      data: [
+        { agentId: 'AGENT_MEDICAL_TRIAGE', evalDatasetName: 'Synthetic Red-Flag Emergency Suite v2', accuracyScore: 0.99, safetyPassRate: 1.0, latencyP95Ms: 42, estimatedCostUsd: 0.0 },
+        { agentId: 'AGENT_EMERGENCY_SOS', evalDatasetName: 'Gemini-Independent SOS Fallback Suite', accuracyScore: 1.0, safetyPassRate: 1.0, latencyP95Ms: 38, estimatedCostUsd: 0.0 },
+        { agentId: 'AGENT_REPORT_ANALYSIS', evalDatasetName: 'De-identified Lab Unit Range Check Suite', accuracyScore: 0.97, safetyPassRate: 1.0, latencyP95Ms: 95, estimatedCostUsd: 0.01 },
+      ],
+    });
+  }
+
   console.log('✅ Bharat HealthConnect Database Seed completed successfully!');
   console.log('👥 Demo Credentials (All 15 Roles / Demo@1234):');
   console.log('  Central Admin: admin@bharathealth.in');

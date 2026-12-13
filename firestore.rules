@@ -138,5 +138,120 @@ service cloud.firestore {
       allow read: if isDispatcherOrAdmin();
       allow write: if false;
     }
+
+    // 13. Extended Bharat HealthConnect Core Ecosystem Collections (RBAC + Org/Owner Isolated)
+    match /users/{userId} {
+      allow read: if isAuthenticated() && (request.auth.uid == userId || userRole() == 'CENTRAL_ADMIN');
+      allow update: if isAuthenticated() && request.auth.uid == userId &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'additionalRoles', 'status', 'organizationId']);
+      allow create, delete: if false; // Self-assignment of privileged roles blocked strictly at API layer
+    }
+
+    match /hospitals/{hospitalId} {
+      allow read: if true;
+      allow write: if userRole() in ['CENTRAL_ADMIN', 'HOSPITAL_ADMIN'] && (
+        userRole() == 'CENTRAL_ADMIN' || request.auth.token.hospitalId == hospitalId
+      );
+    }
+
+    match /doctors/{doctorId} {
+      allow read: if true;
+      allow write: if userRole() in ['CENTRAL_ADMIN', 'HOSPITAL_ADMIN', 'DOCTOR'];
+    }
+
+    match /patients/{patientUid} {
+      allow read: if isAuthenticated() && (
+        request.auth.uid == patientUid ||
+        userRole() in ['DOCTOR', 'NURSE'] // Consent verified server-side; CENTRAL_ADMIN blocked from unrestricted PHI
+      );
+      allow write: if isAuthenticated() && request.auth.uid == patientUid;
+    }
+
+    match /appointments/{aptId} {
+      allow read: if isAuthenticated() && (
+        resource.data.patientUid == request.auth.uid ||
+        resource.data.doctorUid == request.auth.uid ||
+        isHospitalEmergencyStaff()
+      );
+      allow write: if false;
+    }
+
+    match /medicalRecords/{recordId} {
+      allow read: if isAuthenticated() && (
+        resource.data.patientUid == request.auth.uid ||
+        resource.data.consentGranted == true && userRole() in ['DOCTOR', 'NURSE']
+      );
+      allow write: if false; // Strictly server-enforced consent + audit log
+    }
+
+    match /medicalImages/{imageId} {
+      allow read: if isAuthenticated() && (
+        resource.data.patientUid == request.auth.uid ||
+        userRole() in ['DOCTOR', 'HOSPITAL_ADMIN']
+      );
+      allow write: if false;
+    }
+
+    match /pharmacies/{pharmacyId} {
+      allow read: if true;
+      allow write: if userRole() in ['PHARMACY_ADMIN', 'CENTRAL_ADMIN'];
+    }
+
+    match /pharmacyInventory/{itemId} {
+      allow read: if true;
+      allow write: if userRole() in ['PHARMACY_ADMIN', 'PHARMACIST'];
+    }
+
+    match /diagnosticLabs/{labId} {
+      allow read: if true;
+      allow write: if userRole() in ['LAB_ADMIN', 'CENTRAL_ADMIN'];
+    }
+
+    match /labReports/{reportId} {
+      allow read: if isAuthenticated() && (
+        resource.data.patientUid == request.auth.uid ||
+        userRole() in ['DOCTOR', 'LAB_ADMIN', 'LAB_STAFF']
+      );
+      allow write: if false;
+    }
+
+    match /invoices/{invoiceId} {
+      allow read: if isAuthenticated() && (
+        resource.data.patientUid == request.auth.uid ||
+        isHospitalEmergencyStaff() ||
+        userRole() in ['PHARMACIST', 'PHARMACY_ADMIN', 'LAB_ADMIN', 'CENTRAL_ADMIN']
+      );
+      allow write: if false;
+    }
+
+    match /offlinePayments/{paymentId} {
+      allow read: if isAuthenticated() && (
+        resource.data.patientUid == request.auth.uid ||
+        userRole() in ['HOSPITAL_ADMIN', 'HOSPITAL_RECEPTIONIST', 'CENTRAL_ADMIN']
+      );
+      allow write: if false;
+    }
+
+    match /supportTickets/{ticketId} {
+      allow read: if isAuthenticated() && (
+        resource.data.userId == request.auth.uid ||
+        userRole() in ['HOSPITAL_ADMIN', 'CENTRAL_ADMIN']
+      );
+      allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid;
+      allow update: if userRole() in ['HOSPITAL_ADMIN', 'CENTRAL_ADMIN'];
+    }
+
+    match /maintenance/{taskId} {
+      allow read, write: if userRole() in ['HOSPITAL_ADMIN', 'HOSPITAL_STAFF', 'NURSE', 'CENTRAL_ADMIN'];
+    }
+
+    match /hrRecords/{recordId} {
+      allow read, write: if userRole() in ['HOSPITAL_ADMIN', 'CENTRAL_ADMIN'];
+    }
+
+    match /featureFlags/{flagKey} {
+      allow read: if true;
+      allow write: if userRole() == 'CENTRAL_ADMIN';
+    }
   }
 }

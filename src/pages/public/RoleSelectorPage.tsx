@@ -3,6 +3,7 @@ import { useNavigate, Link } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { UserRole } from '../../types';
 import { TiltCard3D } from '../../components/common/TiltCard3D';
+import { ALL_28_DASHBOARDS } from '../../config/dashboardCatalog';
 import { 
   Users, 
   Stethoscope, 
@@ -302,6 +303,40 @@ export const RoleSelectorPage: React.FC = () => {
             </div>
           </TiltCard3D>
         ))}
+      </div>
+
+      {/* Complete 28 Role-Based Dashboards Matrix */}
+      <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-card space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <span className="text-[10px] font-black uppercase tracking-wider text-[#0D9488]">Unified Portal Matrix</span>
+            <h2 className="text-xl font-extrabold text-[#071A2B]">All 28 Connected Healthcare Dashboards</h2>
+          </div>
+          <span className="px-3 py-1 rounded-full bg-[#F4F8FC] border border-slate-200 text-xs font-bold text-[#071A2B]">
+            28 / 28 Routed Modules
+          </span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          {ALL_28_DASHBOARDS.map((d) => (
+            <Link
+              key={d.id}
+              to={d.path}
+              className="p-3.5 rounded-2xl bg-[#F4F8FC] hover:bg-teal-50/60 border border-slate-200 hover:border-teal-300 transition-colors flex flex-col justify-between gap-2"
+            >
+              <div>
+                <div className="flex items-center justify-between gap-1 text-[10px] font-bold text-slate-500 uppercase">
+                  <span>#{d.id} &bull; {d.category}</span>
+                </div>
+                <div className="font-bold text-sm text-[#071A2B] mt-1">{d.title}</div>
+                <p className="text-[11px] text-slate-500 mt-1 line-clamp-2">{d.summary}</p>
+              </div>
+              <div className="flex items-center justify-between pt-2 border-t border-slate-200/70 text-[10px]">
+                <span className="font-semibold text-[#0D9488]">{d.integrationNote}</span>
+                <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
+              </div>
+            </Link>
+          ))}
+        </div>
       </div>
     </div>
   );

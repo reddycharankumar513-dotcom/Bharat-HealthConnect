@@ -472,7 +472,7 @@ export const MedicineMarketplacePage: React.FC = () => {
                       className="px-4 py-2 bg-medblue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5"
                     >
                       <CreditCard className="w-3.5 h-3.5" />
-                      <span>Pay Online via Razorpay</span>
+                      <span>View Offline Invoice</span>
                     </Link>
                     <Link
                       to="/patient/orders"

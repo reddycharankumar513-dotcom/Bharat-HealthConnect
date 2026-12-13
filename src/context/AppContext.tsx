@@ -84,6 +84,15 @@ interface AppContextType {
   // AI Assistant Modal
   isAiModalOpen: boolean;
   setIsAiModalOpen: (open: boolean) => void;
+
+  // Unified Design System Controls: Dark Mode, Reduced Motion & Global Search
+  darkMode: boolean;
+  toggleDarkMode: () => void;
+  reducedMotion: boolean;
+  toggleReducedMotion: () => void;
+  isSearchOpen: boolean;
+  setIsSearchOpen: (open: boolean) => void;
+  userRoles: string[];
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -113,6 +122,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
 
   const isAuthenticated = Boolean(authUser && localStorage.getItem('bhc_auth_token'));
+
+  const [darkMode, setDarkMode] = useState<boolean>(() => localStorage.getItem('bhc_dark_mode') === '1');
+  const [reducedMotion, setReducedMotion] = useState<boolean>(() => {
+    const saved = localStorage.getItem('bhc_reduce_motion');
+    if (saved !== null) return saved === '1';
+    return typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  });
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', darkMode);
+    localStorage.setItem('bhc_dark_mode', darkMode ? '1' : '0');
+  }, [darkMode]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('reduce-motion', reducedMotion);
+    localStorage.setItem('bhc_reduce_motion', reducedMotion ? '1' : '0');
+  }, [reducedMotion]);
+
+  const toggleDarkMode = () => setDarkMode((prev) => !prev);
+  const toggleReducedMotion = () => setReducedMotion((prev) => !prev);
+
+  const userRoles: string[] = Array.from(
+    new Set(
+      [authUser?.role, ...((authUser as any)?.additionalRoles || [])].filter((r): r is string => Boolean(r))
+    )
+  );
 
   const setAuthSession = (user: AuthSessionUser, perms: string[] = []) => {
     setAuthUser(user);
@@ -652,6 +688,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         removeToast,
         isAiModalOpen,
         setIsAiModalOpen,
+        darkMode,
+        toggleDarkMode,
+        reducedMotion,
+        toggleReducedMotion,
+        isSearchOpen,
+        setIsSearchOpen,
+        userRoles,
       }}
     >
       {children}

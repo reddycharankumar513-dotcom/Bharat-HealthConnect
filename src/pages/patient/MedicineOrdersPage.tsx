@@ -205,7 +205,7 @@ export const MedicineOrdersPage: React.FC = () => {
                         href="/patient/payments"
                         className="px-3 py-1.5 bg-medblue-700 hover:bg-medblue-800 text-white rounded-xl text-[11px] font-bold"
                       >
-                        Pay via Razorpay
+                        Offline Invoice
                       </a>
                     )}
                   {['PENDING', 'PHARMACY_REVIEW'].includes(order.status) && (

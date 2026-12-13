@@ -1,0 +1,60 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function role() {
+      return isAuthenticated() && request.auth.token.role != null ? request.auth.token.role : '';
+    }
+
+    // Strict private storage: ZERO public unauthenticated reads across clinical/patient files.
+    match /medical-images/{patientUid}/{fileName} {
+      allow read: if isAuthenticated() && (
+        request.auth.uid == patientUid ||
+        role() in ['DOCTOR', 'HOSPITAL_ADMIN', 'LAB_ADMIN']
+      );
+      allow write: if isAuthenticated() &&
+        request.auth.uid == patientUid &&
+        request.resource.size < 10 * 1024 * 1024 &&
+        request.resource.contentType.matches('image/(jpeg|png|webp|dicom)');
+    }
+
+    match /lab-reports/{orgId}/{fileName} {
+      allow read: if isAuthenticated() && (
+        request.auth.token.laboratoryId == orgId ||
+        role() in ['DOCTOR', 'PATIENT'] // Authorized patient/doctor fetch via signed backend claim or patientUid metadata
+      );
+      allow write: if isAuthenticated() &&
+        role() in ['LAB_ADMIN', 'LAB_STAFF'] &&
+        request.auth.token.laboratoryId == orgId &&
+        request.resource.size < 15 * 1024 * 1024 &&
+        request.resource.contentType == 'application/pdf';
+    }
+
+    match /prescriptions/{patientUid}/{fileName} {
+      allow read: if isAuthenticated() && (
+        request.auth.uid == patientUid ||
+        role() in ['DOCTOR', 'PHARMACIST', 'PHARMACY_ADMIN']
+      );
+      allow write: if isAuthenticated() &&
+        (request.auth.uid == patientUid || role() == 'DOCTOR') &&
+        request.resource.size < 10 * 1024 * 1024;
+    }
+
+    match /insurance-docs/{patientUid}/{fileName} {
+      allow read: if isAuthenticated() && (
+        request.auth.uid == patientUid ||
+        role() in ['INSURANCE_ADMIN', 'HOSPITAL_ADMIN']
+      );
+      allow write: if isAuthenticated() && request.auth.uid == patientUid && request.resource.size < 10 * 1024 * 1024;
+    }
+
+    // Deny everything else explicitly
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

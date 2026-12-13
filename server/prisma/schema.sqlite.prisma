@@ -14,7 +14,8 @@ model User {
   phone           String?          @unique
   passwordHash    String
   fullName        String
-  role            String           @default("PATIENT") // CENTRAL_ADMIN, HOSPITAL_ADMIN, HOSPITAL_RECEPTIONIST, DOCTOR, NURSE, HOSPITAL_STAFF, PATIENT, PHARMACIST, PHARMACY_ADMIN, LAB_ADMIN, LAB_STAFF, SUPPLIER, AMBULANCE_OPERATOR, BLOOD_BANK_ADMIN, INSURANCE_ADMIN
+  role            String           @default("PATIENT") // Primary role
+  additionalRoles String           @default("[]")      // JSON array of authorized multi-role assignments
   status          String           @default("ACTIVE")  // ACTIVE, PENDING_VERIFICATION, SUSPENDED, DEACTIVATED
   avatarUrl       String?
   city            String?
@@ -2474,4 +2475,134 @@ model AIConsentRecord {
   updatedAt     DateTime  @updatedAt
 
   @@unique([userId, scope])
+}
+
+// ==========================================
+// HR, PREVENTIVE MAINTENANCE, BIOMEDICAL WASTE, SUPPORT & FEATURE FLAGS
+// ==========================================
+model HRStaffRecord {
+  id                  String   @id @default(uuid())
+  userId              String?
+  hospitalId          String
+  employeeCode        String   @unique
+  fullName            String
+  department          String
+  designation         String
+  shiftType           String   @default("DAY") // DAY, EVENING, NIGHT, ROTATIONAL
+  attendanceStatus    String   @default("PRESENT") // PRESENT, ON_LEAVE, ABSENT, OFF_DUTY
+  leaveBalanceDays    Int      @default(14)
+  workloadScore       Int      @default(50) // 0-100 capacity score
+  baseSalaryINR       Float    @default(45000)
+  credentialsVerified Boolean  @default(true)
+  trainingStatus      String   @default("COMPLETED") // COMPLETED, DUE, IN_PROGRESS
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  shifts              StaffShift[]
+  leaveRequests       StaffLeaveRequest[]
+
+  @@index([hospitalId, department])
+}
+
+model StaffShift {
+  id         String        @id @default(uuid())
+  staffId    String
+  staff      HRStaffRecord @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  hospitalId String
+  shiftDate  String
+  shiftWindow String       // 08:00-16:00, 16:00-00:00, 00:00-08:00
+  wardOrUnit String
+  status     String        @default("SCHEDULED") // SCHEDULED, CHECKED_IN, COMPLETED, SWAPPED
+  createdAt  DateTime      @default(now())
+
+  @@index([hospitalId, shiftDate])
+}
+
+model StaffLeaveRequest {
+  id         String        @id @default(uuid())
+  staffId    String
+  staff      HRStaffRecord @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  leaveType  String        // ANNUAL, SICK, EMERGENCY, MATERNITY
+  startDate  String
+  endDate    String
+  reason     String
+  status     String        @default("PENDING") // PENDING, APPROVED, REJECTED
+  reviewedBy String?
+  createdAt  DateTime      @default(now())
+}
+
+model PreventiveMaintenance {
+  id                 String   @id @default(uuid())
+  hospitalId         String
+  assetCode          String   @unique
+  equipmentName      String
+  department         String
+  maintenanceType    String   @default("PREVENTIVE") // PREVENTIVE, CALIBRATION, BREAKDOWN
+  calibrationDueDate String
+  lastServiceDate    String?
+  priority           String   @default("MEDIUM") // LOW, MEDIUM, HIGH, CRITICAL
+  status             String   @default("SCHEDULED") // SCHEDULED, IN_PROGRESS, COMPLETED, OVERDUE
+  technicianName     String?
+  notes              String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([hospitalId, status])
+}
+
+model BiomedicalWasteLog {
+  id             String   @id @default(uuid())
+  hospitalId     String
+  categoryColor  String   // YELLOW (Infectious), RED (Recyclable Plastics), WHITE (Sharps), BLUE (Glassware)
+  weightKg       Float
+  handlerName    String
+  manifestNumber String   @unique
+  disposalStatus String   @default("COLLECTED") // COLLECTED, AUTOCLAVED, INCINERATED, HANDED_TO_CBWTF
+  disposedAt     DateTime @default(now())
+
+  @@index([hospitalId, disposedAt])
+}
+
+model SupportTicket {
+  id              String   @id @default(uuid())
+  ticketNumber    String   @unique
+  userId          String?
+  requesterName   String
+  requesterRole   String   @default("PATIENT")
+  hospitalId      String?
+  category        String   // BILLING, CLINICAL_ACCESS, AMBULANCE_FEEDBACK, TECHNICAL, GRIEVANCE
+  priority        String   @default("MEDIUM") // LOW, MEDIUM, HIGH, URGENT
+  subject         String
+  description     String
+  assignedTo      String?
+  status          String   @default("OPEN") // OPEN, IN_PROGRESS, ESCALATED, RESOLVED, CLOSED
+  resolutionNotes String?
+  slaDueAt        DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([status, priority])
+}
+
+model FeatureFlag {
+  id          String   @id @default(uuid())
+  key         String   @unique
+  enabled     Boolean  @default(false)
+  category    String   @default("SYSTEM") // INTEROP, AI, BILLING, PLATFORM
+  description String
+  updatedBy   String?
+  updatedAt   DateTime @updatedAt
+}
+
+model AIModelEvaluation {
+  id              String   @id @default(uuid())
+  agentId         String
+  evalDatasetName String
+  accuracyScore   Float
+  safetyPassRate  Float
+  latencyP95Ms    Int
+  estimatedCostUsd Float   @default(0.0)
+  evaluatedAt     DateTime @default(now())
+
+  @@index([agentId, evaluatedAt])
 }

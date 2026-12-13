@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { api } from '../../services/api';
 import { StatCard } from '../../components/common/StatCard';
 import { TiltCard3D } from '../../components/common/TiltCard3D';
+import { HospitalWard3DCanvas } from '../../components/3d/HospitalWard3DCanvas';
 import { 
   BedDouble, 
   Activity, 
@@ -590,6 +591,19 @@ export const HospitalBedDashboard: React.FC = () => {
           </select>
         </div>
       </div>
+
+      {/* Three.js / React Three Fiber 3D Spatial Ward Visualization */}
+      {beds.length > 0 && (
+        <HospitalWard3DCanvas
+          beds={filteredBeds.map((b) => ({
+            id: b.id,
+            bedNumber: b.bedNumber,
+            status: b.status,
+            bedCategory: b.bedCategory,
+            wardName: b.ward?.name,
+          }))}
+        />
+      )}
 
       {/* Real-Time Visual Floor Bed Grid */}
       <div className="space-y-4">

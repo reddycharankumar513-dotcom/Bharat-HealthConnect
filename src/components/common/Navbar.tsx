@@ -23,6 +23,10 @@ import {
   Droplets,
   Sparkles,
   ChevronRight,
+  Search,
+  Sun,
+  Moon,
+  Accessibility,
 } from 'lucide-react';
 import { LanguageSelector } from './LanguageSelector';
 import { triggerOpenSosModal } from '../emergency/GlobalSosWidget';
@@ -56,6 +60,11 @@ export const Navbar: React.FC = () => {
     markAsRead,
     markAllAsRead,
     setIsAiModalOpen,
+    darkMode,
+    toggleDarkMode,
+    reducedMotion,
+    toggleReducedMotion,
+    setIsSearchOpen,
   } = useApp();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notifDropdownOpen, setNotifDropdownOpen] = useState(false);
@@ -139,6 +148,39 @@ export const Navbar: React.FC = () => {
 
           {/* Right: Crisp Single-Line Action Controls */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Global Search (Ctrl+K) */}
+            <button
+              type="button"
+              onClick={() => setIsSearchOpen(true)}
+              aria-label="Global Dashboard Search (Ctrl+K)"
+              title="Search 28 Dashboards (Ctrl+K)"
+              className="p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-colors shrink-0"
+            >
+              <Search className="w-4 h-4" />
+            </button>
+
+            {/* Dark Mode & Reduced Motion Quick Toggles */}
+            <button
+              type="button"
+              onClick={toggleDarkMode}
+              aria-label="Toggle Dark Mode"
+              title={darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              className="hidden sm:inline-flex p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-colors shrink-0"
+            >
+              {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={toggleReducedMotion}
+              aria-label="Toggle Reduced Motion"
+              title={reducedMotion ? 'Reduced Motion ON (3D static fallback)' : 'Toggle Reduced Motion'}
+              className={`hidden xl:inline-flex p-2 rounded-xl transition-colors shrink-0 ${
+                reducedMotion ? 'bg-teal-100 text-teal-800' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              }`}
+            >
+              <Accessibility className="w-4 h-4" />
+            </button>
+
             {/* Prominent Red Emergency SOS Trigger */}
             <button
               type="button"

@@ -14,18 +14,145 @@ const IS_LIVE_RAZORPAY =
   !RAZORPAY_KEY_ID.startsWith('rzp_test_BHC_') &&
   process.env.RAZORPAY_DEMO_MODE !== 'true';
 
-// ==========================================
-// 1. GET PUBLIC GATEWAY CONFIG
-// ==========================================
-router.get('/config', authenticateToken, (req: AuthenticatedRequest, res: Response) => {
+// Offline Authorized Billing & Receipt Policy Configuration
+router.get('/config', authenticateToken, (_req: AuthenticatedRequest, res: Response) => {
   res.json({
     success: true,
-    keyId: RAZORPAY_KEY_ID,
     currency: 'INR',
-    gateway: 'RAZORPAY',
-    mode: IS_LIVE_RAZORPAY ? 'LIVE_RAZORPAY' : 'DEMO_SANDBOX'
+    gateway: 'OFFLINE_AUTHORIZED',
+    mode: 'OFFLINE_AUTHORIZED_ONLY',
+    onlineGatewayEnabled: false,
+    supportedOfflineMethods: [
+      'CASH',
+      'POS_CARD_OFFLINE',
+      'UPI_MANUAL_RECEIPT',
+      'BANK_NEFT',
+      'CHEQUE',
+      'INSURANCE_CASHLESS_AUTH',
+    ],
+    notice: 'Online payment gateways (Razorpay/cards) are disabled. Authorized offline billing and payment records only.',
   });
 });
+
+// ==========================================
+// AUTHORIZED OFFLINE PAYMENT RECORDING (NO ONLINE GATEWAY)
+// ==========================================
+router.post(
+  '/record-offline',
+  authenticateToken,
+  requireRole(['CENTRAL_ADMIN', 'HOSPITAL_ADMIN', 'HOSPITAL_RECEPTIONIST', 'HOSPITAL_STAFF', 'PHARMACIST', 'PHARMACY_ADMIN', 'LAB_ADMIN']),
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    try {
+      const { invoiceId, amount, paymentMethod, receiptNumber, idempotencyKey, notes } = req.body || {};
+      if (!invoiceId || !amount || Number(amount) <= 0) {
+        res.status(400).json({ success: false, message: 'invoiceId and positive amount are required.' });
+        return;
+      }
+
+      if (idempotencyKey) {
+        const dup = await prisma.payment.findUnique({ where: { idempotencyKey } });
+        if (dup) {
+          res.status(409).json({ success: false, message: 'Duplicate offline payment reference blocked.', payment: dup });
+          return;
+        }
+      }
+
+      const invoice = await prisma.invoice.findUnique({ where: { id: invoiceId } });
+      if (!invoice) {
+        res.status(404).json({ success: false, message: 'Invoice not found.' });
+        return;
+      }
+      if (invoice.status === 'PAID') {
+        res.status(400).json({ success: false, message: 'Invoice is already settled in full.' });
+        return;
+      }
+
+      const payAmt = Number(amount);
+      if (payAmt > invoice.outstandingBalance) {
+        res.status(400).json({ success: false, message: `Amount exceeds outstanding balance of ₹${invoice.outstandingBalance}.` });
+        return;
+      }
+
+      const allowedOffline = ['CASH', 'POS_CARD_OFFLINE', 'UPI_MANUAL_RECEIPT', 'BANK_NEFT', 'CHEQUE', 'INSURANCE_CASHLESS_AUTH'];
+      const methodClean = allowedOffline.includes(String(paymentMethod).toUpperCase())
+        ? String(paymentMethod).toUpperCase()
+        : 'CASH';
+
+      const paymentRef = receiptNumber ? String(receiptNumber).trim() : `OFFLINE-${Date.now().toString().slice(-8)}`;
+      const txResult = await prisma.$transaction(async (tx) => {
+        const payment = await tx.payment.create({
+          data: {
+            paymentReference: paymentRef,
+            invoiceId: invoice.id,
+            patientId: invoice.patientId,
+            hospitalId: invoice.hospitalId,
+            amount: payAmt,
+            paymentMethod: methodClean,
+            paymentGateway: 'OFFLINE_AUTHORIZED',
+            status: 'SUCCESS',
+            idempotencyKey: idempotencyKey || `OFF-IDEMP-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            recordedBy: `${req.user!.fullName} (${req.user!.role})${notes ? ` - ${notes}` : ''}`,
+            paidAt: new Date(),
+          },
+        });
+
+        await tx.paymentTransaction.create({
+          data: {
+            paymentId: payment.id,
+            transactionType: 'CHARGE',
+            amount: payAmt,
+            gatewayStatus: 'OFFLINE_SETTLED',
+            gatewayPayload: JSON.stringify({ methodClean, receiptRef: paymentRef, recordedBy: req.user!.id }),
+          },
+        });
+
+        const newPaid = invoice.paidAmount + payAmt;
+        const newBal = Math.max(0, invoice.outstandingBalance - payAmt);
+        const newStatus = newBal <= 0 ? 'PAID' : 'PARTIALLY_PAID';
+
+        const updatedInvoice = await tx.invoice.update({
+          where: { id: invoice.id },
+          data: { paidAmount: newPaid, outstandingBalance: newBal, status: newStatus },
+        });
+
+        await tx.financialLedger.create({
+          data: {
+            ledgerRef: `LED-OFF-${Date.now().toString().slice(-8)}`,
+            hospitalId: invoice.hospitalId,
+            entryType: 'CREDIT',
+            category: invoice.category,
+            amount: payAmt,
+            source: 'CASH',
+            referenceId: payment.id,
+            description: `Authorized offline settlement (${methodClean}) Ref ${paymentRef} for ${invoice.invoiceNumber}`,
+          },
+        });
+
+        await tx.paymentAuditLog.create({
+          data: {
+            performedBy: req.user!.id,
+            role: req.user!.role,
+            action: 'OFFLINE_PAYMENT_RECORDED',
+            entityType: 'Payment',
+            entityId: payment.id,
+            details: JSON.stringify({ invoiceNumber: invoice.invoiceNumber, amount: payAmt, methodClean, paymentRef }),
+          },
+        });
+
+        return { payment, invoice: updatedInvoice };
+      });
+
+      res.status(201).json({
+        success: true,
+        ...txResult,
+        message: `Offline payment ₹${payAmt.toLocaleString('en-IN')} (${methodClean}) recorded with audit receipt ${paymentRef}.`,
+      });
+    } catch (error) {
+      console.error('Offline payment recording error:', error);
+      res.status(500).json({ success: false, message: 'Failed to record authorized offline payment.' });
+    }
+  }
+);
 
 // ==========================================
 // 2. CREATE PAYMENT ORDER (SERVER-SIDE)

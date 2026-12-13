@@ -22,22 +22,41 @@ export const CentralAdminDashboard: React.FC = () => {
   const [stats, setStats] = useState<any>(null);
   const [users, setUsers] = useState<any[]>([]);
   const [abdmStatus, setAbdmStatus] = useState<any>(null);
+  const [flags, setFlags] = useState<any[]>([]);
+  const [aiEvalSummary, setAiEvalSummary] = useState<any>(null);
   const [loading, setLoading] = useState(false);
 
   const loadAdminData = async () => {
     if (!isAuthenticated) return;
     setLoading(true);
     try {
-      const [stRes, uRes, abdmRes]: any[] = await Promise.all([
+      const [stRes, uRes, abdmRes, flagRes, evalRes]: any[] = await Promise.all([
         api.get('/admin/stats'),
         api.get('/admin/users'),
         api.get('/interoperability/abdm/status'),
+        api.get('/operations/admin/flags'),
+        api.get('/operations/ai/evaluations'),
       ]);
       if (stRes.success) setStats(stRes.stats);
       if (uRes.success) setUsers(uRes.users || []);
       if (abdmRes.success) setAbdmStatus(abdmRes);
+      if (flagRes.success) setFlags(flagRes.flags || []);
+      if (evalRes.success) setAiEvalSummary(evalRes);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const toggleFeatureFlag = async (flag: any) => {
+    const res: any = await api.put('/operations/admin/flags', {
+      key: flag.key,
+      enabled: !flag.enabled,
+      category: flag.category,
+      description: flag.description,
+    });
+    if (res.success) {
+      showToast(`${flag.key} set to ${!flag.enabled ? 'ENABLED' : 'DISABLED'}`, 'info');
+      loadAdminData();
     }
   };
 
@@ -69,9 +88,9 @@ export const CentralAdminDashboard: React.FC = () => {
       mode: abdmStatus?.fhirVersion || 'HL7 FHIR R4',
     },
     {
-      service: 'Razorpay Payment Verification & Webhook',
-      status: 'Server Verified',
-      mode: 'HMAC SHA-256 Enforced',
+      service: 'Authorized Offline Billing & Ledger',
+      status: 'Offline Mode Enforced',
+      mode: 'Online Gateways Disabled',
     },
     {
       service: 'Authenticated Private Document Storage',
@@ -199,6 +218,50 @@ export const CentralAdminDashboard: React.FC = () => {
               ))}
             </tbody>
           </table>
+        </div>
+      </div>
+
+      {/* Platform Feature Flags & AI Governance Summary */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-card space-y-3">
+          <h2 className="text-base font-bold text-slate-900">Platform & Interoperability Feature Flags</h2>
+          {flags.map((fl) => (
+            <div key={fl.id} className="p-3 bg-slate-50 rounded-2xl border border-slate-200 flex items-center justify-between gap-3 text-xs">
+              <div>
+                <div className="font-mono font-bold text-slate-900">{fl.key}</div>
+                <div className="text-[11px] text-slate-500">{fl.description}</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => toggleFeatureFlag(fl)}
+                className={`px-3 py-1 rounded-xl font-bold text-[10px] shrink-0 ${
+                  fl.enabled ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-700'
+                }`}
+              >
+                {fl.enabled ? 'ENABLED' : 'DISABLED'}
+              </button>
+            </div>
+          ))}
+        </div>
+
+        <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-card space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-bold text-slate-900">Multi-Agent AI Evaluations & Budget</h2>
+            <span className="text-xs font-mono font-bold text-teal-700">
+              {aiEvalSummary?.usageSummary?.totalTokensUsed ?? 0} / 1,000,000 tokens
+            </span>
+          </div>
+          {(aiEvalSummary?.evaluations || []).map((ev: any) => (
+            <div key={ev.id} className="p-3 bg-slate-50 rounded-2xl border border-slate-200 flex items-center justify-between text-xs">
+              <div>
+                <div className="font-bold text-slate-900">{ev.evalDatasetName}</div>
+                <div className="text-[11px] text-slate-500">{ev.agentId} &bull; P95: {ev.latencyP95Ms}ms</div>
+              </div>
+              <span className="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800 font-bold text-[10px]">
+                Acc {(ev.accuracyScore * 100).toFixed(0)}% &bull; Safety {(ev.safetyPassRate * 100).toFixed(0)}%
+              </span>
+            </div>
+          ))}
         </div>
       </div>
     </div>

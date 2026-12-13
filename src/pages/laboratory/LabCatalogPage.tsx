@@ -122,7 +122,7 @@ export const LabCatalogPage: React.FC = () => {
           <div className="flex items-center gap-2.5 text-xs text-emerald-900">
             <CheckCircle2 className="w-5 h-5 text-emerald-600" />
             <span>
-              Booked <strong>{bookingConfirmed.testName}</strong> (Ref: <span className="font-mono font-bold">{bookingConfirmed.bookingRef}</span>). Invoice generated for Razorpay payment.
+              Booked <strong>{bookingConfirmed.testName}</strong> (Ref: <span className="font-mono font-bold">{bookingConfirmed.bookingRef}</span>). Offline invoice generated for counter settlement.
             </span>
           </div>
           <Link

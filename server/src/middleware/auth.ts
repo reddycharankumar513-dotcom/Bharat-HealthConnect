@@ -9,6 +9,7 @@ export interface AuthUser {
   id: string;
   email: string;
   role: string;
+  roles?: string[]; // Supports multi-role authorized accounts
   fullName: string;
   sessionId?: string;
   organizationId?: string | null;
@@ -47,6 +48,7 @@ export const authenticateToken = async (
         id: true,
         email: true,
         role: true,
+        additionalRoles: true,
         status: true,
         fullName: true,
         organizationId: true,
@@ -101,10 +103,20 @@ export const authenticateToken = async (
     const laboratoryId = user.labStaff?.laboratoryId || user.organization?.laboratoryId || null;
     const supplierId = user.supplier?.id || user.organization?.supplierId || null;
 
+    let extraRoles: string[] = [];
+    try {
+      extraRoles = user.additionalRoles ? JSON.parse(user.additionalRoles) : [];
+    } catch {
+      extraRoles = [];
+    }
+    const allUserRoles = Array.from(new Set([user.role, ...extraRoles].filter(Boolean)));
+    const mergedPerms = Array.from(new Set(allUserRoles.flatMap((r) => getPermissionsForRole(r))));
+
     req.user = {
       id: user.id,
       email: user.email,
       role: user.role,
+      roles: allUserRoles,
       fullName: user.fullName,
       sessionId: decoded.sid,
       organizationId: user.organizationId,
@@ -113,7 +125,7 @@ export const authenticateToken = async (
       pharmacyId,
       laboratoryId,
       supplierId,
-      permissions: getPermissionsForRole(user.role)
+      permissions: mergedPerms
     };
 
     next();
@@ -124,6 +136,7 @@ export const authenticateToken = async (
 
 /**
  * Role guard.
+ * Supports multi-role users cleanly.
  * Note: Central Admin is allowed only if allowCentralAdmin !== false; clinical privacy routes can set it false.
  */
 export const requireRole = (allowedRoles: string[], options: { allowCentralAdmin?: boolean } = {}) => {
@@ -134,9 +147,10 @@ export const requireRole = (allowedRoles: string[], options: { allowCentralAdmin
       return;
     }
 
+    const userRoles = req.user.roles?.length ? req.user.roles : [req.user.role];
     const isAllowed =
-      allowedRoles.includes(req.user.role) ||
-      (allowCentralAdmin && req.user.role === 'CENTRAL_ADMIN');
+      userRoles.some((r) => allowedRoles.includes(r)) ||
+      (allowCentralAdmin && userRoles.includes('CENTRAL_ADMIN'));
 
     if (!isAllowed) {
       res.status(403).json({
@@ -151,7 +165,7 @@ export const requireRole = (allowedRoles: string[], options: { allowCentralAdmin
 };
 
 /**
- * Granular permission guard backed by the 15-role RBAC matrix.
+ * Granular permission guard backed by the multi-role RBAC matrix.
  */
 export const requirePermission = (permission: string) => {
   return (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
@@ -160,7 +174,8 @@ export const requirePermission = (permission: string) => {
       return;
     }
 
-    if (!hasPermission(req.user.role, permission)) {
+    const userRoles = req.user.roles?.length ? req.user.roles : [req.user.role];
+    if (!req.user.permissions.includes(permission) && !userRoles.some((r) => hasPermission(r, permission))) {
       res.status(403).json({
         success: false,
         message: `Forbidden. Missing required permission '${permission}'.`

@@ -96,7 +96,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ className = '' }) => {
       { label: 'Housekeeping Desk', path: '/hospital/cleaning', icon: <Sparkles className="w-4 h-4" /> },
       { label: 'ICU Telemetry Hub', path: '/hospital/icu', icon: <HeartPulse className="w-4 h-4" /> },
       { label: 'Doctors & Staff Roster', path: '/hospital/staff', icon: <Stethoscope className="w-4 h-4" /> },
+      { label: 'HR, Shifts & Payroll Prep', path: '/hr', icon: <Users className="w-4 h-4" /> },
+      { label: 'Maintenance & Bio-Waste', path: '/maintenance', icon: <ClipboardCheck className="w-4 h-4" /> },
+      { label: 'Predictive Analytics', path: '/analytics', icon: <Sparkles className="w-4 h-4" /> },
+      { label: 'Medical Computer Vision', path: '/vision', icon: <FlaskConical className="w-4 h-4" /> },
       { label: 'Patient Complaints', path: '/hospital/complaints', icon: <AlertCircle className="w-4 h-4" /> },
+      { label: 'Support & SLA Desk', path: '/support', icon: <ShieldCheck className="w-4 h-4" /> },
     ],
     staff: [
       { label: 'Staff & Triage Hub', path: '/staff/dashboard', icon: <Users className="w-4 h-4" /> },
@@ -117,12 +122,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ className = '' }) => {
     ],
     laboratory: [
       { label: 'Laboratory Dashboard', path: '/laboratory', icon: <LayoutDashboard className="w-4 h-4" /> },
+      { label: 'Lab Technician Bench', path: '/laboratory/technician', icon: <ClipboardCheck className="w-4 h-4" /> },
       { label: 'AI Lab Copilot', path: '/assistant', icon: <Sparkles className="w-4 h-4" /> },
       { label: 'Diagnostic Test Catalog', path: '/laboratory/catalog', icon: <FlaskConical className="w-4 h-4" /> },
       { label: 'Sample Tracking & Upload', path: '/laboratory/samples', icon: <ClipboardCheck className="w-4 h-4" />, count: activeSamples },
     ],
     lab_staff: [
-      { label: 'Laboratory Dashboard', path: '/laboratory', icon: <LayoutDashboard className="w-4 h-4" /> },
+      { label: 'Lab Technician Bench', path: '/laboratory/technician', icon: <LayoutDashboard className="w-4 h-4" /> },
       { label: 'Sample Tracking & Upload', path: '/laboratory/samples', icon: <ClipboardCheck className="w-4 h-4" />, count: activeSamples },
       { label: 'Diagnostic Test Catalog', path: '/laboratory/catalog', icon: <FlaskConical className="w-4 h-4" /> },
     ],
@@ -171,6 +177,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ className = '' }) => {
       { label: 'Provider Verifications', path: '/admin/verifications', icon: <FileCheck2 className="w-4 h-4" />, count: pendingVerifs },
       { label: 'Audit & Security Logs', path: '/admin/audit', icon: <ShieldCheck className="w-4 h-4" /> },
       { label: 'AI Intelligence (9 Modules)', path: '/admin/ai-insights', icon: <Sparkles className="w-4 h-4" /> },
+      { label: 'Predictive Analytics', path: '/analytics', icon: <HeartPulse className="w-4 h-4" /> },
+      { label: 'Medical Computer Vision', path: '/vision', icon: <FlaskConical className="w-4 h-4" /> },
+      { label: 'HR & Staff Operations', path: '/hr', icon: <Users className="w-4 h-4" /> },
+      { label: 'Maintenance & Bio-Waste', path: '/maintenance', icon: <ClipboardCheck className="w-4 h-4" /> },
+      { label: 'Support & Grievances', path: '/support', icon: <AlertCircle className="w-4 h-4" /> },
+      { label: 'All 28 Dashboards Matrix', path: '/roles', icon: <Building2 className="w-4 h-4" /> },
       { label: 'Dispute Redressal', path: '/admin/disputes', icon: <AlertCircle className="w-4 h-4" /> },
     ]
   };

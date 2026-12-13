@@ -130,6 +130,16 @@ npm run dev
 # Runs Vite React app at http://localhost:5173
 ```
 
+**Terminal 3 — Optional Python FastAPI ML & Medical Vision Service:**
+```bash
+cd ml-service
+pip install -r requirements.txt
+uvicorn main:app --host 0.0.0.0 --port 8000
+# Exposes image quality gates & statistical operational forecasting at http://localhost:8000
+```
+
+See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for the complete 28-dashboard rollout matrix, Firebase security rules (`firestore.rules` & `storage.rules`), offline billing policy, and integration credential states.
+
 ---
 
 ## 📁 Project Architecture
