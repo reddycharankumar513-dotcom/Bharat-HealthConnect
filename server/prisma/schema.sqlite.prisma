@@ -1784,40 +1784,247 @@ model TelemedicineSession {
   @@index([doctorId])
 }
 
-model Ambulance {
+model AmbulanceProvider {
+  id                 String      @id @default(uuid())
+  name               String
+  registrationCode   String      @unique
+  city               String
+  state              String      @default("Telangana")
+  dispatchPhone      String
+  verificationStatus String      @default("VERIFIED") // PENDING, VERIFIED, SUSPENDED
+  isSyntheticDemo    Boolean     @default(true)       // Clearly distinguishes demonstration fleets from live real-world 108/EMS
+  operatorUserId     String?
+  isOnline           Boolean     @default(true)
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+
+  ambulances         Ambulance[]
+  drivers            AmbulanceDriver[]
+}
+
+model AmbulanceDriver {
   id            String             @id @default(uuid())
-  vehicleNumber String             @unique
-  driverName    String
-  driverPhone   String
-  hospitalId    String?
-  city          String
-  vehicleType   String             @default("ALS") // ALS, BLS, CARDIAC
-  lat           Float
-  lng           Float
-  status        String             @default("AVAILABLE") // AVAILABLE, EN_ROUTE, ON_SCENE, TRANSPORTING, OFF_DUTY
+  providerId    String?
+  provider      AmbulanceProvider? @relation(fields: [providerId], references: [id], onDelete: SetNull)
+  userId        String?
+  fullName      String
+  phone         String
+  licenseNumber String             @unique
+  emtCertified  Boolean            @default(true)
+  isOnDuty      Boolean            @default(true)
+  createdAt     DateTime           @default(now())
   updatedAt     DateTime           @updatedAt
 
-  requests      EmergencyRequest[]
+  ambulances    Ambulance[]
+}
+
+model Ambulance {
+  id               String               @id @default(uuid())
+  vehicleNumber    String               @unique
+  driverName       String
+  driverPhone      String
+  hospitalId       String?
+  providerId       String?
+  provider         AmbulanceProvider?   @relation(fields: [providerId], references: [id], onDelete: SetNull)
+  driverId         String?
+  driver           AmbulanceDriver?     @relation(fields: [driverId], references: [id], onDelete: SetNull)
+  operatorUserId   String?
+  city             String
+  vehicleType      String               @default("ALS") // ALS, BLS, CARDIAC, NEONATAL, TRAUMA
+  capabilitiesJson String               @default("[]")  // JSON array: Oxygen, Ventilator, Defibrillator, Cardiac Monitor, Suction
+  lat              Float
+  lng              Float
+  gpsAccuracyM     Float?
+  lastGpsAt        DateTime?
+  isOnline         Boolean              @default(true)
+  isSynthetic      Boolean              @default(true)
+  status           String               @default("AVAILABLE") // AVAILABLE, ALERTED, DISPATCHED, EN_ROUTE, ON_SCENE, TRANSPORTING, OFF_DUTY
+  updatedAt        DateTime             @updatedAt
+
+  requests         EmergencyRequest[]
+  locations        AmbulanceLocation[]
+  dispatchAttempts DispatchAttempt[]
+  assignments      AmbulanceAssignment[]
+  trips            AmbulanceTrip[]
+}
+
+model AmbulanceLocation {
+  id              String   @id @default(uuid())
+  ambulanceId     String
+  ambulance       Ambulance @relation(fields: [ambulanceId], references: [id], onDelete: Cascade)
+  requestId       String?
+  lat             Float
+  lng             Float
+  accuracyM       Float?
+  speedKmph       Float?
+  headingDeg      Float?
+  source          String   @default("OPERATOR_GPS") // OPERATOR_GPS, SYNTHETIC_SIMULATOR
+  trackingActive  Boolean  @default(true)
+  recordedAt      DateTime @default(now())
+
+  @@index([ambulanceId, recordedAt])
+  @@index([requestId])
+}
+
+model HospitalEmergencyUnit {
+  id                  String   @id @default(uuid())
+  hospitalId          String   @unique
+  hospitalName        String
+  city                String
+  traumaLevel         String   @default("LEVEL_1") // LEVEL_1, LEVEL_2, CARDIAC_CENTER, STROKE_READY, MATERNITY_NICU
+  capabilitiesJson    String   @default("[]")      // Trauma, Primary PCI Cath Lab, Stroke Unit, Ventilator ICU, Burn Unit
+  erBedsAvailable     Int      @default(8)
+  icuBedsAvailable    Int      @default(4)
+  ventilatorsFree     Int      @default(3)
+  edDirectPhone       String
+  isVerifiedReceiving Boolean  @default(true)
+  isAcceptingDiversion Boolean @default(true)
+  updatedAt           DateTime @updatedAt
 }
 
 model EmergencyRequest {
-  id             String     @id @default(uuid())
-  sosRef         String     @unique
-  callerName     String
-  callerPhone    String
-  patientId      String?
-  pickupAddress  String
-  lat            Float?
-  lng            Float?
-  severity       String     @default("CRITICAL") // CRITICAL, HIGH, URGENT
-  notes          String?
-  ambulanceId    String?
-  ambulance      Ambulance? @relation(fields: [ambulanceId], references: [id], onDelete: SetNull)
-  hospitalId     String?
-  status         String     @default("DISPATCHED") // DISPATCHED, EN_ROUTE, ARRIVED_HOSPITAL, COMPLETED
-  paymentBlocked Boolean    @default(false) // Strict zero-payment block invariant for SOS
-  createdAt      DateTime   @default(now())
-  updatedAt      DateTime   @updatedAt
+  id                    String                  @id @default(uuid())
+  sosRef                String                  @unique
+  callerName            String
+  callerPhone           String
+  userId                String?
+  patientId             String?
+  forSelf               Boolean                 @default(true)
+  recipientName         String?
+  patientAge            Int?
+  emergencyType         String                  @default("GENERAL_EMERGENCY") // CARDIAC, TRAUMA_ACCIDENT, RESPIRATORY, STROKE, OBSTETRIC, GENERAL_EMERGENCY
+  pickupAddress         String
+  lat                   Float?
+  lng                   Float?
+  gpsAccuracyM          Float?
+  locationSource        String                  @default("GPS") // GPS, MANUAL, FALLBACK_CITY
+  severity              String                  @default("CRITICAL") // CRITICAL, HIGH, URGENT
+  notes                 String?
+  ambulanceId           String?
+  ambulance             Ambulance?              @relation(fields: [ambulanceId], references: [id], onDelete: SetNull)
+  hospitalId            String?
+  hospitalName          String?
+  hospitalAckStatus     String                  @default("PENDING") // PENDING, ACKNOWLEDGED, DIVERTED
+  hospitalAckBy         String?
+  hospitalAckAt         DateTime?
+  status                String                  @default("PROVIDERS_ALERTED") // Full state machine across SOS_ACTIVATED..COMPLETED & failures
+  state                 String                  @default("PROVIDERS_ALERTED") // Explicit canonical state machine column
+  etaMinutes            Int?
+  etaSource             String?                 // GOOGLE_ROUTES_API, HAVERSINE_ESTIMATE
+  distanceKm            Float?
+  cancelGraceEndsAt     DateTime?
+  cancelReason          String?
+  cancelledAt           DateTime?
+  completedAt           DateTime?
+  trackingToken         String?                 @unique
+  trackingExpiresAt     DateTime?
+  idempotencyKey        String?                 @unique
+  paymentBlocked        Boolean                 @default(false) // Strict zero-payment block invariant for SOS
+  createdAt             DateTime                @default(now())
+  updatedAt             DateTime                @updatedAt
+
+  dispatchAttempts      DispatchAttempt[]
+  assignment            AmbulanceAssignment?
+  trip                  AmbulanceTrip?
+  notifications         EmergencyNotification[]
+  auditLogs             EmergencyAuditLog[]
+
+  @@index([state, createdAt])
+  @@index([userId])
+}
+
+model DispatchAttempt {
+  id             String           @id @default(uuid())
+  requestId      String
+  request        EmergencyRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  ambulanceId    String
+  ambulance      Ambulance        @relation(fields: [ambulanceId], references: [id], onDelete: Cascade)
+  providerId     String?
+  attemptRank    Int              @default(1)
+  distanceKm     Float?
+  etaMinutes     Int?
+  etaSource      String           @default("HAVERSINE_ESTIMATE")
+  status         String           @default("ALERTED") // ALERTED, ACCEPTED, DECLINED, EXPIRED, SUPERSEDED, FAILED
+  declineReason  String?
+  alertedAt      DateTime         @default(now())
+  respondedAt    DateTime?
+  expiresAt      DateTime
+
+  @@index([requestId, attemptRank])
+  @@index([ambulanceId, status])
+}
+
+model AmbulanceAssignment {
+  id             String           @id @default(uuid())
+  requestId      String           @unique
+  request        EmergencyRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  ambulanceId    String
+  ambulance      Ambulance        @relation(fields: [ambulanceId], references: [id], onDelete: Cascade)
+  providerId     String?
+  operatorUserId String?
+  assignedBy     String           @default("AUTO_OPERATOR_ACCEPT") // AUTO_OPERATOR_ACCEPT, CONTROL_ROOM_MANUAL
+  etaMinutes     Int?
+  etaSource      String           @default("HAVERSINE_ESTIMATE")
+  assignedAt     DateTime         @default(now())
+}
+
+model AmbulanceTrip {
+  id                    String           @id @default(uuid())
+  requestId             String           @unique
+  request               EmergencyRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  ambulanceId           String
+  ambulance             Ambulance        @relation(fields: [ambulanceId], references: [id], onDelete: Cascade)
+  hospitalId            String?
+  stage                 String           @default("AMBULANCE_ASSIGNED") // AMBULANCE_ASSIGNED, EN_ROUTE, ARRIVED_AT_PICKUP, PATIENT_TRANSPORT, HOSPITAL_ARRIVAL, COMPLETED
+  locationSharingActive Boolean          @default(true)
+  enRouteAt             DateTime?
+  arrivedPickupAt       DateTime?
+  transportStartedAt    DateTime?
+  hospitalArrivalAt     DateTime?
+  completedAt           DateTime?
+  updatedAt             DateTime         @updatedAt
+}
+
+model EmergencyContact {
+  id               String   @id @default(uuid())
+  userId           String
+  name             String
+  relationship     String   @default("Family")
+  phone            String
+  email            String?
+  notifyOnSos      Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([userId])
+}
+
+model EmergencyNotification {
+  id            String           @id @default(uuid())
+  requestId     String
+  request       EmergencyRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  recipientType String           // AMBULANCE_OPERATOR, HOSPITAL_ED, EMERGENCY_CONTACT, PATIENT
+  recipientRef  String           // userId, phone, or hospitalId
+  channel       String           @default("IN_APP") // IN_APP, PUSH_FCM, SMS_GATEWAY
+  deliveryStatus String          @default("QUEUED") // SENT, QUEUED_UNCONFIGURED_PROVIDER, FAILED, RETRY_SCHEDULED
+  payloadJson   String
+  retryCount    Int              @default(0)
+  createdAt     DateTime         @default(now())
+
+  @@index([requestId])
+}
+
+model EmergencyAuditLog {
+  id        String           @id @default(uuid())
+  requestId String
+  request   EmergencyRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  actorId   String?
+  actorRole String           @default("SYSTEM")
+  event     String           // SOS_ACTIVATED, LOCATION_CAPTURED, PROVIDERS_ALERTED, DISPATCH_ACCEPTED, DISPATCH_DECLINED, ESCALATED, STAGE_CHANGED, HOSPITAL_ACK, CANCELLED, MANUAL_DISPATCH
+  details   String?
+  createdAt DateTime         @default(now())
+
+  @@index([requestId, createdAt])
 }
 
 model BloodBank {

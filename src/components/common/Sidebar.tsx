@@ -84,6 +84,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ className = '' }) => {
     ],
     hospital: [
       { label: 'Hospital Operations', path: '/hospital', icon: <LayoutDashboard className="w-4 h-4" /> },
+      { label: 'Emergency Control Room', path: '/emergency/control-room', icon: <Siren className="w-4 h-4" /> },
       { label: 'AI Ops Copilot', path: '/assistant', icon: <Sparkles className="w-4 h-4" /> },
       { label: 'AI Operations Insights', path: '/hospital/ai-insights', icon: <Sparkles className="w-4 h-4" /> },
       { label: 'Smart Queues & Display', path: '/hospital/queues', icon: <Clock className="w-4 h-4" /> },
@@ -131,6 +132,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ className = '' }) => {
     ],
     receptionist: [
       { label: 'Receptionist Desk', path: '/receptionist', icon: <ClipboardList className="w-4 h-4" /> },
+      { label: 'Emergency Control Room', path: '/emergency/control-room', icon: <Siren className="w-4 h-4" /> },
       { label: 'Smart Queue Board', path: '/hospital/queues', icon: <Clock className="w-4 h-4" /> },
       { label: 'Admissions & Intake', path: '/staff/admissions', icon: <Users className="w-4 h-4" /> },
       { label: 'Live Bed Grid', path: '/staff/beds', icon: <BedDouble className="w-4 h-4" /> },
@@ -151,7 +153,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ className = '' }) => {
     ],
     ambulance: [
       { label: 'Ambulance Dispatch Hub', path: '/ambulance', icon: <Siren className="w-4 h-4" /> },
-      { label: 'Emergency Network', path: '/emergency', icon: <AlertCircle className="w-4 h-4" /> },
+      { label: 'Emergency Control Room', path: '/emergency/control-room', icon: <AlertCircle className="w-4 h-4" /> },
+      { label: 'Emergency Network', path: '/emergency', icon: <HeartPulse className="w-4 h-4" /> },
     ],
     blood_bank: [
       { label: 'Blood Bank Console', path: '/blood-bank', icon: <Droplets className="w-4 h-4" /> },
@@ -161,6 +164,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ className = '' }) => {
     ],
     admin: [
       { label: 'Central Administration', path: '/admin', icon: <LayoutDashboard className="w-4 h-4" /> },
+      { label: 'Emergency Control Room', path: '/emergency/control-room', icon: <Siren className="w-4 h-4" /> },
       { label: 'AI Governance & Eval', path: '/assistant', icon: <Sparkles className="w-4 h-4" /> },
       { label: 'Financial Management', path: '/admin/finance', icon: <CreditCard className="w-4 h-4" /> },
       { label: 'Hospital Beds Network', path: '/hospital/beds', icon: <BedDouble className="w-4 h-4" /> },

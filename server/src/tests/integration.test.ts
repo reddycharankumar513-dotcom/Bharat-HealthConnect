@@ -1218,8 +1218,8 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
       prisma.aIModelConfiguration.count(),
       prisma.aIKnowledgeSource.count(),
     ]);
-    assert.equal(agentCount, 15, 'All 15 specialist agents A-O must be registered');
-    assert.ok(versionCount >= 15, 'Each specialist agent must have a reviewed version record');
+    assert.equal(agentCount, 20, 'All 20 specialist agents A-T (15 core + 5 dedicated emergency dispatch agents) must be registered');
+    assert.ok(versionCount >= 20, 'Each specialist agent must have a reviewed version record');
     assert.equal(modelCount, 7, 'All 7 configurable model capability channels must exist');
     assert.ok(ksCount >= 4, 'Authorized healthcare knowledge sources must exist for RAG');
   });
@@ -1305,5 +1305,124 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
       data: { granted: true, grantedAt: new Date() },
     });
     await prisma.aIConversation.delete({ where: { id: out.conversation.id } });
+  });
+
+  await t.test('34. Emergency SOS Dispatch: Zero-Login SOS, Provider Alerted != Confirmed, Atomic Race Guard, Decline Escalation, Trip Stop GPS & Multi-Agent Independence', async () => {
+    const {
+      initiateEmergencySos,
+      respondToDispatchAttempt,
+      advanceEmergencyTripStage,
+      cancelEmergencyRequest,
+      selectClinicallySuitableHospitals,
+    } = await import('../services/emergencyDispatch.js');
+    const { orchestrateUserRequest } = await import('../ai/orchestrator.js');
+
+    const operator = await prisma.user.findUnique({ where: { email: 'ambulance@bharathealth.in' } });
+    assert.ok(operator, 'Seeded ambulance operator required');
+
+    // A. Verify clinically weighted hospital selection (does not blindly trust distance alone)
+    const rankedCardiac = await selectClinicallySuitableHospitals(17.4156, 78.4347, 'CARDIAC');
+    assert.ok(rankedCardiac.length >= 1);
+    assert.ok(rankedCardiac[0].clinicallyAppropriate, 'Top ranked hospital must be clinically verified');
+
+    // B. Create unregistered SOS with zero payment block & test idempotency
+    const idemKey = `test-sos-${Date.now()}`;
+    const sosRes1 = await initiateEmergencySos({
+      callerName: 'Synthetic Roadside Witness',
+      callerPhone: '+91 98480 99108',
+      forSelf: false,
+      recipientName: 'Synthetic Trauma Patient',
+      emergencyType: 'CARDIAC',
+      pickupAddress: 'Road No. 36, Jubilee Hills, Hyderabad',
+      lat: 17.4241,
+      lng: 78.4125,
+      gpsAccuracyM: 14,
+      locationSource: 'GPS',
+      idempotencyKey: idemKey,
+    });
+    assert.ok(sosRes1.request, 'SOS request created without auth/payment');
+    assert.equal(sosRes1.request.paymentBlocked, false, 'Emergency must NEVER require payment');
+    assert.equal(sosRes1.request.state, 'PROVIDERS_ALERTED', 'Must distinguish PROVIDERS_ALERTED from AMBULANCE_ASSIGNED before confirmation');
+    assert.equal(sosRes1.request.ambulanceId, null, 'Must not claim confirmed ambulance before operator accepts');
+
+    const sosRes2 = await initiateEmergencySos({ idempotencyKey: idemKey, lat: 17.4241, lng: 78.4125 });
+    assert.equal((sosRes2 as any).deduplicated, true, 'Duplicate idempotency key must not double-create SOS');
+
+    const createdId = sosRes1.request.id;
+    const attempts = (sosRes1.request as any).dispatchAttempts || [];
+    assert.ok(attempts.length >= 2, 'Synthetic demo fleet must generate dispatch alerts');
+
+    // C. Decline first attempt and confirm automatic escalation / remaining alert handling
+    const declined = await respondToDispatchAttempt({
+      attemptId: attempts[0].id,
+      action: 'DECLINE',
+      actorId: operator.id,
+      actorRole: operator.role,
+      reason: 'Unit refuelling',
+    });
+    assert.equal(declined.action, 'DECLINED');
+
+    // D. Concurrent atomic ACCEPT race test on two remaining attempts: only ONE succeeds
+    const reqReloaded = await prisma.emergencyRequest.findUnique({
+      where: { id: createdId },
+      include: { dispatchAttempts: true },
+    });
+    const alertedNow = (reqReloaded?.dispatchAttempts || []).filter((a) => a.status === 'ALERTED');
+    assert.ok(alertedNow.length >= 2, 'Should have >=2 active alerted attempts after escalation');
+
+    const raceResults = await Promise.allSettled([
+      respondToDispatchAttempt({ attemptId: alertedNow[0].id, action: 'ACCEPT', actorId: operator.id, actorRole: operator.role }),
+      respondToDispatchAttempt({ attemptId: alertedNow[1].id, action: 'ACCEPT', actorId: operator.id, actorRole: operator.role }),
+    ]);
+    const fulfilled = raceResults.filter((r) => r.status === 'fulfilled');
+    const rejected = raceResults.filter((r) => r.status === 'rejected');
+    assert.equal(fulfilled.length, 1, 'Exactly one atomic ACCEPT transaction may succeed');
+    assert.equal(rejected.length, 1, 'Competing simultaneous ACCEPT must be rejected safely');
+
+    // E. Advance full lifecycle stages -> COMPLETED stops location sharing & frees ambulance
+    await advanceEmergencyTripStage({ requestId: createdId, stage: 'EN_ROUTE', actorId: operator.id, actorRole: operator.role });
+    await advanceEmergencyTripStage({ requestId: createdId, stage: 'ARRIVED_AT_PICKUP', actorId: operator.id, actorRole: operator.role });
+    await advanceEmergencyTripStage({ requestId: createdId, stage: 'PATIENT_TRANSPORT', actorId: operator.id, actorRole: operator.role });
+    const completed = await advanceEmergencyTripStage({ requestId: createdId, stage: 'COMPLETED', actorId: operator.id, actorRole: operator.role });
+
+    assert.equal(completed.state, 'COMPLETED');
+    const tripAfter = await prisma.ambulanceTrip.findUnique({ where: { requestId: createdId } });
+    assert.equal(tripAfter?.locationSharingActive, false, 'Location sharing MUST stop when trip ends');
+    const assignedAmb = await prisma.ambulance.findUnique({ where: { id: completed.ambulanceId! } });
+    assert.equal(assignedAmb?.status, 'AVAILABLE', 'Ambulance must return to AVAILABLE after COMPLETED');
+
+    // F. Accidental SOS activation + immediate cancellation test
+    const accidentalSos = await initiateEmergencySos({
+      callerName: 'Accidental Tap',
+      callerPhone: '+91 98480 00001',
+      pickupAddress: 'Banjara Hills',
+      lat: 17.415,
+      lng: 78.435,
+    });
+    const cancelled = await cancelEmergencyRequest(accidentalSos.request!.sosRef, null, 'Pressed by mistake');
+    assert.equal(cancelled.state, 'CANCELLED');
+
+    // G. Multi-Agent Emergency Orchestrator check (independent of GEMINI_API_KEY)
+    const aiEmergency = await orchestrateUserRequest({
+      user: {
+        id: operator.id,
+        email: operator.email,
+        role: 'PATIENT',
+        fullName: 'Synthetic Caller',
+        permissions: [],
+      },
+      message: 'Severe chest pain, need ambulance 108 now',
+    });
+    const agentIds = aiEmergency.agentOutcomes.map((o) => o.agentId);
+    assert.ok(agentIds.includes('AGENT_MEDICAL_TRIAGE'), 'Emergency Triage Agent triggered');
+    assert.ok(agentIds.includes('AGENT_LOCATION'), 'Location Agent triggered');
+    assert.ok(agentIds.includes('AGENT_HOSPITAL_COORDINATION'), 'Hospital Coordination Agent triggered');
+    assert.ok(agentIds.includes('AGENT_AMBULANCE_DISPATCH'), 'Ambulance Dispatch Agent triggered');
+    assert.ok(agentIds.includes('AGENT_EMERGENCY_SOS'), 'Emergency SOS Agent triggered');
+    assert.ok(agentIds.includes('AGENT_EMERGENCY_NOTIFICATION'), 'Emergency Notification Agent triggered');
+
+    // Clean up test rows cleanly
+    await prisma.emergencyRequest.deleteMany({ where: { id: { in: [createdId, accidentalSos.request!.id] } } });
+    await prisma.aIConversation.delete({ where: { id: aiEmergency.conversation.id } });
   });
 });

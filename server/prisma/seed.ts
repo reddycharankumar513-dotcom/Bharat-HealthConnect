@@ -2949,7 +2949,7 @@ async function main() {
     }
   });
 
-  await prisma.user.upsert({
+  const ambulanceOperatorUser = await prisma.user.upsert({
     where: { email: 'ambulance@bharathealth.in' },
     update: { organizationId: orgAmbulance.id },
     create: {
@@ -3571,38 +3571,318 @@ async function main() {
   }
 
   // ==========================================
-  // PHASE 7 SEED DATA: AMBULANCES, BLOOD BANKS & TELEMEDICINE
+  // PHASE 7 & SOS DISPATCH SEED DATA: PROVIDERS, DRIVERS, AMBULANCES, HOSPITAL ER UNITS, BLOOD BANKS & TELEMEDICINE
+  // NOTE: Providers & ambulances below are flagged isSynthetic/isSyntheticDemo=true for testing & demonstration.
   // ==========================================
-  console.log('🚑 Seeding Phase 7 Emergency Fleet, Blood Banks & Telemedicine...');
+  console.log('🚑 Seeding Emergency SOS Providers, Drivers, Hospital ER Units & Fleet...');
+
+  const providerHyd = await prisma.ambulanceProvider.upsert({
+    where: { registrationCode: 'PROV-SYN-HYD-108' },
+    update: { operatorUserId: ambulanceOperatorUser.id, isOnline: true },
+    create: {
+      name: 'EMRI Demo Fleet Hyderabad (Synthetic Demo)',
+      registrationCode: 'PROV-SYN-HYD-108',
+      city: 'Hyderabad',
+      state: 'Telangana',
+      dispatchPhone: '+91 40 2345 1080',
+      verificationStatus: 'VERIFIED',
+      isSyntheticDemo: true,
+      operatorUserId: ambulanceOperatorUser.id,
+      isOnline: true,
+    },
+  });
+
+  const providerBlr = await prisma.ambulanceProvider.upsert({
+    where: { registrationCode: 'PROV-SYN-BLR-1066' },
+    update: { isOnline: true },
+    create: {
+      name: 'Apollo Cardiac EMS Bengaluru (Synthetic Demo)',
+      registrationCode: 'PROV-SYN-BLR-1066',
+      city: 'Bengaluru',
+      state: 'Karnataka',
+      dispatchPhone: '+91 80 2630 1066',
+      verificationStatus: 'VERIFIED',
+      isSyntheticDemo: true,
+      operatorUserId: ambulanceOperatorUser.id,
+      isOnline: true,
+    },
+  });
+
+  const drv1 = await prisma.ambulanceDriver.upsert({
+    where: { licenseNumber: 'TS-EMT-2026-001' },
+    update: {},
+    create: {
+      providerId: providerHyd.id,
+      userId: ambulanceOperatorUser.id,
+      fullName: 'Ramesh Babu',
+      phone: '+91 98480 10801',
+      licenseNumber: 'TS-EMT-2026-001',
+      emtCertified: true,
+      isOnDuty: true,
+    },
+  });
+
+  const drv2 = await prisma.ambulanceDriver.upsert({
+    where: { licenseNumber: 'KA-EMT-2026-002' },
+    update: {},
+    create: {
+      providerId: providerBlr.id,
+      userId: ambulanceOperatorUser.id,
+      fullName: 'Suresh Gowda',
+      phone: '+91 98450 10802',
+      licenseNumber: 'KA-EMT-2026-002',
+      emtCertified: true,
+      isOnDuty: true,
+    },
+  });
+
+  const drv3 = await prisma.ambulanceDriver.upsert({
+    where: { licenseNumber: 'TS-EMT-2026-003' },
+    update: {},
+    create: {
+      providerId: providerHyd.id,
+      userId: ambulanceOperatorUser.id,
+      fullName: 'Kiran Naik',
+      phone: '+91 98480 10803',
+      licenseNumber: 'TS-EMT-2026-003',
+      emtCertified: true,
+      isOnDuty: true,
+    },
+  });
+
+  const drv4 = await prisma.ambulanceDriver.upsert({
+    where: { licenseNumber: 'TS-EMT-2026-004' },
+    update: {},
+    create: {
+      providerId: providerHyd.id,
+      userId: ambulanceOperatorUser.id,
+      fullName: 'Mahesh Reddy',
+      phone: '+91 98480 10804',
+      licenseNumber: 'TS-EMT-2026-004',
+      emtCertified: false,
+      isOnDuty: true,
+    },
+  });
+
   await prisma.ambulance.upsert({
     where: { vehicleNumber: 'TS-09-EM-1081' },
-    update: {},
+    update: {
+      providerId: providerHyd.id,
+      driverId: drv1.id,
+      operatorUserId: ambulanceOperatorUser.id,
+      capabilitiesJson: JSON.stringify(['ALS', 'Ventilator', 'Defibrillator', 'Central Oxygen', 'Cardiac Monitor']),
+      isOnline: true,
+      isSynthetic: true,
+      gpsAccuracyM: 12,
+      lastGpsAt: new Date(),
+    },
     create: {
       vehicleNumber: 'TS-09-EM-1081',
       driverName: 'Ramesh Babu',
       driverPhone: '+91 98480 10801',
       hospitalId: hospital1.id,
+      providerId: providerHyd.id,
+      driverId: drv1.id,
+      operatorUserId: ambulanceOperatorUser.id,
       city: 'Hyderabad',
       vehicleType: 'ALS',
+      capabilitiesJson: JSON.stringify(['ALS', 'Ventilator', 'Defibrillator', 'Central Oxygen', 'Cardiac Monitor']),
       lat: 17.419,
       lng: 78.442,
+      gpsAccuracyM: 12,
+      lastGpsAt: new Date(),
+      isOnline: true,
+      isSynthetic: true,
       status: 'AVAILABLE',
     },
   });
+
+  await prisma.ambulance.upsert({
+    where: { vehicleNumber: 'TS-09-EM-1083' },
+    update: {
+      providerId: providerHyd.id,
+      driverId: drv3.id,
+      operatorUserId: ambulanceOperatorUser.id,
+      capabilitiesJson: JSON.stringify(['CARDIAC', 'Primary PCI Telemetry', 'Defibrillator', 'Ventilator', 'Syringe Pump']),
+      isOnline: true,
+      isSynthetic: true,
+      gpsAccuracyM: 15,
+      lastGpsAt: new Date(),
+    },
+    create: {
+      vehicleNumber: 'TS-09-EM-1083',
+      driverName: 'Kiran Naik',
+      driverPhone: '+91 98480 10803',
+      hospitalId: hospital1.id,
+      providerId: providerHyd.id,
+      driverId: drv3.id,
+      operatorUserId: ambulanceOperatorUser.id,
+      city: 'Hyderabad',
+      vehicleType: 'CARDIAC',
+      capabilitiesJson: JSON.stringify(['CARDIAC', 'Primary PCI Telemetry', 'Defibrillator', 'Ventilator', 'Syringe Pump']),
+      lat: 17.4325,
+      lng: 78.4071,
+      gpsAccuracyM: 15,
+      lastGpsAt: new Date(),
+      isOnline: true,
+      isSynthetic: true,
+      status: 'AVAILABLE',
+    },
+  });
+
+  await prisma.ambulance.upsert({
+    where: { vehicleNumber: 'TS-09-EM-1084' },
+    update: {
+      providerId: providerHyd.id,
+      driverId: drv4.id,
+      operatorUserId: ambulanceOperatorUser.id,
+      capabilitiesJson: JSON.stringify(['BLS', 'Oxygen Cylinder', 'First Aid Kit', 'Spine Board']),
+      isOnline: true,
+      isSynthetic: true,
+      gpsAccuracyM: 18,
+      lastGpsAt: new Date(),
+    },
+    create: {
+      vehicleNumber: 'TS-09-EM-1084',
+      driverName: 'Mahesh Reddy',
+      driverPhone: '+91 98480 10804',
+      hospitalId: hospital1.id,
+      providerId: providerHyd.id,
+      driverId: drv4.id,
+      operatorUserId: ambulanceOperatorUser.id,
+      city: 'Hyderabad',
+      vehicleType: 'BLS',
+      capabilitiesJson: JSON.stringify(['BLS', 'Oxygen Cylinder', 'First Aid Kit', 'Spine Board']),
+      lat: 17.3951,
+      lng: 78.4712,
+      gpsAccuracyM: 18,
+      lastGpsAt: new Date(),
+      isOnline: true,
+      isSynthetic: true,
+      status: 'AVAILABLE',
+    },
+  });
+
   await prisma.ambulance.upsert({
     where: { vehicleNumber: 'KA-01-EM-1082' },
-    update: {},
+    update: {
+      providerId: providerBlr.id,
+      driverId: drv2.id,
+      operatorUserId: ambulanceOperatorUser.id,
+      capabilitiesJson: JSON.stringify(['CARDIAC', 'Ventilator', 'Defibrillator', 'Oxygen']),
+      isOnline: true,
+      isSynthetic: true,
+      gpsAccuracyM: 14,
+      lastGpsAt: new Date(),
+    },
     create: {
       vehicleNumber: 'KA-01-EM-1082',
       driverName: 'Suresh Gowda',
       driverPhone: '+91 98450 10802',
+      hospitalId: hospital2.id,
+      providerId: providerBlr.id,
+      driverId: drv2.id,
+      operatorUserId: ambulanceOperatorUser.id,
       city: 'Bengaluru',
       vehicleType: 'CARDIAC',
+      capabilitiesJson: JSON.stringify(['CARDIAC', 'Ventilator', 'Defibrillator', 'Oxygen']),
       lat: 12.9716,
       lng: 77.5946,
+      gpsAccuracyM: 14,
+      lastGpsAt: new Date(),
+      isOnline: true,
+      isSynthetic: true,
       status: 'AVAILABLE',
     },
   });
+
+  const erUnitSeeds = [
+    {
+      hospitalId: hospital1.id,
+      hospitalName: hospital1.name,
+      city: hospital1.city,
+      traumaLevel: 'LEVEL_1',
+      capabilitiesJson: JSON.stringify(['TRAUMA_ACCIDENT', 'CARDIAC', 'STROKE', 'RESPIRATORY', 'GENERAL_EMERGENCY', 'Primary PCI Cath Lab', 'Neuro Trauma ICU']),
+      erBedsAvailable: 14,
+      icuBedsAvailable: 8,
+      ventilatorsFree: 6,
+      edDirectPhone: '+91 40 2345 1081',
+    },
+    {
+      hospitalId: hospital2.id,
+      hospitalName: hospital2.name,
+      city: hospital2.city,
+      traumaLevel: 'CARDIAC_CENTER',
+      capabilitiesJson: JSON.stringify(['CARDIAC', 'STROKE', 'RESPIRATORY', 'GENERAL_EMERGENCY', 'Primary PCI Cath Lab', 'ECMO']),
+      erBedsAvailable: 10,
+      icuBedsAvailable: 5,
+      ventilatorsFree: 4,
+      edDirectPhone: '+91 80 2630 1066',
+    },
+    {
+      hospitalId: hospital3.id,
+      hospitalName: hospital3.name,
+      city: hospital3.city,
+      traumaLevel: 'LEVEL_1',
+      capabilitiesJson: JSON.stringify(['TRAUMA_ACCIDENT', 'CARDIAC', 'STROKE', 'OBSTETRIC', 'GENERAL_EMERGENCY', 'Stroke Thrombolysis']),
+      erBedsAvailable: 18,
+      icuBedsAvailable: 12,
+      ventilatorsFree: 7,
+      edDirectPhone: '+91 124 496 2299',
+    },
+    {
+      hospitalId: hospital4.id,
+      hospitalName: hospital4.name,
+      city: hospital4.city,
+      traumaLevel: 'LEVEL_2',
+      capabilitiesJson: JSON.stringify(['RESPIRATORY', 'GENERAL_EMERGENCY', 'Oncology Acute Triage']),
+      erBedsAvailable: 6,
+      icuBedsAvailable: 3,
+      ventilatorsFree: 2,
+      edDirectPhone: '+91 22 2417 7108',
+    },
+    {
+      hospitalId: hospital5.id,
+      hospitalName: hospital5.name,
+      city: hospital5.city,
+      traumaLevel: 'LEVEL_2',
+      capabilitiesJson: JSON.stringify(['TRAUMA_ACCIDENT', 'CARDIAC', 'GENERAL_EMERGENCY', 'Ortho Trauma Bay']),
+      erBedsAvailable: 9,
+      icuBedsAvailable: 4,
+      ventilatorsFree: 3,
+      edDirectPhone: '+91 832 245 4108',
+    },
+  ];
+  for (const unit of erUnitSeeds) {
+    await prisma.hospitalEmergencyUnit.upsert({
+      where: { hospitalId: unit.hospitalId },
+      update: unit,
+      create: { ...unit, isVerifiedReceiving: true, isAcceptingDiversion: true },
+    });
+  }
+
+  const existingContacts = await prisma.emergencyContact.count({ where: { userId: patient1User.id } });
+  if (existingContacts === 0) {
+    await prisma.emergencyContact.createMany({
+      data: [
+        {
+          userId: patient1User.id,
+          name: 'Kavitha Reddy',
+          relationship: 'Spouse',
+          phone: '+91 98765 43219',
+          email: 'kavitha.reddy@bharathealth.in',
+          notifyOnSos: true,
+        },
+        {
+          userId: patient1User.id,
+          name: 'Narayana Reddy',
+          relationship: 'Father',
+          phone: '+91 98765 43228',
+          notifyOnSos: true,
+        },
+      ],
+    });
+  }
 
   const bb1 = await prisma.bloodBank.upsert({
     where: { licenseNumber: 'SBTC-TS-HYD-001' },

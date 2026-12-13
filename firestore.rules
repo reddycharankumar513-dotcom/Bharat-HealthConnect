@@ -1,0 +1,142 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function userRole() {
+      return isAuthenticated() && request.auth.token.role != null
+        ? request.auth.token.role
+        : '';
+    }
+
+    function isDispatcherOrAdmin() {
+      return userRole() in ['CENTRAL_ADMIN', 'HOSPITAL_ADMIN', 'DISPATCHER'];
+    }
+
+    function isAmbulanceOperator() {
+      return userRole() in ['AMBULANCE_OPERATOR', 'CENTRAL_ADMIN', 'HOSPITAL_ADMIN'];
+    }
+
+    function isHospitalEmergencyStaff() {
+      return userRole() in ['HOSPITAL_ADMIN', 'HOSPITAL_RECEPTIONIST', 'DOCTOR', 'NURSE', 'HOSPITAL_STAFF', 'CENTRAL_ADMIN'];
+    }
+
+    // 1. emergencyRequests: Patients/requesters may read their own request or by matching token via server-signed custom claims; dispatchers/operators read active alerts.
+    match /emergencyRequests/{requestId} {
+      allow read: if isAuthenticated() && (
+        resource.data.userId == request.auth.uid ||
+        isAmbulanceOperator() ||
+        isHospitalEmergencyStaff() ||
+        isDispatcherOrAdmin()
+      );
+      allow create: if false; // Created strictly via verified backend API / server timestamp (prevents spoofing priority or bypassing audit log)
+      allow update: if isDispatcherOrAdmin() || (
+        isAmbulanceOperator() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state', 'updatedAt'])
+      );
+      allow delete: if false; // Never delete emergency logs
+    }
+
+    // 2. ambulanceProviders: Public can view verified provider summaries; only admins modify
+    match /ambulanceProviders/{providerId} {
+      allow read: if true;
+      allow write: if isDispatcherOrAdmin();
+    }
+
+    // 3. ambulances: Verified fleet status readable by operators/dispatchers
+    match /ambulances/{ambulanceId} {
+      allow read: if isAmbulanceOperator() || isDispatcherOrAdmin();
+      allow update: if isDispatcherOrAdmin() || (
+        isAmbulanceOperator() &&
+        resource.data.operatorUserId == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'isOnline', 'lat', 'lng', 'gpsAccuracyM', 'lastGpsAt', 'updatedAt'])
+      );
+      allow create, delete: if userRole() == 'CENTRAL_ADMIN';
+    }
+
+    // 4. ambulanceDrivers: Protected PII; operators read own profile, dispatchers read assigned driver
+    match /ambulanceDrivers/{driverId} {
+      allow read: if isAuthenticated() && (
+        resource.data.userId == request.auth.uid ||
+        isDispatcherOrAdmin()
+      );
+      allow write: if isDispatcherOrAdmin();
+    }
+
+    // 5. ambulanceLocations: Real-time telemetry while ACTIVE only; backend clears/stops on trip completion
+    match /ambulanceLocations/{ambulanceId} {
+      allow read: if isAuthenticated() && (
+        isDispatcherOrAdmin() ||
+        isAmbulanceOperator() ||
+        resource.data.authorizedPatientUid == request.auth.uid
+      );
+      allow write: if isDispatcherOrAdmin() || (
+        isAmbulanceOperator() &&
+        resource.data.operatorUserId == request.auth.uid
+      );
+    }
+
+    // 6. dispatchAttempts: Targeted to operatorUserId or dispatcher
+    match /dispatchAttempts/{attemptId} {
+      allow read: if isAuthenticated() && (
+        resource.data.operatorUserId == request.auth.uid ||
+        isDispatcherOrAdmin()
+      );
+      allow write: if false; // Atomic backend transaction handles ACCEPT/DECLINE/ESCALATION
+    }
+
+    // 7. ambulanceAssignments: Immutable assignment binding (backend transaction only)
+    match /ambulanceAssignments/{assignmentId} {
+      allow read: if isAuthenticated() && (
+        resource.data.patientUid == request.auth.uid ||
+        resource.data.operatorUserId == request.auth.uid ||
+        isHospitalEmergencyStaff() ||
+        isDispatcherOrAdmin()
+      );
+      allow write: if false; // Strictly created via Firestore/Prisma atomic transaction
+    }
+
+    // 8. ambulanceTrips: Live trip milestone progression
+    match /ambulanceTrips/{tripId} {
+      allow read: if isAuthenticated() && (
+        resource.data.patientUid == request.auth.uid ||
+        resource.data.operatorUserId == request.auth.uid ||
+        isHospitalEmergencyStaff() ||
+        isDispatcherOrAdmin()
+      );
+      allow write: if false; // Enforced state transitions via backend service
+    }
+
+    // 9. emergencyContacts: Strictly private to the owner user
+    match /emergencyContacts/{contactId} {
+      allow read, write: if isAuthenticated() && resource.data.userId == request.auth.uid;
+      allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid;
+    }
+
+    // 10. hospitalEmergencyUnits: Capability & trauma readiness directory
+    match /hospitalEmergencyUnits/{unitId} {
+      allow read: if true;
+      allow update: if isHospitalEmergencyStaff();
+      allow create, delete: if isDispatcherOrAdmin();
+    }
+
+    // 11. emergencyNotifications: Target recipient only
+    match /emergencyNotifications/{notificationId} {
+      allow read: if isAuthenticated() && (
+        resource.data.recipientUserId == request.auth.uid ||
+        isDispatcherOrAdmin()
+      );
+      allow write: if false;
+    }
+
+    // 12. emergencyAuditLogs: Append-only immutable audit trail, admin read only
+    match /emergencyAuditLogs/{logId} {
+      allow read: if isDispatcherOrAdmin();
+      allow write: if false;
+    }
+  }
+}

@@ -89,6 +89,9 @@ import { SmartQueuePage } from './pages/hospital/SmartQueuePage';
 import { OperationTheatrePage } from './pages/hospital/OperationTheatrePage';
 import { PharmacyAdminDashboard } from './pages/pharmacy/PharmacyAdminDashboard';
 import { AmbulanceOperatorDashboard } from './pages/emergency/AmbulanceOperatorDashboard';
+import { LiveEmergencyTrackerPage } from './pages/emergency/LiveEmergencyTrackerPage';
+import { EmergencyControlRoomPage } from './pages/emergency/EmergencyControlRoomPage';
+import { GlobalSosWidget } from './components/emergency/GlobalSosWidget';
 import { BloodBankDashboard } from './pages/bloodbank/BloodBankDashboard';
 import { InsuranceAdminDashboard } from './pages/insurance/InsuranceAdminDashboard';
 
@@ -96,12 +99,15 @@ export const App: React.FC = () => {
   return (
     <AppProvider>
       <BrowserRouter>
+        <GlobalSosWidget />
         <Routes>
           {/* Public Views */}
           <Route element={<PublicShell />}>
             <Route path="/" element={<LandingPage />} />
             <Route path="/roles" element={<RoleSelectorPage />} />
             <Route path="/emergency" element={<EmergencyPage />} />
+            <Route path="/emergency/track/:sosRef" element={<LiveEmergencyTrackerPage />} />
+            <Route path="/emergency/share/:token" element={<LiveEmergencyTrackerPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
@@ -176,6 +182,7 @@ export const App: React.FC = () => {
             <Route path="/receptionist" element={<ProtectedRoute allowedRoles={['receptionist', 'hospital', 'staff']}><ReceptionistDashboard /></ProtectedRoute>} />
             <Route path="/nurse" element={<ProtectedRoute allowedRoles={['nurse', 'hospital', 'doctor']}><NurseDashboard /></ProtectedRoute>} />
             <Route path="/ambulance" element={<ProtectedRoute allowedRoles={['ambulance']}><AmbulanceOperatorDashboard /></ProtectedRoute>} />
+            <Route path="/emergency/control-room" element={<ProtectedRoute allowedRoles={['admin', 'hospital', 'ambulance', 'receptionist', 'staff']}><EmergencyControlRoomPage /></ProtectedRoute>} />
             <Route path="/blood-bank" element={<ProtectedRoute allowedRoles={['blood_bank']}><BloodBankDashboard /></ProtectedRoute>} />
             <Route path="/insurance" element={<ProtectedRoute allowedRoles={['insurance']}><InsuranceAdminDashboard /></ProtectedRoute>} />
 

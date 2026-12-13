@@ -606,24 +606,21 @@ export async function executeApprovedAction(approvalId: string, user: AuthUser):
     }
 
     case 'DISPATCH_EMERGENCY': {
-      const available = await prisma.ambulance.findFirst({ where: { status: 'AVAILABLE' } });
-      if (available) {
-        await prisma.ambulance.update({ where: { id: available.id }, data: { status: 'EN_ROUTE' } });
-      }
-      const sosRef = `SOS-AI-${Date.now().toString().slice(-6)}`;
-      const sos = await prisma.emergencyRequest.create({
-        data: {
-          sosRef,
-          callerName: user.fullName,
-          callerPhone: payload.phone || '+91 98000 00108',
-          pickupAddress: payload.pickupAddress || 'Emergency GPS Location',
-          ambulanceId: available?.id || null,
-          severity: 'CRITICAL',
-          status: 'DISPATCHED',
-          paymentBlocked: false,
-        },
+      const { initiateEmergencySos } = await import('../services/emergencyDispatch.js');
+      const result = await initiateEmergencySos({
+        callerName: user.fullName,
+        callerPhone: payload.phone || '+91 98000 00108',
+        userId: user.id,
+        pickupAddress: payload.pickupAddress || 'Emergency GPS Location',
+        severity: 'CRITICAL',
+        skipCancelGrace: true,
       });
-      executionResult = { sosRef: sos.sosRef, ambulance: available?.vehicleNumber || '108 Dispatch Queue', paymentBlocked: false };
+      executionResult = {
+        sosRef: result.request?.sosRef,
+        state: result.request?.state,
+        trackingPath: `/emergency/track/${result.request?.sosRef}`,
+        paymentBlocked: false,
+      };
       break;
     }
 

@@ -22,6 +22,7 @@ import {
   Search
 } from 'lucide-react';
 import { LanguageSelector } from './LanguageSelector';
+import { triggerOpenSosModal } from '../emergency/GlobalSosWidget';
 
 export const Navbar: React.FC = () => {
   const { currentRole, authUser, isAuthenticated, logout, notifications, markAsRead, markAllAsRead, setIsAiModalOpen } = useApp();
@@ -94,14 +95,17 @@ export const Navbar: React.FC = () => {
 
           {/* Right Action Icons & Controls */}
           <div className="flex items-center gap-2 sm:gap-3">
-            {/* Emergency Hotline Button */}
-            <Link
-              to="/emergency"
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition-colors shadow-xs"
+            {/* Prominent Red Emergency SOS Trigger (Desktop + Mobile, Zero Login/Payment Gate) */}
+            <button
+              type="button"
+              onClick={triggerOpenSosModal}
+              aria-label="Activate Emergency SOS Dispatch"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black bg-rose-600 text-white border border-rose-700 hover:bg-rose-700 transition-colors shadow-xs"
             >
-              <span className="w-2 h-2 rounded-full bg-rose-600 animate-pulse" />
-              <span>Emergency 112 / 108</span>
-            </Link>
+              <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
+              <span>SOS</span>
+              <span className="hidden md:inline">112 / 108</span>
+            </button>
 
             {/* AI Assistant Button */}
             <button

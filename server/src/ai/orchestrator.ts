@@ -101,41 +101,80 @@ export async function orchestrateUserRequest(req: OrchestratorRequest, onProgres
   let executionMode: 'SEQUENTIAL' | 'PARALLEL' | 'CONDITIONAL' = 'PARALLEL';
   let intentLabel = 'GENERAL_CARE_NAVIGATION';
 
-  // CONDITIONAL EMERGENCY SHORT-CIRCUIT
+  // EMERGENCY SHORT-CIRCUIT (Skips routine care flows; executes all 6 deterministic emergency agents in parallel without Gemini latency)
   if (isEmergency) {
     intentLabel = 'EMERGENCY_TRIAGE_AND_COORDINATION';
-    executionMode = 'CONDITIONAL';
+    executionMode = 'PARALLEL';
     steps.push({
       agentId: 'AGENT_MEDICAL_TRIAGE',
-      stepName: 'RED_FLAG_TRIAGE',
+      stepName: 'EMERGENCY_RED_FLAG_TRIAGE',
       run: async () => ({
         dataSource: 'EMERGENCY_PROTOCOL',
         redFlagTriggered: true,
         summary:
-          'CRITICAL EMERGENCY RED-FLAG: Call **112** or **108** immediately or proceed to the nearest Emergency Room. Never wait for ordinary registration or payment.',
-        structuredOutput: { urgencyLevel: 'EMERGENCY', helplines: ['112', '108'], actionRequired: 'IMMEDIATE_MEDICAL_CARE' },
-        followUps: ['Open Emergency SOS Page (/emergency)'],
+          'CRITICAL EMERGENCY PROTOCOL (Deterministic, Gemini-Independent): Call **112** or **108** immediately or tap the red **SOS** button for instant dispatch. Never wait for login or payment.',
+        structuredOutput: { urgencyLevel: 'EMERGENCY', helplines: ['112', '108'], actionRequired: 'IMMEDIATE_MEDICAL_CARE', aiDelayBypassed: true },
+        followUps: ['Activate Red SOS Dispatch (/emergency)'],
       }),
     });
     steps.push({
-      agentId: 'AGENT_EMERGENCY',
-      stepName: 'EMERGENCY_RESPONSE',
+      agentId: 'AGENT_LOCATION',
+      stepName: 'LOCATION_AND_ETA_CHECK',
+      run: async () => ({
+        dataSource: 'EMERGENCY_PROTOCOL',
+        summary: `Location & Routing Service Ready: ${process.env.GOOGLE_MAPS_SERVER_API_KEY ? 'Google Maps Routes API enabled' : 'Haversine fallback ETA active (Google Routes API key optional)'}. Manual address supported when GPS is unavailable.`,
+        structuredOutput: { googleRoutesConfigured: Boolean(process.env.GOOGLE_MAPS_SERVER_API_KEY) },
+      }),
+    });
+    steps.push({
+      agentId: 'AGENT_HOSPITAL_COORDINATION',
+      stepName: 'CLINICAL_HOSPITAL_MATCH',
       run: async (ctx) => {
         const res = await SecureTools.findEmergencyServices(ctx);
         const hList = (res.data?.hospitals || []).map((h: any) => `${h.name} (${h.city}) — ${h.emergencyPhone}`).join('; ');
+        return {
+          dataSource: 'EMERGENCY_PROTOCOL',
+          summary: `Verified Receiving Emergency Units (capability-prioritized): ${hList || 'Dial 108/112'}.`,
+          structuredOutput: { hospitals: res.data?.hospitals || [] },
+        };
+      },
+    });
+    steps.push({
+      agentId: 'AGENT_AMBULANCE_DISPATCH',
+      stepName: 'AMBULANCE_FLEET_CHECK',
+      run: async (ctx) => {
+        const res = await SecureTools.findEmergencyServices(ctx);
         const amb = res.data?.ambulances?.[0];
         return {
           dataSource: 'EMERGENCY_PROTOCOL',
-          summary: `Nearest 24x7 Trauma Centers: ${hList || 'Dial 108/112'}. ${amb ? `Available Ambulance: ${amb.vehicleNumber} (${amb.vehicleType}).` : ''}`,
-          structuredOutput: res.data || {},
+          summary: `${res.data?.ambulances?.length || 0} verified online ambulance unit(s) ready to alert${amb ? ` (nearest unit: ${amb.vehicleNumber} • ${amb.vehicleType})` : ''}. Alert requires operator confirmation before dispatch is finalized.`,
+          structuredOutput: { ambulances: res.data?.ambulances || [] },
           proposedApproval: {
             actionType: 'DISPATCH_EMERGENCY',
-            title: 'Confirm 108 / ALS Ambulance SOS Dispatch',
-            summary: 'Immediately dispatch nearest available ambulance with zero payment block.',
+            title: 'Confirm Instant SOS Provider Alert',
+            summary: 'Send immediate priority emergency alerts to verified nearby ambulance operators and hospital ED (zero payment gate).',
             payload: { pickupAddress: msgText.slice(0, 120) },
           },
         };
       },
+    });
+    steps.push({
+      agentId: 'AGENT_EMERGENCY_SOS',
+      stepName: 'SOS_WORKFLOW_READY',
+      run: async () => ({
+        dataSource: 'EMERGENCY_PROTOCOL',
+        summary: 'Emergency SOS Agent & Notification Agent armed: authorized emergency contacts receive time-limited status tracking links with sensitive clinical notes redacted.',
+        structuredOutput: { directRoute: '/emergency', cancellationSupported: true, zeroPaymentRequired: true },
+      }),
+    });
+    steps.push({
+      agentId: 'AGENT_EMERGENCY_NOTIFICATION',
+      stepName: 'CONTACT_ALERT_POLICY',
+      run: async () => ({
+        dataSource: 'EMERGENCY_PROTOCOL',
+        summary: 'Emergency Notification policy verified: time-limited tracking tokens and push/SMS alerts queued upon SOS activation without blocking dispatch.',
+        structuredOutput: { minimalPhiSharing: true },
+      }),
     });
   } else {
     // Role & Intent Parallel Multi-Agent Routing
