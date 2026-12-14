@@ -1,5 +1,5 @@
 import { Router, Response } from 'express';
-import { prisma } from '../db.js';
+import { db } from '../db.js';
 import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 
 const router = Router();
@@ -9,7 +9,7 @@ const router = Router();
 // ==========================================
 router.get('/phr', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const patient = await prisma.patientProfile.findUnique({
+    const patient = await db.patientProfile.findUnique({
       where: { userId: req.user!.id },
       include: {
         user: { select: { id: true, fullName: true, email: true, phone: true, abhaId: true, city: true, state: true } },
@@ -51,7 +51,7 @@ router.get('/phr', authenticateToken, async (req: AuthenticatedRequest, res: Res
 // Add personal medical record (patient upload / external summary)
 router.post('/phr', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const patient = await prisma.patientProfile.findUnique({ where: { userId: req.user!.id } });
+    const patient = await db.patientProfile.findUnique({ where: { userId: req.user!.id } });
     if (!patient) {
       res.status(403).json({ success: false, message: 'Patient profile required.' });
       return;
@@ -61,7 +61,7 @@ router.post('/phr', authenticateToken, async (req: AuthenticatedRequest, res: Re
       res.status(400).json({ success: false, message: 'Record title and clinical summary are required.' });
       return;
     }
-    const record = await prisma.medicalRecord.create({
+    const record = await db.medicalRecord.create({
       data: {
         patientId: patient.id,
         recordType: recordType || 'CLINICAL_NOTE',
@@ -85,7 +85,7 @@ router.post('/phr', authenticateToken, async (req: AuthenticatedRequest, res: Re
 router.get('/patient/:patientId', authenticateToken, requireRole(['DOCTOR'], { allowCentralAdmin: false }), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { patientId } = req.params;
-    const patient = await prisma.patientProfile.findUnique({
+    const patient = await db.patientProfile.findUnique({
       where: { id: patientId },
       include: {
         user: { select: { id: true, fullName: true, abhaId: true, city: true, state: true } },
@@ -101,7 +101,7 @@ router.get('/patient/:patientId', authenticateToken, requireRole(['DOCTOR'], { a
       return;
     }
 
-    const consent = await prisma.consentRecord.findFirst({
+    const consent = await db.consentRecord.findFirst({
       where: {
         patientId: patient.userId,
         doctorId: req.user!.id,
@@ -118,7 +118,7 @@ router.get('/patient/:patientId', authenticateToken, requireRole(['DOCTOR'], { a
     }
 
     // Patient-visible access audit trail
-    await prisma.recordAccessAudit.create({
+    await db.recordAccessAudit.create({
       data: {
         patientId: patient.id,
         accessedByUserId: req.user!.id,
@@ -143,7 +143,7 @@ router.get('/patient/:patientId', authenticateToken, requireRole(['DOCTOR'], { a
 router.get('/consent', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const [consents, doctors] = await Promise.all([
-      prisma.consentRecord.findMany({
+      db.consentRecord.findMany({
         where: { patientId: req.user!.id },
         include: {
           doctor: {
@@ -156,7 +156,7 @@ router.get('/consent', authenticateToken, async (req: AuthenticatedRequest, res:
         },
         orderBy: { grantedAt: 'desc' }
       }),
-      prisma.doctorProfile.findMany({
+      db.doctorProfile.findMany({
         where: { verified: true },
         include: {
           user: { select: { id: true, fullName: true } },
@@ -179,7 +179,7 @@ router.post('/consent', authenticateToken, async (req: AuthenticatedRequest, res
       return;
     }
 
-    const existing = await prisma.consentRecord.findFirst({
+    const existing = await db.consentRecord.findFirst({
       where: { patientId: req.user!.id, doctorId: doctorUserId, status: 'ACTIVE' }
     });
     if (existing) {
@@ -187,7 +187,7 @@ router.post('/consent', authenticateToken, async (req: AuthenticatedRequest, res
       return;
     }
 
-    const consent = await prisma.consentRecord.create({
+    const consent = await db.consentRecord.create({
       data: {
         patientId: req.user!.id,
         doctorId: doctorUserId,
@@ -205,13 +205,13 @@ router.post('/consent', authenticateToken, async (req: AuthenticatedRequest, res
 
 router.patch('/consent/:id/revoke', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const existing = await prisma.consentRecord.findUnique({ where: { id: req.params.id } });
+    const existing = await db.consentRecord.findUnique({ where: { id: req.params.id } });
     if (!existing || existing.patientId !== req.user!.id) {
       res.status(404).json({ success: false, message: 'Consent record not found.' });
       return;
     }
 
-    const updated = await prisma.consentRecord.update({
+    const updated = await db.consentRecord.update({
       where: { id: existing.id },
       data: { status: 'REVOKED', revokedAt: new Date() }
     });

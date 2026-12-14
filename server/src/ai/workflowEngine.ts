@@ -1,5 +1,5 @@
 import { v4 as uuidv4 } from 'uuid';
-import { prisma } from '../db.js';
+import { db } from '../db.js';
 import { AuthUser } from '../middleware/auth.js';
 import { getAgentById } from './agentRegistry.js';
 import { ToolExecutionContext } from './secureTools.js';
@@ -57,7 +57,7 @@ export async function executeAgentStep(
   const spec = getAgentById(def.agentId);
   const timeoutMs = spec?.timeoutMs || 6000;
 
-  const task = await prisma.aIAgentTask.create({
+  const task = await db.aIAgentTask.create({
     data: {
       workflowRunId,
       agentId: def.agentId,
@@ -67,7 +67,7 @@ export async function executeAgentStep(
     },
   });
 
-  const stepRow = await prisma.aIWorkflowStep.create({
+  const stepRow = await db.aIWorkflowStep.create({
     data: {
       workflowRunId,
       stepOrder,
@@ -83,7 +83,7 @@ export async function executeAgentStep(
 
   while (attempt < 2) {
     attempt++;
-    const execRow = await prisma.aIAgentExecution.create({
+    const execRow = await db.aIAgentExecution.create({
       data: {
         taskId: task.id,
         agentId: def.agentId,
@@ -97,19 +97,19 @@ export async function executeAgentStep(
       const durationMs = Date.now() - startedAt;
 
       await Promise.all([
-        prisma.aIAgentExecution.update({
+        db.aIAgentExecution.update({
           where: { id: execRow.id },
           data: { status: 'COMPLETED', durationMs },
         }),
-        prisma.aIAgentTask.update({
+        db.aIAgentTask.update({
           where: { id: task.id },
           data: { status: 'COMPLETED', outputSummaryJson: JSON.stringify({ dataSource: result.dataSource }) },
         }),
-        prisma.aIWorkflowStep.update({
+        db.aIWorkflowStep.update({
           where: { id: stepRow.id },
           data: { status: 'COMPLETED', outputJson: JSON.stringify({ summary: result.summary.slice(0, 240) }) },
         }),
-        prisma.aIUsageRecord.create({
+        db.aIUsageRecord.create({
           data: {
             workflowRunId,
             userId: user.id,
@@ -126,7 +126,7 @@ export async function executeAgentStep(
 
       let approvalId: string | undefined;
       if (result.proposedApproval) {
-        const appr = await prisma.aIApproval.create({
+        const appr = await db.aIApproval.create({
           data: {
             workflowRunId,
             conversationId,
@@ -160,7 +160,7 @@ export async function executeAgentStep(
       lastErr = err;
       const isTimeout = String(err?.message || '').startsWith('TIMEOUT:');
       const durationMs = Date.now() - startedAt;
-      await prisma.aIAgentExecution.update({
+      await db.aIAgentExecution.update({
         where: { id: execRow.id },
         data: { status: isTimeout ? 'TIMED_OUT' : 'FAILED', durationMs, errorMessage: String(err?.message || 'Error').slice(0, 200) },
       });
@@ -171,8 +171,8 @@ export async function executeAgentStep(
   const durationMs = Date.now() - startedAt;
   const timedOut = String(lastErr?.message || '').startsWith('TIMEOUT:');
   await Promise.all([
-    prisma.aIAgentTask.update({ where: { id: task.id }, data: { status: timedOut ? 'TIMED_OUT' : 'FAILED' } }),
-    prisma.aIWorkflowStep.update({ where: { id: stepRow.id }, data: { status: 'FAILED' } }),
+    db.aIAgentTask.update({ where: { id: task.id }, data: { status: timedOut ? 'TIMED_OUT' : 'FAILED' } }),
+    db.aIWorkflowStep.update({ where: { id: stepRow.id }, data: { status: 'FAILED' } }),
   ]);
 
   return {
@@ -197,7 +197,7 @@ export async function runMultiAgentWorkflow(params: {
   steps: AgentStepDefinition[];
 }): Promise<{ workflowRunId: string; outcomes: WorkflowStepOutcome[] }> {
   const idem = params.idempotencyKey || `wf_${uuidv4()}`;
-  const workflowRun = await prisma.aIWorkflowRun.create({
+  const workflowRun = await db.aIWorkflowRun.create({
     data: {
       conversationId: params.conversationId,
       userId: params.user.id,
@@ -230,7 +230,7 @@ export async function runMultiAgentWorkflow(params: {
   }
 
   const hasPendingApproval = outcomes.some((o) => Boolean(o.approvalId));
-  await prisma.aIWorkflowRun.update({
+  await db.aIWorkflowRun.update({
     where: { id: workflowRun.id },
     data: {
       status: hasPendingApproval ? 'AWAITING_APPROVAL' : 'COMPLETED',

@@ -1,17 +1,17 @@
 import { Router, Response } from 'express';
-import { prisma } from '../db.js';
+import { db } from '../db.js';
 import { authenticateToken, AuthenticatedRequest } from '../middleware/auth.js';
 
 // 1. Home Healthcare Router
 export const homeCareRouter = Router();
 
 homeCareRouter.get('/offerings', async (_req, res): Promise<void> => {
-  const offerings = await prisma.homeServiceOffering.findMany({ where: { available: true } });
+  const offerings = await db.homeServiceOffering.findMany({ where: { available: true } });
   res.json({ success: true, offerings });
 });
 
 homeCareRouter.get('/bookings', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  const bookings = await prisma.homeServiceBooking.findMany({
+  const bookings = await db.homeServiceBooking.findMany({
     where: req.user!.role === 'CENTRAL_ADMIN' ? {} : { userId: req.user!.id },
     orderBy: { createdAt: 'desc' },
   });
@@ -21,15 +21,15 @@ homeCareRouter.get('/bookings', authenticateToken, async (req: AuthenticatedRequ
 homeCareRouter.post('/bookings', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { offeringId, scheduledDate, scheduledTime, address } = req.body;
-    const offering = await prisma.homeServiceOffering.findUnique({ where: { id: offeringId } });
+    const offering = await db.homeServiceOffering.findUnique({ where: { id: offeringId } });
     if (!offering) {
       res.status(404).json({ success: false, message: 'Home healthcare offering not found.' });
       return;
     }
-    const patient = await prisma.patientProfile.findUnique({ where: { userId: req.user!.id } });
+    const patient = await db.patientProfile.findUnique({ where: { userId: req.user!.id } });
     const bookingRef = `HOME-${Date.now().toString().slice(-6)}`;
 
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await db.$transaction(async (tx) => {
       let invoiceId: string | null = null;
       if (patient) {
         const invCount = await tx.invoice.count();
@@ -91,7 +91,7 @@ rentalsRouter.get('/catalog', (_req, res) => {
 });
 
 rentalsRouter.get('/', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  const rentals = await prisma.equipmentRental.findMany({
+  const rentals = await db.equipmentRental.findMany({
     where: req.user!.role === 'CENTRAL_ADMIN' ? {} : { userId: req.user!.id },
     orderBy: { createdAt: 'desc' },
   });
@@ -103,10 +103,10 @@ rentalsRouter.post('/', authenticateToken, async (req: AuthenticatedRequest, res
     const { equipmentName, category, dailyRateINR, depositINR, daysRequested, deliveryAddress } = req.body;
     const days = Math.max(1, parseInt(String(daysRequested || 7), 10));
     const totalAmount = Math.round(Number(dailyRateINR) * days * 100) / 100;
-    const patient = await prisma.patientProfile.findUnique({ where: { userId: req.user!.id } });
+    const patient = await db.patientProfile.findUnique({ where: { userId: req.user!.id } });
     const rentalRef = `RNT-${Date.now().toString().slice(-6)}`;
 
-    const rental = await prisma.$transaction(async (tx) => {
+    const rental = await db.$transaction(async (tx) => {
       let invoiceId: string | null = null;
       if (patient) {
         const invCount = await tx.invoice.count();
@@ -157,14 +157,14 @@ export const vaccinationsRouter = Router();
 
 vaccinationsRouter.get('/centers', async (_req, res): Promise<void> => {
   const [centers, schedules] = await Promise.all([
-    prisma.vaccinationCenter.findMany(),
-    prisma.vaccinationSchedule.findMany(),
+    db.vaccinationCenter.findMany(),
+    db.vaccinationSchedule.findMany(),
   ]);
   res.json({ success: true, centers, schedules });
 });
 
 vaccinationsRouter.get('/records', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  const records = await prisma.vaccinationRecord.findMany({
+  const records = await db.vaccinationRecord.findMany({
     where: { userId: req.user!.id },
     orderBy: { createdAt: 'desc' },
   });
@@ -174,9 +174,9 @@ vaccinationsRouter.get('/records', authenticateToken, async (req: AuthenticatedR
 vaccinationsRouter.post('/book', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { recipientName, vaccineName, doseNumber, centerName, vaccinatedDate } = req.body;
-    const patient = await prisma.patientProfile.findUnique({ where: { userId: req.user!.id } });
+    const patient = await db.patientProfile.findUnique({ where: { userId: req.user!.id } });
     const certificateRef = `VAC-BHC-${Date.now().toString().slice(-6)}`;
-    const record = await prisma.vaccinationRecord.create({
+    const record = await db.vaccinationRecord.create({
       data: {
         certificateRef,
         userId: req.user!.id,
@@ -201,8 +201,8 @@ export const familyRouter = Router();
 
 familyRouter.get('/', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const [members, caregivers] = await Promise.all([
-    prisma.familyMember.findMany({ where: { primaryUserId: req.user!.id }, orderBy: { createdAt: 'asc' } }),
-    prisma.caregiverPermission.findMany({ where: { primaryUserId: req.user!.id }, orderBy: { createdAt: 'desc' } }),
+    db.familyMember.findMany({ where: { primaryUserId: req.user!.id }, orderBy: { createdAt: 'asc' } }),
+    db.caregiverPermission.findMany({ where: { primaryUserId: req.user!.id }, orderBy: { createdAt: 'desc' } }),
   ]);
   res.json({ success: true, members, caregivers });
 });
@@ -210,7 +210,7 @@ familyRouter.get('/', authenticateToken, async (req: AuthenticatedRequest, res: 
 familyRouter.post('/members', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { fullName, relationship, ageYears, bloodGroup, abhaId, chronicConditions } = req.body;
-    const member = await prisma.familyMember.create({
+    const member = await db.familyMember.create({
       data: {
         primaryUserId: req.user!.id,
         fullName,
@@ -230,7 +230,7 @@ familyRouter.post('/members', authenticateToken, async (req: AuthenticatedReques
 familyRouter.post('/caregivers', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { caregiverEmail, caregiverName, accessScope } = req.body;
-    const caregiver = await prisma.caregiverPermission.create({
+    const caregiver = await db.caregiverPermission.create({
       data: {
         primaryUserId: req.user!.id,
         caregiverEmail,
@@ -246,7 +246,7 @@ familyRouter.post('/caregivers', authenticateToken, async (req: AuthenticatedReq
 });
 
 familyRouter.patch('/caregivers/:id/revoke', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  await prisma.caregiverPermission.updateMany({
+  await db.caregiverPermission.updateMany({
     where: { id: req.params.id, primaryUserId: req.user!.id },
     data: { status: 'REVOKED' },
   });

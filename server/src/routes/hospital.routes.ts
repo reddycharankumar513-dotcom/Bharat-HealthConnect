@@ -1,5 +1,5 @@
 import { Router, Response } from 'express';
-import { prisma } from '../db.js';
+import { db } from '../db.js';
 import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 
 const router = Router();
@@ -29,7 +29,7 @@ router.get('/directory', async (req, res): Promise<void> => {
       ];
     }
 
-    const hospitals = await prisma.hospital.findMany({
+    const hospitals = await db.hospital.findMany({
       where,
       include: {
         branches: true,
@@ -64,19 +64,19 @@ router.get('/overview', authenticateToken, requireRole(['HOSPITAL_ADMIN', 'HOSPI
       lowStockConsumables,
       staffCount
     ] = await Promise.all([
-      prisma.hospital.findUnique({ where: { id: hospitalId } }),
-      prisma.hospitalBranch.findMany({ where: { hospitalId } }),
-      prisma.hospitalDepartment.findMany({ where: { hospitalId } }),
-      prisma.bed.count({ where: { hospitalId } }),
-      prisma.bed.count({ where: { hospitalId, status: 'OCCUPIED' } }),
-      prisma.bed.count({ where: { hospitalId, bedCategory: 'ICU', status: 'AVAILABLE' } }),
-      prisma.admission.count({ where: { hospitalId, admissionStatus: 'ADMITTED' } }),
-      prisma.queueToken.count({ where: { hospitalId, status: { in: ['WAITING', 'CALLED'] } } }),
-      prisma.surgerySchedule.count({ where: { hospitalId, status: { in: ['SCHEDULED', 'PRE_OP', 'IN_PROGRESS'] } } }),
-      prisma.hospitalComplaint.count({ where: { hospitalId, status: { in: ['OPEN', 'IN_REVIEW', 'ESCALATED'] } } }),
-      prisma.visitorLog.count({ where: { hospitalId, status: 'CHECKED_IN' } }),
-      prisma.consumableItem.count({ where: { hospitalId, status: { in: ['LOW_STOCK', 'OUT_OF_STOCK'] } } }),
-      prisma.hospitalStaff.count({ where: { hospitalId } })
+      db.hospital.findUnique({ where: { id: hospitalId } }),
+      db.hospitalBranch.findMany({ where: { hospitalId } }),
+      db.hospitalDepartment.findMany({ where: { hospitalId } }),
+      db.bed.count({ where: { hospitalId } }),
+      db.bed.count({ where: { hospitalId, status: 'OCCUPIED' } }),
+      db.bed.count({ where: { hospitalId, bedCategory: 'ICU', status: 'AVAILABLE' } }),
+      db.admission.count({ where: { hospitalId, admissionStatus: 'ADMITTED' } }),
+      db.queueToken.count({ where: { hospitalId, status: { in: ['WAITING', 'CALLED'] } } }),
+      db.surgerySchedule.count({ where: { hospitalId, status: { in: ['SCHEDULED', 'PRE_OP', 'IN_PROGRESS'] } } }),
+      db.hospitalComplaint.count({ where: { hospitalId, status: { in: ['OPEN', 'IN_REVIEW', 'ESCALATED'] } } }),
+      db.visitorLog.count({ where: { hospitalId, status: 'CHECKED_IN' } }),
+      db.consumableItem.count({ where: { hospitalId, status: { in: ['LOW_STOCK', 'OUT_OF_STOCK'] } } }),
+      db.hospitalStaff.count({ where: { hospitalId } })
     ]);
 
     res.json({
@@ -110,7 +110,7 @@ router.get('/overview', authenticateToken, requireRole(['HOSPITAL_ADMIN', 'HOSPI
 router.get('/branches', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const hospitalId = resolveHospitalScope(req);
-    const branches = await prisma.hospitalBranch.findMany({ where: { hospitalId }, orderBy: { createdAt: 'asc' } });
+    const branches = await db.hospitalBranch.findMany({ where: { hospitalId }, orderBy: { createdAt: 'asc' } });
     res.json({ success: true, branches });
   } catch {
     res.status(500).json({ success: false, message: 'Failed to load branches.' });
@@ -125,7 +125,7 @@ router.post('/branches', authenticateToken, requireRole(['HOSPITAL_ADMIN']), asy
       res.status(400).json({ success: false, message: 'Branch name, code, address, and phone are required.' });
       return;
     }
-    const branch = await prisma.hospitalBranch.create({
+    const branch = await db.hospitalBranch.create({
       data: { hospitalId, name, code, address, city: city || 'Hyderabad', state: state || 'Telangana', pincode, phone, operatingHours: operatingHours || '24x7' }
     });
     res.status(201).json({ success: true, branch });
@@ -137,8 +137,8 @@ router.post('/branches', authenticateToken, requireRole(['HOSPITAL_ADMIN']), asy
 router.get('/departments', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const hospitalId = resolveHospitalScope(req);
-    const departments = await prisma.hospitalDepartment.findMany({ where: { hospitalId }, orderBy: { name: 'asc' } });
-    const services = await prisma.hospitalServicePricing.findMany({ where: { hospitalId }, orderBy: { department: 'asc' } });
+    const departments = await db.hospitalDepartment.findMany({ where: { hospitalId }, orderBy: { name: 'asc' } });
+    const services = await db.hospitalServicePricing.findMany({ where: { hospitalId }, orderBy: { department: 'asc' } });
     res.json({ success: true, departments, services });
   } catch {
     res.status(500).json({ success: false, message: 'Failed to load departments.' });
@@ -153,7 +153,7 @@ router.post('/departments', authenticateToken, requireRole(['HOSPITAL_ADMIN']), 
       res.status(400).json({ success: false, message: 'Department name and code are required.' });
       return;
     }
-    const department = await prisma.hospitalDepartment.create({
+    const department = await db.hospitalDepartment.create({
       data: { hospitalId, name, code, headDoctorName, floor, phone }
     });
     res.status(201).json({ success: true, department });
@@ -170,7 +170,7 @@ router.post('/services', authenticateToken, requireRole(['HOSPITAL_ADMIN']), asy
       res.status(400).json({ success: false, message: 'Department, service name, and price are required.' });
       return;
     }
-    const service = await prisma.hospitalServicePricing.create({
+    const service = await db.hospitalServicePricing.create({
       data: { hospitalId, department, serviceName, category: category || 'OPD', priceINR: Number(priceINR), taxRate: Number(taxRate || 0) }
     });
     res.status(201).json({ success: true, service });
@@ -186,8 +186,8 @@ router.get('/ot', authenticateToken, requireRole(['HOSPITAL_ADMIN', 'DOCTOR', 'N
   try {
     const hospitalId = resolveHospitalScope(req);
     const [theatres, surgeries] = await Promise.all([
-      prisma.operationTheatre.findMany({ where: { hospitalId }, orderBy: { code: 'asc' } }),
-      prisma.surgerySchedule.findMany({
+      db.operationTheatre.findMany({ where: { hospitalId }, orderBy: { code: 'asc' } }),
+      db.surgerySchedule.findMany({
         where: { hospitalId },
         include: { theatre: true },
         orderBy: [{ scheduledDate: 'asc' }, { startTime: 'asc' }]
@@ -207,7 +207,7 @@ router.post('/ot', authenticateToken, requireRole(['HOSPITAL_ADMIN']), async (re
       res.status(400).json({ success: false, message: 'Theatre name, code, and specialty are required.' });
       return;
     }
-    const theatre = await prisma.operationTheatre.create({
+    const theatre = await db.operationTheatre.create({
       data: { hospitalId, name, code, floor: floor || '2nd Floor Surgical Wing', specialty, equipmentSummary }
     });
     res.status(201).json({ success: true, theatre });
@@ -225,7 +225,7 @@ router.post('/surgeries', authenticateToken, requireRole(['HOSPITAL_ADMIN', 'DOC
       return;
     }
 
-    const conflict = await prisma.surgerySchedule.findFirst({
+    const conflict = await db.surgerySchedule.findFirst({
       where: {
         theatreId,
         scheduledDate,
@@ -238,7 +238,7 @@ router.post('/surgeries', authenticateToken, requireRole(['HOSPITAL_ADMIN', 'DOC
       return;
     }
 
-    const surgery = await prisma.surgerySchedule.create({
+    const surgery = await db.surgerySchedule.create({
       data: {
         hospitalId,
         theatreId,
@@ -267,13 +267,13 @@ router.patch('/surgeries/:id/status', authenticateToken, requireRole(['HOSPITAL_
   try {
     const { id } = req.params;
     const { status, postOpNotes } = req.body;
-    const existing = await prisma.surgerySchedule.findUnique({ where: { id } });
+    const existing = await db.surgerySchedule.findUnique({ where: { id } });
     if (!existing) {
       res.status(404).json({ success: false, message: 'Surgery record not found.' });
       return;
     }
 
-    const updated = await prisma.$transaction(async (tx) => {
+    const updated = await db.$transaction(async (tx) => {
       const surg = await tx.surgerySchedule.update({
         where: { id },
         data: { status, ...(postOpNotes ? { postOpNotes } : {}) }
@@ -306,15 +306,15 @@ router.get('/staff', authenticateToken, requireRole(['HOSPITAL_ADMIN', 'HOSPITAL
   try {
     const hospitalId = resolveHospitalScope(req);
     const [staff, doctors, attendance] = await Promise.all([
-      prisma.hospitalStaff.findMany({
+      db.hospitalStaff.findMany({
         where: { hospitalId },
         include: { user: { select: { id: true, fullName: true, email: true, phone: true, role: true, status: true } } }
       }),
-      prisma.doctorProfile.findMany({
+      db.doctorProfile.findMany({
         where: { hospitalId },
         include: { user: { select: { id: true, fullName: true, email: true, phone: true, status: true } } }
       }),
-      prisma.staffAttendance.findMany({
+      db.staffAttendance.findMany({
         where: { hospitalId },
         orderBy: { checkedInAt: 'desc' },
         take: 50
@@ -331,7 +331,7 @@ router.post('/attendance', authenticateToken, requireRole(['HOSPITAL_ADMIN', 'HO
     const hospitalId = resolveHospitalScope(req);
     const { staffName, role, department, shift, status } = req.body;
     const today = new Date().toISOString().split('T')[0];
-    const record = await prisma.staffAttendance.create({
+    const record = await db.staffAttendance.create({
       data: {
         hospitalId,
         staffName: staffName || req.user!.fullName,
@@ -351,7 +351,7 @@ router.post('/attendance', authenticateToken, requireRole(['HOSPITAL_ADMIN', 'HO
 router.get('/nurse-tasks', authenticateToken, requireRole(['HOSPITAL_ADMIN', 'NURSE', 'DOCTOR', 'HOSPITAL_STAFF']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const hospitalId = resolveHospitalScope(req);
-    const tasks = await prisma.nurseTask.findMany({
+    const tasks = await db.nurseTask.findMany({
       where: { hospitalId },
       orderBy: [{ status: 'asc' }, { createdAt: 'desc' }]
     });
@@ -369,7 +369,7 @@ router.post('/nurse-tasks', authenticateToken, requireRole(['HOSPITAL_ADMIN', 'N
       res.status(400).json({ success: false, message: 'Patient name and task title are required.' });
       return;
     }
-    const task = await prisma.nurseTask.create({
+    const task = await db.nurseTask.create({
       data: {
         hospitalId,
         patientName,
@@ -393,7 +393,7 @@ router.patch('/nurse-tasks/:id', authenticateToken, requireRole(['HOSPITAL_ADMIN
   try {
     const { id } = req.params;
     const { status, vitalsSnapshot } = req.body;
-    const task = await prisma.nurseTask.update({
+    const task = await db.nurseTask.update({
       where: { id },
       data: {
         ...(status ? { status } : {}),
@@ -413,7 +413,7 @@ router.patch('/nurse-tasks/:id', authenticateToken, requireRole(['HOSPITAL_ADMIN
 router.get('/consumables', authenticateToken, requireRole(['HOSPITAL_ADMIN', 'HOSPITAL_STAFF', 'NURSE']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const hospitalId = resolveHospitalScope(req);
-    const items = await prisma.consumableItem.findMany({ where: { hospitalId }, orderBy: { name: 'asc' } });
+    const items = await db.consumableItem.findMany({ where: { hospitalId }, orderBy: { name: 'asc' } });
     res.json({ success: true, items });
   } catch {
     res.status(500).json({ success: false, message: 'Failed to load consumables.' });
@@ -424,13 +424,13 @@ router.patch('/consumables/:id', authenticateToken, requireRole(['HOSPITAL_ADMIN
   try {
     const { id } = req.params;
     const quantity = Math.max(0, Number(req.body.quantity));
-    const current = await prisma.consumableItem.findUnique({ where: { id } });
+    const current = await db.consumableItem.findUnique({ where: { id } });
     if (!current) {
       res.status(404).json({ success: false, message: 'Consumable not found.' });
       return;
     }
     const status = quantity === 0 ? 'OUT_OF_STOCK' : quantity <= current.minThreshold ? 'LOW_STOCK' : 'IN_STOCK';
-    const item = await prisma.consumableItem.update({
+    const item = await db.consumableItem.update({
       where: { id },
       data: { quantity, status }
     });
@@ -443,7 +443,7 @@ router.patch('/consumables/:id', authenticateToken, requireRole(['HOSPITAL_ADMIN
 router.get('/complaints', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const hospitalId = resolveHospitalScope(req);
-    const complaints = await prisma.hospitalComplaint.findMany({
+    const complaints = await db.hospitalComplaint.findMany({
       where: { hospitalId },
       orderBy: { createdAt: 'desc' }
     });
@@ -462,7 +462,7 @@ router.post('/complaints', authenticateToken, async (req: AuthenticatedRequest, 
       return;
     }
     const ticketNumber = `GRV-${new Date().getFullYear()}-${String(Math.floor(1000 + Math.random() * 9000))}`;
-    const complaint = await prisma.hospitalComplaint.create({
+    const complaint = await db.hospitalComplaint.create({
       data: {
         hospitalId,
         ticketNumber,
@@ -484,7 +484,7 @@ router.patch('/complaints/:id', authenticateToken, requireRole(['HOSPITAL_ADMIN'
   try {
     const { id } = req.params;
     const { status, resolutionNotes } = req.body;
-    const complaint = await prisma.hospitalComplaint.update({
+    const complaint = await db.hospitalComplaint.update({
       where: { id },
       data: {
         status,
@@ -501,7 +501,7 @@ router.patch('/complaints/:id', authenticateToken, requireRole(['HOSPITAL_ADMIN'
 router.get('/visitors', authenticateToken, requireRole(['HOSPITAL_ADMIN', 'HOSPITAL_RECEPTIONIST', 'HOSPITAL_STAFF', 'NURSE']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const hospitalId = resolveHospitalScope(req);
-    const visitors = await prisma.visitorLog.findMany({
+    const visitors = await db.visitorLog.findMany({
       where: { hospitalId },
       orderBy: { checkedInAt: 'desc' },
       take: 100
@@ -521,7 +521,7 @@ router.post('/visitors', authenticateToken, requireRole(['HOSPITAL_ADMIN', 'HOSP
       return;
     }
     const passCode = `VIS-${String(Math.floor(10000 + Math.random() * 90000))}`;
-    const visitor = await prisma.visitorLog.create({
+    const visitor = await db.visitorLog.create({
       data: { hospitalId, visitorName, visitorPhone, relation: relation || 'Family', patientName, wardOrBed, passCode }
     });
     res.status(201).json({ success: true, visitor });
@@ -532,7 +532,7 @@ router.post('/visitors', authenticateToken, requireRole(['HOSPITAL_ADMIN', 'HOSP
 
 router.patch('/visitors/:id/checkout', authenticateToken, requireRole(['HOSPITAL_ADMIN', 'HOSPITAL_RECEPTIONIST', 'HOSPITAL_STAFF']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const visitor = await prisma.visitorLog.update({
+    const visitor = await db.visitorLog.update({
       where: { id: req.params.id },
       data: { status: 'CHECKED_OUT', checkedOutAt: new Date() }
     });

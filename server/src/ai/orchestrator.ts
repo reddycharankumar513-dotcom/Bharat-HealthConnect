@@ -1,4 +1,4 @@
-import { prisma } from '../db.js';
+import { db } from '../db.js';
 import { AuthUser } from '../middleware/auth.js';
 import { SecureTools } from './secureTools.js';
 import { AgentStepDefinition, runMultiAgentWorkflow, WorkflowStepOutcome } from './workflowEngine.js';
@@ -59,11 +59,11 @@ export async function orchestrateUserRequest(req: OrchestratorRequest, onProgres
 
   // 1. Ensure AIConversation
   let conversation = req.conversationId
-    ? await prisma.aIConversation.findUnique({ where: { id: req.conversationId } })
+    ? await db.aIConversation.findUnique({ where: { id: req.conversationId } })
     : null;
 
   if (!conversation || conversation.userId !== req.user.id || conversation.status === 'DELETED') {
-    conversation = await prisma.aIConversation.create({
+    conversation = await db.aIConversation.create({
       data: {
         userId: req.user.id,
         userRole: req.user.role,
@@ -75,7 +75,7 @@ export async function orchestrateUserRequest(req: OrchestratorRequest, onProgres
   }
 
   // Record user message (avoid duplicating raw PHI)
-  await prisma.aIConversationMessage.create({
+  await db.aIConversationMessage.create({
     data: {
       conversationId: conversation.id,
       sender: 'USER',
@@ -516,7 +516,7 @@ export async function orchestrateUserRequest(req: OrchestratorRequest, onProgres
   });
 
   // Load pending approvals created by this workflow run
-  const approvals = await prisma.aIApproval.findMany({ where: { workflowRunId } });
+  const approvals = await db.aIApproval.findMany({ where: { workflowRunId } });
   const ragSources = outcomes.flatMap((o) => o.structuredOutput?.sources || []);
   const redFlag = outcomes.some((o) => Boolean(o.redFlagTriggered));
   const dataSource: 'EMERGENCY_PROTOCOL' | 'LIVE_PLATFORM_DATA' | 'GENERAL_CLINICAL_GUIDANCE' = redFlag
@@ -532,7 +532,7 @@ export async function orchestrateUserRequest(req: OrchestratorRequest, onProgres
 
   const aggregatedContent = `${prefix}${bodyLines.join('\n\n')}\n\n_${SAFETY_FOOTER}_`;
 
-  const assistantMessage = await prisma.aIConversationMessage.create({
+  const assistantMessage = await db.aIConversationMessage.create({
     data: {
       conversationId: conversation.id,
       sender: 'ASSISTANT',

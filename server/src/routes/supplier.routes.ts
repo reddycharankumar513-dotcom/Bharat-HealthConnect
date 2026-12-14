@@ -1,5 +1,5 @@
 import { Router, Response } from 'express';
-import { prisma } from '../db.js';
+import { db } from '../db.js';
 import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 
 const router = Router();
@@ -7,7 +7,7 @@ const router = Router();
 // GET /api/supplier/orders - List purchase orders assigned to suppliers
 router.get('/orders', authenticateToken, requireRole(['SUPPLIER', 'CENTRAL_ADMIN']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const orders = await prisma.purchaseOrder.findMany({
+    const orders = await db.purchaseOrder.findMany({
       include: {
         medicine: true,
         pharmacy: true,
@@ -28,7 +28,7 @@ router.put('/orders/:id/status', authenticateToken, requireRole(['SUPPLIER', 'CE
   const { status, notes } = req.body; // 'APPROVED' | 'DISPATCHED' | 'DELIVERED' | 'CANCELLED'
 
   try {
-    const order = await prisma.purchaseOrder.findUnique({
+    const order = await db.purchaseOrder.findUnique({
       where: { id },
       include: { pharmacy: true, medicine: true }
     });
@@ -38,7 +38,7 @@ router.put('/orders/:id/status', authenticateToken, requireRole(['SUPPLIER', 'CE
       return;
     }
 
-    const updated = await prisma.purchaseOrder.update({
+    const updated = await db.purchaseOrder.update({
       where: { id },
       data: {
         status,

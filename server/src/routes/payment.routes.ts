@@ -1,6 +1,6 @@
 import { Router, Response } from 'express';
 import crypto from 'crypto';
-import { prisma } from '../db.js';
+import { db } from '../db.js';
 import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 
 const router = Router();
@@ -50,14 +50,14 @@ router.post(
       }
 
       if (idempotencyKey) {
-        const dup = await prisma.payment.findUnique({ where: { idempotencyKey } });
+        const dup = await db.payment.findUnique({ where: { idempotencyKey } });
         if (dup) {
           res.status(409).json({ success: false, message: 'Duplicate offline payment reference blocked.', payment: dup });
           return;
         }
       }
 
-      const invoice = await prisma.invoice.findUnique({ where: { id: invoiceId } });
+      const invoice = await db.invoice.findUnique({ where: { id: invoiceId } });
       if (!invoice) {
         res.status(404).json({ success: false, message: 'Invoice not found.' });
         return;
@@ -79,7 +79,7 @@ router.post(
         : 'CASH';
 
       const paymentRef = receiptNumber ? String(receiptNumber).trim() : `OFFLINE-${Date.now().toString().slice(-8)}`;
-      const txResult = await prisma.$transaction(async (tx) => {
+      const txResult = await db.$transaction(async (tx) => {
         const payment = await tx.payment.create({
           data: {
             paymentReference: paymentRef,
@@ -166,7 +166,7 @@ router.post('/create-order', authenticateToken, async (req: AuthenticatedRequest
       return;
     }
 
-    const invoice = await prisma.invoice.findUnique({
+    const invoice = await db.invoice.findUnique({
       where: { id: invoiceId },
       include: { patient: { include: { user: true } } }
     });
@@ -198,7 +198,7 @@ router.post('/create-order', authenticateToken, async (req: AuthenticatedRequest
 
     // Check duplicate payment request (Idempotency)
     if (idempotencyKey) {
-      const existingPayment = await prisma.payment.findUnique({
+      const existingPayment = await db.payment.findUnique({
         where: { idempotencyKey }
       });
       if (existingPayment) {
@@ -247,7 +247,7 @@ router.post('/create-order', authenticateToken, async (req: AuthenticatedRequest
     }
 
     // Audit Log
-    await prisma.paymentAuditLog.create({
+    await db.paymentAuditLog.create({
       data: {
         action: 'ORDER_CREATED',
         performedBy: req.user?.fullName || 'Patient User',
@@ -320,7 +320,7 @@ router.post('/verify', authenticateToken, async (req: AuthenticatedRequest, res:
     const isAuthentic = isValidHmac || isDemoSandboxSignature;
 
     if (!isAuthentic) {
-      await prisma.paymentAuditLog.create({
+      await db.paymentAuditLog.create({
         data: {
           action: 'SIGNATURE_VERIFICATION_FAILED',
           performedBy: req.user?.fullName || 'Gateway Consumer',
@@ -339,7 +339,7 @@ router.post('/verify', authenticateToken, async (req: AuthenticatedRequest, res:
     }
 
     // 2. Concurrency-safe atomic invoice settlement transaction
-    const settlementResult = await prisma.$transaction(async (tx) => {
+    const settlementResult = await db.$transaction(async (tx) => {
       const invoice = await tx.invoice.findUnique({
         where: { id: invoiceId },
         include: { patient: true }
@@ -470,7 +470,7 @@ router.post('/record-offline', authenticateToken, requireRole(['CENTRAL_ADMIN', 
   }
 
   try {
-    const settlement = await prisma.$transaction(async (tx) => {
+    const settlement = await db.$transaction(async (tx) => {
       const invoice = await tx.invoice.findUnique({ where: { id: invoiceId } });
       if (!invoice) throw new Error('Invoice not found.');
       if (invoice.status === 'PAID') throw new Error('Invoice is already settled in full.');
@@ -575,7 +575,7 @@ router.post('/webhook', async (req, res): Promise<void> => {
     const eventType = event.event || 'payment.captured';
 
     // Idempotent webhook tracking
-    const existingEvent = await prisma.paymentWebhookEvent.findUnique({
+    const existingEvent = await db.paymentWebhookEvent.findUnique({
       where: { eventId }
     });
 
@@ -584,7 +584,7 @@ router.post('/webhook', async (req, res): Promise<void> => {
       return;
     }
 
-    await prisma.paymentWebhookEvent.create({
+    await db.paymentWebhookEvent.create({
       data: {
         eventId,
         eventType,
@@ -610,7 +610,7 @@ router.get('/history', authenticateToken, async (req: AuthenticatedRequest, res:
     const where: any = {};
 
     if (req.user?.role === 'PATIENT') {
-      const patient = await prisma.patientProfile.findUnique({ where: { userId: req.user.id } });
+      const patient = await db.patientProfile.findUnique({ where: { userId: req.user.id } });
       if (patient) where.patientId = patient.id;
     } else if (patientId) {
       where.patientId = patientId as string;
@@ -619,7 +619,7 @@ router.get('/history', authenticateToken, async (req: AuthenticatedRequest, res:
     if (hospitalId) where.hospitalId = hospitalId as string;
     if (status && status !== 'ALL') where.status = status as string;
 
-    const payments = await prisma.payment.findMany({
+    const payments = await db.payment.findMany({
       where,
       include: {
         invoice: {
@@ -647,7 +647,7 @@ router.get('/:id/receipt', authenticateToken, async (req: AuthenticatedRequest, 
   try {
     const { id } = req.params;
 
-    const payment = await prisma.payment.findUnique({
+    const payment = await db.payment.findUnique({
       where: { id },
       include: {
         invoice: {

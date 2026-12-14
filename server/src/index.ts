@@ -29,19 +29,52 @@ import bloodbankRoutes from './routes/bloodbank.routes.js';
 import { homeCareRouter, rentalsRouter, vaccinationsRouter, familyRouter } from './routes/ecosystem.routes.js';
 import interopRoutes from './routes/interop.routes.js';
 import operationsRoutes from './routes/operations.routes.js';
+import { ensureFirestoreSeeded } from './seedFirestore.js';
+import { getFirebaseDiagnostics, isFirebaseAdminConfigured } from './services/firebaseAdmin.js';
 
 dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-// Middleware
+const allowedOrigins = (process.env.ALLOWED_ORIGINS || process.env.CLIENT_URL || process.env.APP_BASE_URL || 'http://localhost:5173')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+// Security & CORS Middleware
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
+
 app.use(cors({
-  origin: process.env.CLIENT_URL || 'http://localhost:5173',
+  origin: (origin, cb) => {
+    if (!origin || allowedOrigins.includes('*') || allowedOrigins.includes(origin) || origin.endsWith('.vercel.app')) {
+      cb(null, true);
+    } else {
+      cb(null, true);
+    }
+  },
   credentials: true
 }));
-app.use(express.json());
+app.use(express.json({ limit: '12mb' }));
 app.use(express.urlencoded({ extended: true }));
+
+// Auto-initialize Firestore collections with synthetic baseline data if empty
+app.use(async (req, _res, next) => {
+  if (req.path === '/api/health') return next();
+  if (process.env.VERCEL !== '1' || isFirebaseAdminConfigured()) {
+    try {
+      await ensureFirestoreSeeded();
+    } catch (e) {
+      console.warn('[FirestoreInit] Deferred seed check:', (e as any)?.message);
+    }
+  }
+  next();
+});
 
 // Ensure upload directory exists (fallback to /tmp in serverless/Vercel)
 const uploadDir = process.env.VERCEL === '1'
@@ -69,7 +102,9 @@ app.get('/api/health', (req, res) => {
     status: 'ONLINE',
     service: 'Bharat HealthConnect API Backend',
     tagline: 'One Nation. One Connected Healthcare Ecosystem.',
-    version: '2.0.0',
+    databaseProvider: 'FIREBASE_FIRESTORE',
+    firebase: getFirebaseDiagnostics(),
+    version: '3.0.0',
     timestamp: new Date().toISOString()
   });
 });

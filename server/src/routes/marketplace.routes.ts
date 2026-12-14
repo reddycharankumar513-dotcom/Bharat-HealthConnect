@@ -1,5 +1,5 @@
 import { Router, Response } from 'express';
-import { prisma } from '../db.js';
+import { db } from '../db.js';
 import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 
 const router = Router();
@@ -20,7 +20,7 @@ router.get('/pharmacies', async (req, res): Promise<void> => {
     const userLat = req.query.lat ? parseFloat(String(req.query.lat)) : null;
     const userLng = req.query.lng ? parseFloat(String(req.query.lng)) : null;
 
-    const pharmacies = await prisma.pharmacy.findMany({
+    const pharmacies = await db.pharmacy.findMany({
       where: { verificationStatus: 'VERIFIED' },
       include: {
         _count: { select: { inventories: true } }
@@ -58,7 +58,7 @@ router.get('/medicines', async (req, res): Promise<void> => {
   const userLng = lng ? parseFloat(String(lng)) : null;
 
   try {
-    const medicines = await prisma.medicine.findMany({
+    const medicines = await db.medicine.findMany({
       where: {
         ...(category && typeof category === 'string' && category !== 'All' ? { category } : {}),
         ...(search && typeof search === 'string'
@@ -88,7 +88,7 @@ router.get('/medicines', async (req, res): Promise<void> => {
     });
 
     const enrichedMedicines = medicines.map((med) => {
-      const enrichedInventories = med.inventories.map((inv) => {
+      const enrichedInventories = med.inventories.map((inv: any) => {
         const effectiveUnitPrice = inv.unitPrice && inv.unitPrice > 0 ? inv.unitPrice : med.unitPrice;
         const distanceKm =
           userLat !== null && userLng !== null && !Number.isNaN(userLat) && !Number.isNaN(userLng) && inv.pharmacy.lat != null && inv.pharmacy.lng != null
@@ -102,7 +102,7 @@ router.get('/medicines', async (req, res): Promise<void> => {
         };
       });
 
-      enrichedInventories.sort((a, b) => {
+      enrichedInventories.sort((a: any, b: any) => {
         if (a.availableQuantity > 0 && b.availableQuantity === 0) return -1;
         if (b.availableQuantity > 0 && a.availableQuantity === 0) return 1;
         return a.effectiveUnitPrice - b.effectiveUnitPrice;
@@ -131,7 +131,7 @@ router.post('/orders', authenticateToken, async (req: AuthenticatedRequest, res:
   }
 
   try {
-    const patientProfile = await prisma.patientProfile.findUnique({
+    const patientProfile = await db.patientProfile.findUnique({
       where: { userId: req.user!.id }
     });
 
@@ -140,13 +140,13 @@ router.post('/orders', authenticateToken, async (req: AuthenticatedRequest, res:
       return;
     }
 
-    const targetPharmacy = await prisma.pharmacy.findUnique({ where: { id: pharmacyId } });
+    const targetPharmacy = await db.pharmacy.findUnique({ where: { id: pharmacyId } });
     if (!targetPharmacy || targetPharmacy.verificationStatus !== 'VERIFIED') {
       res.status(400).json({ success: false, message: 'Selected pharmacy is invalid or not verified.' });
       return;
     }
 
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await db.$transaction(async (tx) => {
       let totalAmount = 0;
       const orderItemsData: Array<{ medicineId: string; medicineName: string; quantity: number; unitPrice: number; totalPrice: number }> = [];
 
@@ -301,7 +301,7 @@ router.post('/orders', authenticateToken, async (req: AuthenticatedRequest, res:
 router.get('/orders', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     if (req.user!.role === 'PATIENT') {
-      const patientProfile = await prisma.patientProfile.findUnique({
+      const patientProfile = await db.patientProfile.findUnique({
         where: { userId: req.user!.id }
       });
 
@@ -310,7 +310,7 @@ router.get('/orders', authenticateToken, async (req: AuthenticatedRequest, res: 
         return;
       }
 
-      const orders = await prisma.medicineOrder.findMany({
+      const orders = await db.medicineOrder.findMany({
         where: { patientId: patientProfile.id },
         include: {
           items: { include: { medicine: true } },
@@ -328,7 +328,7 @@ router.get('/orders', authenticateToken, async (req: AuthenticatedRequest, res: 
       where.pharmacyId = req.user!.pharmacyId;
     }
 
-    const orders = await prisma.medicineOrder.findMany({
+    const orders = await db.medicineOrder.findMany({
       where,
       include: {
         items: { include: { medicine: true } },
@@ -351,10 +351,10 @@ router.patch('/orders/:id/cancel', authenticateToken, requireRole(['PATIENT']), 
   const { id } = req.params;
 
   try {
-    const patientProfile = await prisma.patientProfile.findUnique({
+    const patientProfile = await db.patientProfile.findUnique({
       where: { userId: req.user!.id }
     });
-    const order = await prisma.medicineOrder.findUnique({
+    const order = await db.medicineOrder.findUnique({
       where: { id },
       include: { items: true }
     });
@@ -369,7 +369,7 @@ router.patch('/orders/:id/cancel', authenticateToken, requireRole(['PATIENT']), 
       return;
     }
 
-    await prisma.$transaction(async (tx) => {
+    await db.$transaction(async (tx) => {
       for (const item of order.items) {
         const inv = await tx.inventory.findFirst({
           where: { pharmacyId: order.pharmacyId, medicineId: item.medicineId }
@@ -412,7 +412,7 @@ router.put('/orders/:id/status', authenticateToken, requireRole(['PHARMACIST', '
   const { status, pharmacistNotes } = req.body;
 
   try {
-    const order = await prisma.medicineOrder.findUnique({
+    const order = await db.medicineOrder.findUnique({
       where: { id },
       include: {
         items: true,
@@ -430,7 +430,7 @@ router.put('/orders/:id/status', authenticateToken, requireRole(['PHARMACIST', '
       return;
     }
 
-    await prisma.$transaction(async (tx) => {
+    await db.$transaction(async (tx) => {
       // 1. If REJECTED or CANCELLED: Release reserved stock
       if ((status === 'REJECTED' || status === 'CANCELLED') && !['REJECTED', 'CANCELLED', 'DISPATCHED', 'DELIVERED'].includes(order.status)) {
         for (const item of order.items) {

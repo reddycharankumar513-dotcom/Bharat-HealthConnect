@@ -1,18 +1,17 @@
-import { SPECIALIST_AGENTS } from '../src/ai/agentRegistry.js';
-import { getModelConfigurations } from '../src/ai/providerRegistry.js';
-import { PrismaClient } from '@prisma/client';
+import { SPECIALIST_AGENTS } from './ai/agentRegistry.js';
+import { getModelConfigurations } from './ai/providerRegistry.js';
+import { db } from './db.js';
 import bcrypt from 'bcryptjs';
-import { ROLE_MATRIX } from '../src/config/rbac.js';
+import { ROLE_MATRIX } from './config/rbac.js';
 
-const prisma = new PrismaClient();
 
-async function main() {
+export async function runFirestoreSeed() {
   console.log('🌱 Starting Bharat HealthConnect Database Seed...');
 
   const defaultPassword = await bcrypt.hash('Demo@1234', 10);
 
   // 1. Central Platform Administrator
-  const adminUser = await prisma.user.upsert({
+  const adminUser = await db.user.upsert({
     where: { email: 'admin@bharathealth.in' },
     update: {},
     create: {
@@ -29,7 +28,7 @@ async function main() {
   });
 
   // 2. Hospitals
-  const hospital1 = await prisma.hospital.upsert({
+  const hospital1 = await db.hospital.upsert({
     where: { id: 'hosp-aims-hyd' },
     update: {},
     create: {
@@ -58,7 +57,7 @@ async function main() {
     }
   });
 
-  const hospital2 = await prisma.hospital.upsert({
+  const hospital2 = await db.hospital.upsert({
     where: { id: 'hosp-apollo-blr' },
     update: {},
     create: {
@@ -87,7 +86,7 @@ async function main() {
     }
   });
 
-  const hospital3 = await prisma.hospital.upsert({
+  const hospital3 = await db.hospital.upsert({
     where: { id: 'hosp-fortis-del' },
     update: {},
     create: {
@@ -116,7 +115,7 @@ async function main() {
     }
   });
 
-  const hospital4 = await prisma.hospital.upsert({
+  const hospital4 = await db.hospital.upsert({
     where: { id: 'hosp-tata-mum' },
     update: {},
     create: {
@@ -145,7 +144,7 @@ async function main() {
     }
   });
 
-  const hospital5 = await prisma.hospital.upsert({
+  const hospital5 = await db.hospital.upsert({
     where: { id: 'hosp-manipal-goa' },
     update: {},
     create: {
@@ -175,7 +174,7 @@ async function main() {
   });
 
   // Hospital Admins
-  const hospAdminUser = await prisma.user.upsert({
+  const hospAdminUser = await db.user.upsert({
     where: { email: 'hospital@aiims-hyd.in' },
     update: {},
     create: {
@@ -191,7 +190,7 @@ async function main() {
   });
 
   // Hospital Staff
-  const staffUser = await prisma.user.upsert({
+  const staffUser = await db.user.upsert({
     where: { email: 'staff@aiims-hyd.in' },
     update: {},
     create: {
@@ -215,7 +214,7 @@ async function main() {
   });
 
   // 3. Doctors
-  const doctor1User = await prisma.user.upsert({
+  const doctor1User = await db.user.upsert({
     where: { email: 'doctor@bharathealth.in' },
     update: {},
     create: {
@@ -250,7 +249,7 @@ async function main() {
     }
   });
 
-  const doctor2User = await prisma.user.upsert({
+  const doctor2User = await db.user.upsert({
     where: { email: 'dr.ananya@bharathealth.in' },
     update: {},
     create: {
@@ -285,7 +284,7 @@ async function main() {
     }
   });
 
-  const doctor3User = await prisma.user.upsert({
+  const doctor3User = await db.user.upsert({
     where: { email: 'dr.vikram@bharathealth.in' },
     update: {},
     create: {
@@ -320,7 +319,7 @@ async function main() {
     }
   });
 
-  const doctor4User = await prisma.user.upsert({
+  const doctor4User = await db.user.upsert({
     where: { email: 'dr.meera@bharathealth.in' },
     update: {},
     create: {
@@ -355,7 +354,7 @@ async function main() {
     }
   });
 
-  const doctor5User = await prisma.user.upsert({
+  const doctor5User = await db.user.upsert({
     where: { email: 'dr.rajiv@bharathealth.in' },
     update: {},
     create: {
@@ -391,7 +390,7 @@ async function main() {
   });
 
   // 4. Patients
-  const patient1User = await prisma.user.upsert({
+  const patient1User = await db.user.upsert({
     where: { email: 'patient@bharathealth.in' },
     update: {},
     create: {
@@ -423,7 +422,7 @@ async function main() {
     }
   });
 
-  const patient2User = await prisma.user.upsert({
+  const patient2User = await db.user.upsert({
     where: { email: 'meera.sharma@bharathealth.in' },
     update: {},
     create: {
@@ -452,7 +451,7 @@ async function main() {
   });
 
   // 5. Medical Suppliers
-  const supplier1User = await prisma.user.upsert({
+  const supplier1User = await db.user.upsert({
     where: { email: 'supplier@bharathealth.in' },
     update: {},
     create: {
@@ -481,7 +480,7 @@ async function main() {
     }
   });
 
-  const supplier2User = await prisma.user.upsert({
+  const supplier2User = await db.user.upsert({
     where: { email: 'apex.pharma@bharathealth.in' },
     update: {},
     create: {
@@ -511,11 +510,11 @@ async function main() {
   });
 
   // Get supplier records
-  const supplier1 = await prisma.supplier.findUnique({ where: { gstNumber: '36AAACB1234F1Z8' } });
-  const supplier2 = await prisma.supplier.findUnique({ where: { gstNumber: '29AAACN9988H1Z2' } });
+  const supplier1 = await db.supplier.findUnique({ where: { gstNumber: '36AAACB1234F1Z8' } });
+  const supplier2 = await db.supplier.findUnique({ where: { gstNumber: '29AAACN9988H1Z2' } });
 
   // 6. Registered Pharmacies
-  const pharmacy1 = await prisma.pharmacy.upsert({
+  const pharmacy1 = await db.pharmacy.upsert({
     where: { licenseNumber: 'TS-HYD-PH-2023-991' },
     update: {},
     create: {
@@ -533,7 +532,7 @@ async function main() {
     }
   });
 
-  const pharmacy2 = await prisma.pharmacy.upsert({
+  const pharmacy2 = await db.pharmacy.upsert({
     where: { licenseNumber: 'TS-HYD-PH-2022-452' },
     update: {},
     create: {
@@ -551,7 +550,7 @@ async function main() {
     }
   });
 
-  const pharmacy3 = await prisma.pharmacy.upsert({
+  const pharmacy3 = await db.pharmacy.upsert({
     where: { licenseNumber: 'KA-BLR-PH-2021-310' },
     update: {},
     create: {
@@ -570,7 +569,7 @@ async function main() {
   });
 
   // Pharmacist Users
-  const pharmacistUser = await prisma.user.upsert({
+  const pharmacistUser = await db.user.upsert({
     where: { email: 'pharmacy@bharathealth.in' },
     update: {},
     create: {
@@ -593,7 +592,7 @@ async function main() {
   });
 
   // 7. Master Medicines Catalog
-  const med1 = await prisma.medicine.upsert({
+  const med1 = await db.medicine.upsert({
     where: { id: 'med-amox-500' },
     update: {},
     create: {
@@ -614,7 +613,7 @@ async function main() {
     }
   });
 
-  const med2 = await prisma.medicine.upsert({
+  const med2 = await db.medicine.upsert({
     where: { id: 'med-telm-40' },
     update: {},
     create: {
@@ -635,7 +634,7 @@ async function main() {
     }
   });
 
-  const med3 = await prisma.medicine.upsert({
+  const med3 = await db.medicine.upsert({
     where: { id: 'med-metf-500' },
     update: {},
     create: {
@@ -656,7 +655,7 @@ async function main() {
     }
   });
 
-  const med4 = await prisma.medicine.upsert({
+  const med4 = await db.medicine.upsert({
     where: { id: 'med-pant-40' },
     update: {},
     create: {
@@ -677,7 +676,7 @@ async function main() {
     }
   });
 
-  const med5 = await prisma.medicine.upsert({
+  const med5 = await db.medicine.upsert({
     where: { id: 'med-para-650' },
     update: {},
     create: {
@@ -700,7 +699,7 @@ async function main() {
 
   // 8. Pharmacy Inventory & Batches with QR Codes
   // Pharmacy 1 Inventory
-  const inv1 = await prisma.inventory.upsert({
+  const inv1 = await db.inventory.upsert({
     where: { pharmacyId_medicineId: { pharmacyId: pharmacy1.id, medicineId: med1.id } },
     update: {},
     create: {
@@ -713,7 +712,7 @@ async function main() {
     }
   });
 
-  const inv2 = await prisma.inventory.upsert({
+  const inv2 = await db.inventory.upsert({
     where: { pharmacyId_medicineId: { pharmacyId: pharmacy1.id, medicineId: med2.id } },
     update: {},
     create: {
@@ -726,7 +725,7 @@ async function main() {
     }
   });
 
-  const inv3 = await prisma.inventory.upsert({
+  const inv3 = await db.inventory.upsert({
     where: { pharmacyId_medicineId: { pharmacyId: pharmacy1.id, medicineId: med3.id } },
     update: {},
     create: {
@@ -739,7 +738,7 @@ async function main() {
     }
   });
 
-  const inv4 = await prisma.inventory.upsert({
+  const inv4 = await db.inventory.upsert({
     where: { pharmacyId_medicineId: { pharmacyId: pharmacy1.id, medicineId: med4.id } },
     update: {},
     create: {
@@ -752,7 +751,7 @@ async function main() {
     }
   });
 
-  const inv5 = await prisma.inventory.upsert({
+  const inv5 = await db.inventory.upsert({
     where: { pharmacyId_medicineId: { pharmacyId: pharmacy1.id, medicineId: med5.id } },
     update: {},
     create: {
@@ -766,7 +765,7 @@ async function main() {
   });
 
   // Batches with Unique QR Codes (for camera QR scanning & barcode validation)
-  const batch1 = await prisma.medicineBatch.upsert({
+  const batch1 = await db.medicineBatch.upsert({
     where: { qrCodeValue: 'BHC-QR-AUG-B2401' },
     update: {},
     create: {
@@ -784,7 +783,7 @@ async function main() {
     }
   });
 
-  const batch2 = await prisma.medicineBatch.upsert({
+  const batch2 = await db.medicineBatch.upsert({
     where: { qrCodeValue: 'BHC-QR-AUG-B2399' },
     update: {},
     create: {
@@ -802,7 +801,7 @@ async function main() {
     }
   });
 
-  const batch3 = await prisma.medicineBatch.upsert({
+  const batch3 = await db.medicineBatch.upsert({
     where: { qrCodeValue: 'BHC-QR-TEL-T8901' },
     update: {},
     create: {
@@ -820,7 +819,7 @@ async function main() {
     }
   });
 
-  const batch4 = await prisma.medicineBatch.upsert({
+  const batch4 = await db.medicineBatch.upsert({
     where: { qrCodeValue: 'BHC-QR-GLY-G5510' },
     update: {},
     create: {
@@ -838,7 +837,7 @@ async function main() {
     }
   });
 
-  const batch5 = await prisma.medicineBatch.upsert({
+  const batch5 = await db.medicineBatch.upsert({
     where: { qrCodeValue: 'BHC-QR-DOL-D9001' },
     update: {},
     create: {
@@ -857,7 +856,7 @@ async function main() {
   });
 
   // 9. Diagnostic Laboratory
-  const lab1 = await prisma.diagnosticLaboratory.upsert({
+  const lab1 = await db.diagnosticLaboratory.upsert({
     where: { licenseNumber: 'TS-HYD-LAB-2022-771' },
     update: {},
     create: {
@@ -876,7 +875,7 @@ async function main() {
   });
 
   // Lab Admin & Technician
-  const labAdminUser = await prisma.user.upsert({
+  const labAdminUser = await db.user.upsert({
     where: { email: 'laboratory@bharathealth.in' },
     update: {},
     create: {
@@ -898,7 +897,7 @@ async function main() {
     }
   });
 
-  const labTechUser = await prisma.user.upsert({
+  const labTechUser = await db.user.upsert({
     where: { email: 'tech@bharathealth.in' },
     update: {},
     create: {
@@ -921,7 +920,7 @@ async function main() {
   });
 
   // Diagnostic Test Catalog
-  const test1 = await prisma.diagnosticTest.upsert({
+  const test1 = await db.diagnosticTest.upsert({
     where: { code: 'TEST-CBC-01' },
     update: {},
     create: {
@@ -937,7 +936,7 @@ async function main() {
     }
   });
 
-  const test2 = await prisma.diagnosticTest.upsert({
+  const test2 = await db.diagnosticTest.upsert({
     where: { code: 'TEST-HBA1C-02' },
     update: {},
     create: {
@@ -953,7 +952,7 @@ async function main() {
     }
   });
 
-  const test3 = await prisma.diagnosticTest.upsert({
+  const test3 = await db.diagnosticTest.upsert({
     where: { code: 'TEST-LIPID-03' },
     update: {},
     create: {
@@ -969,7 +968,7 @@ async function main() {
     }
   });
 
-  const test4 = await prisma.diagnosticTest.upsert({
+  const test4 = await db.diagnosticTest.upsert({
     where: { code: 'TEST-TROP-04' },
     update: {},
     create: {
@@ -985,7 +984,7 @@ async function main() {
     }
   });
 
-  const test5 = await prisma.diagnosticTest.upsert({
+  const test5 = await db.diagnosticTest.upsert({
     where: { code: 'TEST-THYR-05' },
     update: {},
     create: {
@@ -1001,7 +1000,7 @@ async function main() {
     }
   });
 
-  const test6 = await prisma.diagnosticTest.upsert({
+  const test6 = await db.diagnosticTest.upsert({
     where: { code: 'TEST-LFT-06' },
     update: {},
     create: {
@@ -1018,10 +1017,10 @@ async function main() {
   });
 
   // 10. Test Bookings & Sample Reports for Demonstration
-  const patientProfile1 = await prisma.patientProfile.findUnique({ where: { userId: patient1User.id } });
+  const patientProfile1 = await db.patientProfile.findUnique({ where: { userId: patient1User.id } });
 
   if (patientProfile1) {
-    const booking1 = await prisma.testBooking.upsert({
+    const booking1 = await db.testBooking.upsert({
       where: { bookingRef: 'BHC-LAB-2026-9901' },
       update: {},
       create: {
@@ -1038,7 +1037,7 @@ async function main() {
       }
     });
 
-    const booking2 = await prisma.testBooking.upsert({
+    const booking2 = await db.testBooking.upsert({
       where: { bookingRef: 'BHC-LAB-2026-8802' },
       update: {},
       create: {
@@ -1056,7 +1055,7 @@ async function main() {
     });
 
     // Sample diagnostic report for booking 2
-    await prisma.diagnosticReport.upsert({
+    await db.diagnosticReport.upsert({
       where: { bookingId: booking2.id },
       update: {},
       create: {
@@ -1078,12 +1077,12 @@ async function main() {
 
   // 11. Comprehensive Bed Management & Hospital Operations Module
   console.log('🛏️ Seeding Bed Management & Operations...');
-  const patientProfile2 = await prisma.patientProfile.findUnique({ where: { userId: patient2User.id } });
-  const doctorProfile1 = await prisma.doctorProfile.findUnique({ where: { userId: doctor1User.id } });
-  const doctorProfile2 = await prisma.doctorProfile.findUnique({ where: { userId: doctor2User.id } });
+  const patientProfile2 = await db.patientProfile.findUnique({ where: { userId: patient2User.id } });
+  const doctorProfile1 = await db.doctorProfile.findUnique({ where: { userId: doctor1User.id } });
+  const doctorProfile2 = await db.doctorProfile.findUnique({ where: { userId: doctor2User.id } });
 
   // 11.A Wards
-  const wardICU = await prisma.ward.upsert({
+  const wardICU = await db.ward.upsert({
     where: { hospitalId_code: { hospitalId: hospital1.id, code: 'ICU-FL1' } },
     update: {},
     create: {
@@ -1101,7 +1100,7 @@ async function main() {
     }
   });
 
-  const wardGeneral = await prisma.ward.upsert({
+  const wardGeneral = await db.ward.upsert({
     where: { hospitalId_code: { hospitalId: hospital1.id, code: 'GEN-FL2' } },
     update: {},
     create: {
@@ -1119,7 +1118,7 @@ async function main() {
     }
   });
 
-  const wardEmergency = await prisma.ward.upsert({
+  const wardEmergency = await db.ward.upsert({
     where: { hospitalId_code: { hospitalId: hospital1.id, code: 'EMG-GF' } },
     update: {},
     create: {
@@ -1137,7 +1136,7 @@ async function main() {
     }
   });
 
-  const wardMaternity = await prisma.ward.upsert({
+  const wardMaternity = await db.ward.upsert({
     where: { hospitalId_code: { hospitalId: hospital1.id, code: 'MAT-FL3' } },
     update: {},
     create: {
@@ -1155,7 +1154,7 @@ async function main() {
     }
   });
 
-  const wardIsolation = await prisma.ward.upsert({
+  const wardIsolation = await db.ward.upsert({
     where: { hospitalId_code: { hospitalId: hospital1.id, code: 'ISO-FL4' } },
     update: {},
     create: {
@@ -1193,7 +1192,7 @@ async function main() {
   ];
 
   for (const r of roomsData) {
-    await prisma.room.upsert({
+    await db.room.upsert({
       where: { wardId_roomNumber: { wardId: r.wardId, roomNumber: r.roomNumber } },
       update: {},
       create: r
@@ -1240,7 +1239,7 @@ async function main() {
   ];
 
   for (const b of bedsData) {
-    await prisma.bed.upsert({
+    await db.bed.upsert({
       where: { hospitalId_bedNumber: { hospitalId: b.hospitalId, bedNumber: b.bedNumber } },
       update: {},
       create: b
@@ -1248,14 +1247,14 @@ async function main() {
   }
 
   // 11.D Admissions & Discharges
-  await prisma.discharge.deleteMany();
-  await prisma.bedAllocation.deleteMany();
-  await prisma.inpatientInvoice.deleteMany();
-  await prisma.admission.deleteMany();
+  await db.discharge.deleteMany();
+  await db.bedAllocation.deleteMany();
+  await db.inpatientInvoice.deleteMany();
+  await db.admission.deleteMany();
 
   if (patientProfile1 && doctorProfile1) {
     // Historic Discharged Admission
-    const admission0 = await prisma.admission.create({
+    const admission0 = await db.admission.create({
       data: {
         admissionNumber: 'ADM-2026-000',
         patientId: patientProfile1.id,
@@ -1277,7 +1276,7 @@ async function main() {
       }
     });
 
-    await prisma.discharge.create({
+    await db.discharge.create({
       data: {
         admissionId: admission0.id,
         patientId: patientProfile1.id,
@@ -1295,7 +1294,7 @@ async function main() {
     });
 
     // Active Emergency Cardiac Admission 1
-    const admission1 = await prisma.admission.upsert({
+    const admission1 = await db.admission.upsert({
       where: { admissionNumber: 'ADM-2026-001' },
       update: {},
       create: {
@@ -1323,7 +1322,7 @@ async function main() {
     });
 
     // Link bed to patient
-    await prisma.bed.update({
+    await db.bed.update({
       where: { id: 'bed-icu-101-a' },
       data: {
         currentPatientId: patientProfile1.id,
@@ -1332,7 +1331,7 @@ async function main() {
       }
     });
 
-    await prisma.bedAllocation.create({
+    await db.bedAllocation.create({
       data: {
         admissionId: admission1.id,
         bedId: 'bed-icu-101-a',
@@ -1341,7 +1340,7 @@ async function main() {
     });
 
     // Inpatient Invoice for Admission 1
-    await prisma.inpatientInvoice.upsert({
+    await db.inpatientInvoice.upsert({
       where: { admissionId: admission1.id },
       update: {},
       create: {
@@ -1371,7 +1370,7 @@ async function main() {
   }
 
   if (patientProfile2 && doctorProfile2) {
-    const admission2 = await prisma.admission.upsert({
+    const admission2 = await db.admission.upsert({
       where: { admissionNumber: 'ADM-2026-002' },
       update: {},
       create: {
@@ -1397,7 +1396,7 @@ async function main() {
       }
     });
 
-    await prisma.bed.update({
+    await db.bed.update({
       where: { id: 'bed-icu-102-a' },
       data: {
         currentPatientId: patientProfile2.id,
@@ -1406,7 +1405,7 @@ async function main() {
       }
     });
 
-    await prisma.bedAllocation.create({
+    await db.bedAllocation.create({
       data: {
         admissionId: admission2.id,
         bedId: 'bed-icu-102-a',
@@ -1415,7 +1414,7 @@ async function main() {
     });
 
     // Active General Ward Admission 3
-    const admission3 = await prisma.admission.create({
+    const admission3 = await db.admission.create({
       data: {
         admissionNumber: 'ADM-2026-003',
         patientId: patientProfile2.id,
@@ -1436,7 +1435,7 @@ async function main() {
       }
     });
 
-    await prisma.bed.update({
+    await db.bed.update({
       where: { id: 'bed-gen-201-c' },
       data: {
         currentPatientId: patientProfile2.id,
@@ -1445,7 +1444,7 @@ async function main() {
       }
     });
 
-    await prisma.bedAllocation.create({
+    await db.bedAllocation.create({
       data: {
         admissionId: admission3.id,
         bedId: 'bed-gen-201-c',
@@ -1454,7 +1453,7 @@ async function main() {
     });
 
     // Active Emergency Observation Admission 4
-    const admission4 = await prisma.admission.create({
+    const admission4 = await db.admission.create({
       data: {
         admissionNumber: 'ADM-2026-004',
         patientId: patientProfile1.id,
@@ -1475,7 +1474,7 @@ async function main() {
       }
     });
 
-    await prisma.bed.update({
+    await db.bed.update({
       where: { id: 'bed-emg-001-a' },
       data: {
         currentPatientId: patientProfile1.id,
@@ -1484,7 +1483,7 @@ async function main() {
       }
     });
 
-    await prisma.bedAllocation.create({
+    await db.bedAllocation.create({
       data: {
         admissionId: admission4.id,
         bedId: 'bed-emg-001-a',
@@ -1494,23 +1493,23 @@ async function main() {
   }
 
   // Clean up operational records to make seed cleanly re-runnable
-  await prisma.paymentAuditLog.deleteMany();
-  await prisma.financialLedger.deleteMany();
-  await prisma.refund.deleteMany();
-  await prisma.paymentTransaction.deleteMany();
-  await prisma.payment.deleteMany();
-  await prisma.invoiceItem.deleteMany();
-  await prisma.insuranceClaim.deleteMany();
-  await prisma.invoice.deleteMany();
-  await prisma.insurancePolicy.deleteMany();
-  await prisma.medicalEquipment.deleteMany();
-  await prisma.cleaningTask.deleteMany();
-  await prisma.maintenanceRequest.deleteMany();
-  await prisma.nursingAssignment.deleteMany();
-  await prisma.waitingList.deleteMany();
+  await db.paymentAuditLog.deleteMany();
+  await db.financialLedger.deleteMany();
+  await db.refund.deleteMany();
+  await db.paymentTransaction.deleteMany();
+  await db.payment.deleteMany();
+  await db.invoiceItem.deleteMany();
+  await db.insuranceClaim.deleteMany();
+  await db.invoice.deleteMany();
+  await db.insurancePolicy.deleteMany();
+  await db.medicalEquipment.deleteMany();
+  await db.cleaningTask.deleteMany();
+  await db.maintenanceRequest.deleteMany();
+  await db.nursingAssignment.deleteMany();
+  await db.waitingList.deleteMany();
 
   // 11.E Housekeeping & Cleaning Tasks
-  await prisma.cleaningTask.createMany({
+  await db.cleaningTask.createMany({
     data: [
       {
         hospitalId: hospital1.id,
@@ -1540,7 +1539,7 @@ async function main() {
   });
 
   // 11.F Maintenance Requests
-  await prisma.maintenanceRequest.create({
+  await db.maintenanceRequest.create({
     data: {
       hospitalId: hospital1.id,
       bedId: 'bed-icu-103-a',
@@ -1554,7 +1553,7 @@ async function main() {
   });
 
   // 11.G Medical Equipment Telemetry & Tracking
-  await prisma.medicalEquipment.createMany({
+  await db.medicalEquipment.createMany({
     data: [
       {
         hospitalId: hospital1.id,
@@ -1614,7 +1613,7 @@ async function main() {
   });
 
   // 11.H Nursing Shift Assignments
-  await prisma.nursingAssignment.createMany({
+  await db.nursingAssignment.createMany({
     data: [
       {
         wardId: wardICU.id,
@@ -1635,7 +1634,7 @@ async function main() {
 
   // 11.I Waiting List Demo Entry
   if (patientProfile2) {
-    await prisma.waitingList.create({
+    await db.waitingList.create({
       data: {
         hospitalId: hospital1.id,
         patientId: patientProfile2.id,
@@ -1655,7 +1654,7 @@ async function main() {
   console.log('💳 Seeding Payments, Invoices, Insurance & Ledger...');
   if (patientProfile1 && doctorProfile1) {
     // 12.A Insurance Policies
-    const policy1 = await prisma.insurancePolicy.upsert({
+    const policy1 = await db.insurancePolicy.upsert({
       where: { policyNumber: 'STAR-MED-2026-9901' },
       update: {},
       create: {
@@ -1674,7 +1673,7 @@ async function main() {
       }
     });
 
-    await prisma.insurancePolicy.upsert({
+    await db.insurancePolicy.upsert({
       where: { policyNumber: 'PMJAY-TS-2026-44910' },
       update: {},
       create: {
@@ -1694,7 +1693,7 @@ async function main() {
     });
 
     if (patientProfile2) {
-      await prisma.insurancePolicy.upsert({
+      await db.insurancePolicy.upsert({
         where: { policyNumber: 'CARE-POL-2026-1189' },
         update: {},
         create: {
@@ -1716,7 +1715,7 @@ async function main() {
 
     // 12.B Invoices with Itemized Charges
     // Invoice 1: Consultation
-    const invoice1 = await prisma.invoice.upsert({
+    const invoice1 = await db.invoice.upsert({
       where: { invoiceNumber: 'INV-2026-0001' },
       update: {},
       create: {
@@ -1737,7 +1736,7 @@ async function main() {
       }
     });
 
-    await prisma.invoiceItem.createMany({
+    await db.invoiceItem.createMany({
       data: [
         {
           invoiceId: invoice1.id,
@@ -1752,7 +1751,7 @@ async function main() {
     });
 
     // Payment for Invoice 1
-    const payment1 = await prisma.payment.upsert({
+    const payment1 = await db.payment.upsert({
       where: { paymentReference: 'PAY-2026-0001' },
       update: {},
       create: {
@@ -1773,7 +1772,7 @@ async function main() {
     });
 
     // Invoice 2: Diagnostic Lab Panel
-    const invoice2 = await prisma.invoice.upsert({
+    const invoice2 = await db.invoice.upsert({
       where: { invoiceNumber: 'INV-2026-0002' },
       update: {},
       create: {
@@ -1793,7 +1792,7 @@ async function main() {
       }
     });
 
-    await prisma.invoiceItem.createMany({
+    await db.invoiceItem.createMany({
       data: [
         {
           invoiceId: invoice2.id,
@@ -1825,7 +1824,7 @@ async function main() {
       ]
     });
 
-    const payment2 = await prisma.payment.upsert({
+    const payment2 = await db.payment.upsert({
       where: { paymentReference: 'PAY-2026-0002' },
       update: {},
       create: {
@@ -1846,7 +1845,7 @@ async function main() {
     });
 
     // Invoice 3: Inpatient Hospital Stay & Cardiac Intervention
-    const invoice3 = await prisma.invoice.upsert({
+    const invoice3 = await db.invoice.upsert({
       where: { invoiceNumber: 'INV-2026-0003' },
       update: {},
       create: {
@@ -1867,7 +1866,7 @@ async function main() {
       }
     });
 
-    await prisma.invoiceItem.createMany({
+    await db.invoiceItem.createMany({
       data: [
         {
           invoiceId: invoice3.id,
@@ -1936,7 +1935,7 @@ async function main() {
     });
 
     // Advance Payment for Invoice 3
-    await prisma.payment.upsert({
+    await db.payment.upsert({
       where: { paymentReference: 'PAY-2026-0003' },
       update: {},
       create: {
@@ -1957,7 +1956,7 @@ async function main() {
     });
 
     // Insurance Claim for Invoice 3
-    await prisma.insuranceClaim.upsert({
+    await db.insuranceClaim.upsert({
       where: { claimNumber: 'CLM-2026-0001' },
       update: {},
       create: {
@@ -1978,7 +1977,7 @@ async function main() {
     });
 
     // Invoice 4: Pharmacy Medicine Order
-    const invoice4 = await prisma.invoice.upsert({
+    const invoice4 = await db.invoice.upsert({
       where: { invoiceNumber: 'INV-2026-0004' },
       update: {},
       create: {
@@ -1999,7 +1998,7 @@ async function main() {
       }
     });
 
-    await prisma.invoiceItem.createMany({
+    await db.invoiceItem.createMany({
       data: [
         {
           invoiceId: invoice4.id,
@@ -2040,7 +2039,7 @@ async function main() {
       ]
     });
 
-    const payment4 = await prisma.payment.upsert({
+    const payment4 = await db.payment.upsert({
       where: { paymentReference: 'PAY-2026-0004' },
       update: {},
       create: {
@@ -2061,7 +2060,7 @@ async function main() {
     });
 
     // Invoice 5: Pending Consultation (for testing instant live payment checkout)
-    const invoice5 = await prisma.invoice.upsert({
+    const invoice5 = await db.invoice.upsert({
       where: { invoiceNumber: 'INV-2026-0005' },
       update: {},
       create: {
@@ -2082,7 +2081,7 @@ async function main() {
       }
     });
 
-    await prisma.invoiceItem.createMany({
+    await db.invoiceItem.createMany({
       data: [
         {
           invoiceId: invoice5.id,
@@ -2097,7 +2096,7 @@ async function main() {
     });
 
     // Invoice 6: Outpatient Consultation (Pending - for cashier or online testing)
-    const invoice6 = await prisma.invoice.upsert({
+    const invoice6 = await db.invoice.upsert({
       where: { invoiceNumber: 'INV-2026-0006' },
       update: {},
       create: {
@@ -2118,7 +2117,7 @@ async function main() {
       }
     });
 
-    await prisma.invoiceItem.createMany({
+    await db.invoiceItem.createMany({
       data: [
         {
           invoiceId: invoice6.id,
@@ -2133,7 +2132,7 @@ async function main() {
     });
 
     // Invoice 7: Clinical Procedure (Pending - for claim pre-auth or cashier payment)
-    const invoice7 = await prisma.invoice.upsert({
+    const invoice7 = await db.invoice.upsert({
       where: { invoiceNumber: 'INV-2026-0007' },
       update: {},
       create: {
@@ -2154,7 +2153,7 @@ async function main() {
       }
     });
 
-    await prisma.invoiceItem.createMany({
+    await db.invoiceItem.createMany({
       data: [
         {
           invoiceId: invoice7.id,
@@ -2178,7 +2177,7 @@ async function main() {
     });
 
     // Invoice 8: Inpatient Surgical Daycare (Paid with PM-JAY Cashless + POS Card Co-Pay)
-    const invoice8 = await prisma.invoice.upsert({
+    const invoice8 = await db.invoice.upsert({
       where: { invoiceNumber: 'INV-2026-0008' },
       update: {},
       create: {
@@ -2198,7 +2197,7 @@ async function main() {
       }
     });
 
-    await prisma.invoiceItem.createMany({
+    await db.invoiceItem.createMany({
       data: [
         {
           invoiceId: invoice8.id,
@@ -2230,7 +2229,7 @@ async function main() {
       ]
     });
 
-    const payment8 = await prisma.payment.upsert({
+    const payment8 = await db.payment.upsert({
       where: { paymentReference: 'PAY-2026-0008' },
       update: {},
       create: {
@@ -2251,7 +2250,7 @@ async function main() {
     });
 
     // Invoice 9: Diagnostic Comprehensive Panel (Partially Paid at Cashier Desk)
-    const invoice9 = await prisma.invoice.upsert({
+    const invoice9 = await db.invoice.upsert({
       where: { invoiceNumber: 'INV-2026-0009' },
       update: {},
       create: {
@@ -2271,7 +2270,7 @@ async function main() {
       }
     });
 
-    await prisma.invoiceItem.createMany({
+    await db.invoiceItem.createMany({
       data: [
         {
           invoiceId: invoice9.id,
@@ -2303,7 +2302,7 @@ async function main() {
       ]
     });
 
-    const payment9 = await prisma.payment.upsert({
+    const payment9 = await db.payment.upsert({
       where: { paymentReference: 'PAY-CASH-2026-0001' },
       update: {},
       create: {
@@ -2321,7 +2320,7 @@ async function main() {
     });
 
     // Invoice 10: Pediatric Daycare & Phototherapy (Paid via UPI)
-    const invoice10 = await prisma.invoice.upsert({
+    const invoice10 = await db.invoice.upsert({
       where: { invoiceNumber: 'INV-2026-0010' },
       update: {},
       create: {
@@ -2341,7 +2340,7 @@ async function main() {
       }
     });
 
-    await prisma.invoiceItem.createMany({
+    await db.invoiceItem.createMany({
       data: [
         {
           invoiceId: invoice10.id,
@@ -2373,7 +2372,7 @@ async function main() {
       ]
     });
 
-    const payment10 = await prisma.payment.upsert({
+    const payment10 = await db.payment.upsert({
       where: { paymentReference: 'PAY-2026-0010' },
       update: {},
       create: {
@@ -2394,11 +2393,11 @@ async function main() {
     });
 
     // 12.B Additional Insurance Claims (Approved, Submitted, Settled)
-    const policy2 = await prisma.insurancePolicy.findUnique({ where: { policyNumber: 'PMJAY-TS-2026-44910' } });
-    const policy3 = await prisma.insurancePolicy.findUnique({ where: { policyNumber: 'CARE-POL-2026-1189' } });
+    const policy2 = await db.insurancePolicy.findUnique({ where: { policyNumber: 'PMJAY-TS-2026-44910' } });
+    const policy3 = await db.insurancePolicy.findUnique({ where: { policyNumber: 'CARE-POL-2026-1189' } });
 
     if (policy2) {
-      await prisma.insuranceClaim.upsert({
+      await db.insuranceClaim.upsert({
         where: { claimNumber: 'CLM-2026-0002' },
         update: {},
         create: {
@@ -2420,7 +2419,7 @@ async function main() {
     }
 
     if (policy3) {
-      await prisma.insuranceClaim.upsert({
+      await db.insuranceClaim.upsert({
         where: { claimNumber: 'CLM-2026-0003' },
         update: {},
         create: {
@@ -2441,7 +2440,7 @@ async function main() {
     }
 
     // 12.C Refund Records (Requested for testing queue, Processed for history)
-    await prisma.refund.upsert({
+    await db.refund.upsert({
       where: { refundReference: 'REF-2026-0001' },
       update: {},
       create: {
@@ -2456,7 +2455,7 @@ async function main() {
       }
     });
 
-    await prisma.refund.upsert({
+    await db.refund.upsert({
       where: { refundReference: 'REF-2026-0002' },
       update: {},
       create: {
@@ -2471,7 +2470,7 @@ async function main() {
       }
     });
 
-    await prisma.refund.upsert({
+    await db.refund.upsert({
       where: { refundReference: 'REF-2026-0003' },
       update: {},
       create: {
@@ -2490,7 +2489,7 @@ async function main() {
     });
 
     // 12.D Financial Ledger Entries (Expanded double-entry records)
-    await prisma.financialLedger.createMany({
+    await db.financialLedger.createMany({
       data: [
         {
           ledgerRef: 'LED-2026-001',
@@ -2616,7 +2615,7 @@ async function main() {
     });
 
     // 12.E Audit Logs
-    await prisma.paymentAuditLog.createMany({
+    await db.paymentAuditLog.createMany({
       data: [
         {
           action: 'ORDER_CREATED',
@@ -2655,7 +2654,7 @@ async function main() {
   }
 
   // 13. Initial Notifications
-  await prisma.notification.createMany({
+  await db.notification.createMany({
     data: [
       {
         userId: patient1User.id,
@@ -2689,7 +2688,7 @@ async function main() {
 
   // Seed Permissions & RoleDefinitions
   for (const roleMeta of Object.values(ROLE_MATRIX)) {
-    const roleDef = await prisma.roleDefinition.upsert({
+    const roleDef = await db.roleDefinition.upsert({
       where: { code: roleMeta.code },
       update: { name: roleMeta.name, description: roleMeta.description, isPrivileged: roleMeta.isPrivileged },
       create: {
@@ -2702,7 +2701,7 @@ async function main() {
 
     for (const permCode of roleMeta.permissions) {
       const moduleName = permCode.split('.')[0] || 'core';
-      const perm = await prisma.permission.upsert({
+      const perm = await db.permission.upsert({
         where: { code: permCode },
         update: { module: moduleName },
         create: {
@@ -2712,7 +2711,7 @@ async function main() {
         }
       });
 
-      await prisma.rolePermission.upsert({
+      await db.rolePermission.upsert({
         where: { roleId_permissionId: { roleId: roleDef.id, permissionId: perm.id } },
         update: {},
         create: {
@@ -2724,7 +2723,7 @@ async function main() {
   }
 
   // Seed Organizations
-  const orgHospital1 = await prisma.organization.upsert({
+  const orgHospital1 = await db.organization.upsert({
     where: { registrationCode: 'ORG-AIIMS-HYD-01' },
     update: { hospitalId: hospital1.id },
     create: {
@@ -2742,7 +2741,7 @@ async function main() {
     }
   });
 
-  const orgPharmacy1 = await prisma.organization.upsert({
+  const orgPharmacy1 = await db.organization.upsert({
     where: { registrationCode: 'ORG-PHARM-HYD-01' },
     update: { pharmacyId: pharmacy1.id },
     create: {
@@ -2760,7 +2759,7 @@ async function main() {
     }
   });
 
-  const orgLab1 = await prisma.organization.upsert({
+  const orgLab1 = await db.organization.upsert({
     where: { registrationCode: 'ORG-LAB-HYD-01' },
     update: { laboratoryId: lab1.id },
     create: {
@@ -2778,7 +2777,7 @@ async function main() {
     }
   });
 
-  const orgAmbulance = await prisma.organization.upsert({
+  const orgAmbulance = await db.organization.upsert({
     where: { registrationCode: 'ORG-AMB-HYD-01' },
     update: {},
     create: {
@@ -2794,7 +2793,7 @@ async function main() {
     }
   });
 
-  const orgBloodBank = await prisma.organization.upsert({
+  const orgBloodBank = await db.organization.upsert({
     where: { registrationCode: 'ORG-BB-HYD-01' },
     update: {},
     create: {
@@ -2810,7 +2809,7 @@ async function main() {
     }
   });
 
-  const orgInsurance = await prisma.organization.upsert({
+  const orgInsurance = await db.organization.upsert({
     where: { registrationCode: 'ORG-INS-NHA-01' },
     update: {},
     create: {
@@ -2827,7 +2826,7 @@ async function main() {
   });
 
   // Seed Hospital Branches
-  const mainBranch = await prisma.hospitalBranch.upsert({
+  const mainBranch = await db.hospitalBranch.upsert({
     where: { hospitalId_code: { hospitalId: hospital1.id, code: 'HYD-MAIN' } },
     update: {},
     create: {
@@ -2843,7 +2842,7 @@ async function main() {
     }
   });
 
-  await prisma.hospitalBranch.upsert({
+  await db.hospitalBranch.upsert({
     where: { hospitalId_code: { hospitalId: hospital1.id, code: 'HYD-OPD-WEST' } },
     update: {},
     create: {
@@ -2860,23 +2859,23 @@ async function main() {
   });
 
   // Link existing Hospital Admin & Pharmacist to their Organizations
-  await prisma.user.update({
+  await db.user.update({
     where: { id: hospAdminUser.id },
     data: { organizationId: orgHospital1.id, branchId: mainBranch.id }
   });
 
-  await prisma.user.update({
+  await db.user.update({
     where: { id: pharmacistUser.id },
     data: { organizationId: orgPharmacy1.id }
   });
 
-  await prisma.user.update({
+  await db.user.update({
     where: { id: labAdminUser.id },
     data: { organizationId: orgLab1.id }
   });
 
   // Seed 6 New Role Demo Accounts
-  await prisma.user.upsert({
+  await db.user.upsert({
     where: { email: 'receptionist@aiims-hyd.in' },
     update: { organizationId: orgHospital1.id, branchId: mainBranch.id },
     create: {
@@ -2901,7 +2900,7 @@ async function main() {
     }
   });
 
-  await prisma.user.upsert({
+  await db.user.upsert({
     where: { email: 'nurse@aiims-hyd.in' },
     update: { organizationId: orgHospital1.id, branchId: mainBranch.id },
     create: {
@@ -2926,7 +2925,7 @@ async function main() {
     }
   });
 
-  await prisma.user.upsert({
+  await db.user.upsert({
     where: { email: 'pharmacy.admin@bharathealth.in' },
     update: { organizationId: orgPharmacy1.id },
     create: {
@@ -2949,7 +2948,7 @@ async function main() {
     }
   });
 
-  const ambulanceOperatorUser = await prisma.user.upsert({
+  const ambulanceOperatorUser = await db.user.upsert({
     where: { email: 'ambulance@bharathealth.in' },
     update: { organizationId: orgAmbulance.id },
     create: {
@@ -2965,7 +2964,7 @@ async function main() {
     }
   });
 
-  await prisma.user.upsert({
+  await db.user.upsert({
     where: { email: 'bloodbank@bharathealth.in' },
     update: { organizationId: orgBloodBank.id },
     create: {
@@ -2981,7 +2980,7 @@ async function main() {
     }
   });
 
-  await prisma.user.upsert({
+  await db.user.upsert({
     where: { email: 'insurance@bharathealth.in' },
     update: { organizationId: orgInsurance.id },
     create: {
@@ -2999,16 +2998,16 @@ async function main() {
 
   // 15. Phase 2 Hospital OS, Operation Theatres, Nursing, Consumables & Smart Queues
   console.log('🏥 Seeding Phase 2 Hospital OS, OT, Nurse Tasks & Smart Queues...');
-  await prisma.queueToken.deleteMany();
-  await prisma.visitorLog.deleteMany();
-  await prisma.hospitalComplaint.deleteMany();
-  await prisma.consumableItem.deleteMany();
-  await prisma.nurseTask.deleteMany();
-  await prisma.staffAttendance.deleteMany();
-  await prisma.surgerySchedule.deleteMany();
-  await prisma.operationTheatre.deleteMany();
-  await prisma.hospitalServicePricing.deleteMany();
-  await prisma.hospitalDepartment.deleteMany();
+  await db.queueToken.deleteMany();
+  await db.visitorLog.deleteMany();
+  await db.hospitalComplaint.deleteMany();
+  await db.consumableItem.deleteMany();
+  await db.nurseTask.deleteMany();
+  await db.staffAttendance.deleteMany();
+  await db.surgerySchedule.deleteMany();
+  await db.operationTheatre.deleteMany();
+  await db.hospitalServicePricing.deleteMany();
+  await db.hospitalDepartment.deleteMany();
 
   const depts = [
     { hospitalId: hospital1.id, name: 'Cardiology & Cath Lab', code: 'CARD-01', headDoctorName: 'Dr. Arvind Swaminathan', floor: '1st Floor', phone: '+91 40 2345 6701' },
@@ -3017,10 +3016,10 @@ async function main() {
     { hospitalId: hospital1.id, name: 'General & Laparoscopic Surgery', code: 'SURG-04', headDoctorName: 'Dr. S. Raghavendra', floor: '2nd Floor, Wing B', phone: '+91 40 2345 6704' }
   ];
   for (const d of depts) {
-    await prisma.hospitalDepartment.create({ data: d });
+    await db.hospitalDepartment.create({ data: d });
   }
 
-  await prisma.hospitalServicePricing.createMany({
+  await db.hospitalServicePricing.createMany({
     data: [
       { hospitalId: hospital1.id, department: 'Cardiology', serviceName: 'Interventional Cardiology OPD Consultation', category: 'OPD', priceINR: 700, taxRate: 0 },
       { hospitalId: hospital1.id, department: 'Cardiology', serviceName: '12-Lead ECG & Echocardiogram', category: 'DIAGNOSTIC', priceINR: 1500, taxRate: 0 },
@@ -3029,7 +3028,7 @@ async function main() {
     ]
   });
 
-  const ot1 = await prisma.operationTheatre.create({
+  const ot1 = await db.operationTheatre.create({
     data: {
       hospitalId: hospital1.id,
       name: 'Modular Cardiac & Cath OT-1',
@@ -3041,7 +3040,7 @@ async function main() {
     }
   });
 
-  const ot2 = await prisma.operationTheatre.create({
+  const ot2 = await db.operationTheatre.create({
     data: {
       hospitalId: hospital1.id,
       name: 'Laparoscopic & General OT-2',
@@ -3053,7 +3052,7 @@ async function main() {
     }
   });
 
-  const ot3 = await prisma.operationTheatre.create({
+  const ot3 = await db.operationTheatre.create({
     data: {
       hospitalId: hospital1.id,
       name: 'Emergency Trauma & Ortho OT-3',
@@ -3066,7 +3065,7 @@ async function main() {
   });
 
   const todayStr = new Date().toISOString().split('T')[0];
-  await prisma.surgerySchedule.createMany({
+  await db.surgerySchedule.createMany({
     data: [
       {
         hospitalId: hospital1.id,
@@ -3117,7 +3116,7 @@ async function main() {
     ]
   });
 
-  await prisma.staffAttendance.createMany({
+  await db.staffAttendance.createMany({
     data: [
       { hospitalId: hospital1.id, staffName: 'Lakshmi Narasimha', role: 'HOSPITAL_RECEPTIONIST', department: 'Front Desk', shift: 'Morning (08:00 - 16:00)', date: todayStr, status: 'ON_DUTY' },
       { hospitalId: hospital1.id, staffName: 'Sister Anitha Joseph, RN', role: 'NURSE', department: 'Critical Care ICU', shift: 'Morning (07:00 - 15:00)', date: todayStr, status: 'ON_DUTY' },
@@ -3125,7 +3124,7 @@ async function main() {
     ]
   });
 
-  await prisma.nurseTask.createMany({
+  await db.nurseTask.createMany({
     data: [
       {
         hospitalId: hospital1.id,
@@ -3156,7 +3155,7 @@ async function main() {
     ]
   });
 
-  await prisma.consumableItem.createMany({
+  await db.consumableItem.createMany({
     data: [
       { hospitalId: hospital1.id, name: 'Sterile Nitrile Examination Gloves (Box of 100)', sku: 'CON-GLV-100', category: 'PPE', quantity: 180, unit: 'Boxes', minThreshold: 40, status: 'IN_STOCK' },
       { hospitalId: hospital1.id, name: 'Ringer Lactate IV Fluid 500ml', sku: 'CON-IV-RL500', category: 'IV_FLUID', quantity: 18, unit: 'Bottles', minThreshold: 30, status: 'LOW_STOCK' },
@@ -3164,7 +3163,7 @@ async function main() {
     ]
   });
 
-  await prisma.hospitalComplaint.createMany({
+  await db.hospitalComplaint.createMany({
     data: [
       {
         hospitalId: hospital1.id,
@@ -3193,7 +3192,7 @@ async function main() {
     ]
   });
 
-  await prisma.visitorLog.createMany({
+  await db.visitorLog.createMany({
     data: [
       {
         hospitalId: hospital1.id,
@@ -3218,7 +3217,7 @@ async function main() {
     ]
   });
 
-  await prisma.queueToken.createMany({
+  await db.queueToken.createMany({
     data: [
       {
         hospitalId: hospital1.id,
@@ -3305,14 +3304,14 @@ async function main() {
 
   // 16. Phase 3 Consultations, Prescriptions, Medical Records & Consent Audit
   console.log('📋 Seeding Phase 3 Consultations, Prescriptions, PHR & Consent Audit...');
-  await prisma.recordAccessAudit.deleteMany();
-  await prisma.medicalRecord.deleteMany();
-  await prisma.prescriptionItem.deleteMany();
-  await prisma.prescription.deleteMany();
-  await prisma.consultation.deleteMany();
+  await db.recordAccessAudit.deleteMany();
+  await db.medicalRecord.deleteMany();
+  await db.prescriptionItem.deleteMany();
+  await db.prescription.deleteMany();
+  await db.consultation.deleteMany();
 
   if (patientProfile1 && doctorProfile1) {
-    const completedAppt = await prisma.appointment.upsert({
+    const completedAppt = await db.appointment.upsert({
       where: {
         doctorId_date_timeSlot: {
           doctorId: doctorProfile1.id,
@@ -3336,7 +3335,7 @@ async function main() {
       }
     });
 
-    await prisma.appointment.upsert({
+    await db.appointment.upsert({
       where: {
         doctorId_date_timeSlot: {
           doctorId: doctorProfile1.id,
@@ -3359,7 +3358,7 @@ async function main() {
       }
     });
 
-    const consult1 = await prisma.consultation.create({
+    const consult1 = await db.consultation.create({
       data: {
         appointmentId: completedAppt.id,
         patientId: patientProfile1.id,
@@ -3373,7 +3372,7 @@ async function main() {
       }
     });
 
-    await prisma.prescription.create({
+    await db.prescription.create({
       data: {
         prescriptionNumber: 'RX-2026-0001',
         consultationId: consult1.id,
@@ -3405,7 +3404,7 @@ async function main() {
       }
     });
 
-    await prisma.medicalRecord.createMany({
+    await db.medicalRecord.createMany({
       data: [
         {
           patientId: patientProfile1.id,
@@ -3430,12 +3429,12 @@ async function main() {
       ]
     });
 
-    const consentExisting = await prisma.consentRecord.findFirst({
+    const consentExisting = await db.consentRecord.findFirst({
       where: { patientId: patient1User.id, doctorId: doctor1User.id }
     });
     const consentRec =
       consentExisting ||
-      (await prisma.consentRecord.create({
+      (await db.consentRecord.create({
         data: {
           patientId: patient1User.id,
           doctorId: doctor1User.id,
@@ -3445,7 +3444,7 @@ async function main() {
         }
       }));
 
-    await prisma.recordAccessAudit.create({
+    await db.recordAccessAudit.create({
       data: {
         patientId: patientProfile1.id,
         accessedByUserId: doctor1User.id,
@@ -3471,11 +3470,11 @@ async function main() {
     Panaji: { lat: 15.4542, lng: 73.8058 },
   };
 
-  const allPharmacies = await prisma.pharmacy.findMany();
+  const allPharmacies = await db.pharmacy.findMany();
   for (let idx = 0; idx < allPharmacies.length; idx++) {
     const ph = allPharmacies[idx];
     const base = cityCoords[ph.city] || { lat: 17.42, lng: 78.44 };
-    await prisma.pharmacy.update({
+    await db.pharmacy.update({
       where: { id: ph.id },
       data: {
         lat: ph.lat ?? base.lat + idx * 0.015,
@@ -3485,11 +3484,11 @@ async function main() {
     });
   }
 
-  const allLabs = await prisma.diagnosticLaboratory.findMany();
+  const allLabs = await db.diagnosticLaboratory.findMany();
   for (let idx = 0; idx < allLabs.length; idx++) {
     const lab = allLabs[idx];
     const base = cityCoords[lab.city] || { lat: 17.43, lng: 78.45 };
-    await prisma.diagnosticLaboratory.update({
+    await db.diagnosticLaboratory.update({
       where: { id: lab.id },
       data: {
         lat: lab.lat ?? base.lat + idx * 0.012,
@@ -3500,22 +3499,22 @@ async function main() {
   }
 
   // Ensure every medicine has stock & pharmacy-wise pricing across at least 2 pharmacies when multiple exist
-  const medsForCompare = await prisma.medicine.findMany({ take: 10 });
+  const medsForCompare = await db.medicine.findMany({ take: 10 });
   for (const med of medsForCompare) {
     for (let pIdx = 0; pIdx < Math.min(allPharmacies.length, 2); pIdx++) {
       const ph = allPharmacies[pIdx];
-      const invExisting = await prisma.inventory.findUnique({
+      const invExisting = await db.inventory.findUnique({
         where: { pharmacyId_medicineId: { pharmacyId: ph.id, medicineId: med.id } },
       });
       const priceFactor = pIdx === 0 ? 1.0 : 0.94;
       const customPrice = Math.round(med.unitPrice * priceFactor * 100) / 100;
       if (invExisting) {
-        await prisma.inventory.update({
+        await db.inventory.update({
           where: { id: invExisting.id },
           data: { unitPrice: customPrice },
         });
       } else {
-        await prisma.inventory.create({
+        await db.inventory.create({
           data: {
             pharmacyId: ph.id,
             medicineId: med.id,
@@ -3532,11 +3531,11 @@ async function main() {
 
   if (patientProfile1 && allPharmacies.length > 0 && medsForCompare.length > 1) {
     const ph0 = allPharmacies[0];
-    const existingSeedOrder = await prisma.medicineOrder.findUnique({ where: { orderNumber: 'ORD-BHC-SEED-101' } });
+    const existingSeedOrder = await db.medicineOrder.findUnique({ where: { orderNumber: 'ORD-BHC-SEED-101' } });
     if (!existingSeedOrder) {
       const m0 = medsForCompare[0];
       const total = Math.round(m0.unitPrice * 2 * 100) / 100;
-      const invRec = await prisma.invoice.create({
+      const invRec = await db.invoice.create({
         data: {
           invoiceNumber: 'INV-PH-SEED-101',
           patientId: patientProfile1.id,
@@ -3551,7 +3550,7 @@ async function main() {
           },
         },
       });
-      await prisma.medicineOrder.create({
+      await db.medicineOrder.create({
         data: {
           orderNumber: 'ORD-BHC-SEED-101',
           patientId: patientProfile1.id,
@@ -3576,7 +3575,7 @@ async function main() {
   // ==========================================
   console.log('🚑 Seeding Emergency SOS Providers, Drivers, Hospital ER Units & Fleet...');
 
-  const providerHyd = await prisma.ambulanceProvider.upsert({
+  const providerHyd = await db.ambulanceProvider.upsert({
     where: { registrationCode: 'PROV-SYN-HYD-108' },
     update: { operatorUserId: ambulanceOperatorUser.id, isOnline: true },
     create: {
@@ -3592,7 +3591,7 @@ async function main() {
     },
   });
 
-  const providerBlr = await prisma.ambulanceProvider.upsert({
+  const providerBlr = await db.ambulanceProvider.upsert({
     where: { registrationCode: 'PROV-SYN-BLR-1066' },
     update: { isOnline: true },
     create: {
@@ -3608,7 +3607,7 @@ async function main() {
     },
   });
 
-  const drv1 = await prisma.ambulanceDriver.upsert({
+  const drv1 = await db.ambulanceDriver.upsert({
     where: { licenseNumber: 'TS-EMT-2026-001' },
     update: {},
     create: {
@@ -3622,7 +3621,7 @@ async function main() {
     },
   });
 
-  const drv2 = await prisma.ambulanceDriver.upsert({
+  const drv2 = await db.ambulanceDriver.upsert({
     where: { licenseNumber: 'KA-EMT-2026-002' },
     update: {},
     create: {
@@ -3636,7 +3635,7 @@ async function main() {
     },
   });
 
-  const drv3 = await prisma.ambulanceDriver.upsert({
+  const drv3 = await db.ambulanceDriver.upsert({
     where: { licenseNumber: 'TS-EMT-2026-003' },
     update: {},
     create: {
@@ -3650,7 +3649,7 @@ async function main() {
     },
   });
 
-  const drv4 = await prisma.ambulanceDriver.upsert({
+  const drv4 = await db.ambulanceDriver.upsert({
     where: { licenseNumber: 'TS-EMT-2026-004' },
     update: {},
     create: {
@@ -3664,7 +3663,7 @@ async function main() {
     },
   });
 
-  await prisma.ambulance.upsert({
+  await db.ambulance.upsert({
     where: { vehicleNumber: 'TS-09-EM-1081' },
     update: {
       providerId: providerHyd.id,
@@ -3697,7 +3696,7 @@ async function main() {
     },
   });
 
-  await prisma.ambulance.upsert({
+  await db.ambulance.upsert({
     where: { vehicleNumber: 'TS-09-EM-1083' },
     update: {
       providerId: providerHyd.id,
@@ -3730,7 +3729,7 @@ async function main() {
     },
   });
 
-  await prisma.ambulance.upsert({
+  await db.ambulance.upsert({
     where: { vehicleNumber: 'TS-09-EM-1084' },
     update: {
       providerId: providerHyd.id,
@@ -3763,7 +3762,7 @@ async function main() {
     },
   });
 
-  await prisma.ambulance.upsert({
+  await db.ambulance.upsert({
     where: { vehicleNumber: 'KA-01-EM-1082' },
     update: {
       providerId: providerBlr.id,
@@ -3854,16 +3853,16 @@ async function main() {
     },
   ];
   for (const unit of erUnitSeeds) {
-    await prisma.hospitalEmergencyUnit.upsert({
+    await db.hospitalEmergencyUnit.upsert({
       where: { hospitalId: unit.hospitalId },
       update: unit,
       create: { ...unit, isVerifiedReceiving: true, isAcceptingDiversion: true },
     });
   }
 
-  const existingContacts = await prisma.emergencyContact.count({ where: { userId: patient1User.id } });
+  const existingContacts = await db.emergencyContact.count({ where: { userId: patient1User.id } });
   if (existingContacts === 0) {
-    await prisma.emergencyContact.createMany({
+    await db.emergencyContact.createMany({
       data: [
         {
           userId: patient1User.id,
@@ -3884,7 +3883,7 @@ async function main() {
     });
   }
 
-  const bb1 = await prisma.bloodBank.upsert({
+  const bb1 = await db.bloodBank.upsert({
     where: { licenseNumber: 'SBTC-TS-HYD-001' },
     update: {},
     create: {
@@ -3906,7 +3905,7 @@ async function main() {
     { group: 'AB+', component: 'WHOLE_BLOOD', units: 14, expiry: '2027-01-10' },
   ];
   for (const item of bloodSeedUnits) {
-    await prisma.bloodInventory.upsert({
+    await db.bloodInventory.upsert({
       where: {
         bloodBankId_bloodGroup_component: {
           bloodBankId: bb1.id,
@@ -3925,7 +3924,7 @@ async function main() {
     });
   }
 
-  await prisma.bloodDonor.upsert({
+  await db.bloodDonor.upsert({
     where: { anonymizedDonorCode: 'DNR-HYD-901' },
     update: {},
     create: {
@@ -3939,7 +3938,7 @@ async function main() {
     },
   });
 
-  await prisma.bloodRequest.upsert({
+  await db.bloodRequest.upsert({
     where: { requestRef: 'BLD-REQ-SEED-01' },
     update: {},
     create: {
@@ -3966,16 +3965,16 @@ async function main() {
     { name: 'Dr. YSR / Rajiv Aarogyasri State Trust', code: 'AAROGYASRI', isGovernmentScheme: true, nhcxReady: true, helpline: '104', cashlessHospitalsCount: 1800 },
   ];
   for (const p of providersSeed) {
-    await prisma.insuranceProvider.upsert({
+    await db.insuranceProvider.upsert({
       where: { code: p.code },
       update: {},
       create: { ...p, apiConfigured: false },
     });
   }
 
-  const homeExisting = await prisma.homeServiceOffering.count();
+  const homeExisting = await db.homeServiceOffering.count();
   if (homeExisting === 0) {
-    await prisma.homeServiceOffering.createMany({
+    await db.homeServiceOffering.createMany({
       data: [
         { title: 'ICU-Trained Home Nurse (12-Hour Shift)', category: 'NURSING_CARE', providerOrg: 'Apollo HomeCare India', pricePerVisitINR: 1450, city: 'Hyderabad', available: true },
         { title: 'Orthopedic & Neuro Home Physiotherapy', category: 'PHYSIOTHERAPY', providerOrg: 'Portea Medical', pricePerVisitINR: 750, city: 'Hyderabad', available: true },
@@ -3985,9 +3984,9 @@ async function main() {
     });
   }
 
-  const vacExisting = await prisma.vaccinationCenter.count();
+  const vacExisting = await db.vaccinationCenter.count();
   if (vacExisting === 0) {
-    const vc = await prisma.vaccinationCenter.create({
+    const vc = await db.vaccinationCenter.create({
       data: {
         name: 'Govt Urban Primary Health & U-WIN Center Jubilee Hills',
         city: 'Hyderabad',
@@ -3998,7 +3997,7 @@ async function main() {
         lng: 78.4388,
       },
     });
-    await prisma.vaccinationSchedule.createMany({
+    await db.vaccinationSchedule.createMany({
       data: [
         { centerId: vc.id, vaccineName: 'Influenza Quadrivalent (Adult/Senior)', doseType: 'Annual Booster', ageGroup: '18+ / 60+', feeINR: 850, slotsAvailable: 40 },
         { centerId: vc.id, vaccineName: 'Hepatitis-B Recombinant', doseType: 'Dose 1 / 2 / 3', ageGroup: 'All Ages', feeINR: 0, slotsAvailable: 60 },
@@ -4008,9 +4007,9 @@ async function main() {
   }
 
   if (patient1User) {
-    const famCount = await prisma.familyMember.count({ where: { primaryUserId: patient1User.id } });
+    const famCount = await db.familyMember.count({ where: { primaryUserId: patient1User.id } });
     if (famCount === 0) {
-      await prisma.familyMember.createMany({
+      await db.familyMember.createMany({
         data: [
           { primaryUserId: patient1User.id, fullName: 'Lakshmi Devi Sharma', relationship: 'PARENT', ageYears: 62, bloodGroup: 'O+', chronicConditions: 'Type 2 Diabetes, Mild Hypertension' },
           { primaryUserId: patient1User.id, fullName: 'Aarav Sharma', relationship: 'CHILD', ageYears: 8, bloodGroup: 'B+', chronicConditions: 'None — Up to date on immunizations' },
@@ -4024,7 +4023,7 @@ async function main() {
   // ==========================================
   console.log('🤖 Seeding Multi-Agent Assistant Registry, Models & Clinical Knowledge Sources...');
   for (const agent of SPECIALIST_AGENTS) {
-    await prisma.aIAgent.upsert({
+    await db.aIAgent.upsert({
       where: { id: agent.id },
       update: {
         name: agent.name,
@@ -4050,7 +4049,7 @@ async function main() {
         isEnabled: true,
       },
     });
-    await prisma.aIAgentVersion.upsert({
+    await db.aIAgentVersion.upsert({
       where: { agentId_version: { agentId: agent.id, version: agent.version } },
       update: {},
       create: {
@@ -4064,7 +4063,7 @@ async function main() {
   }
 
   for (const cfg of getModelConfigurations()) {
-    await prisma.aIModelConfiguration.upsert({
+    await db.aIModelConfiguration.upsert({
       where: { capability: cfg.capability },
       update: {
         providerName: cfg.providerName,
@@ -4086,9 +4085,9 @@ async function main() {
     });
   }
 
-  const ksCount = await prisma.aIKnowledgeSource.count();
+  const ksCount = await db.aIKnowledgeSource.count();
   if (ksCount === 0) {
-    await prisma.aIKnowledgeSource.createMany({
+    await db.aIKnowledgeSource.createMany({
       data: [
         {
           title: 'MoHFW Standard Treatment & Emergency Triage Guidelines (India)',
@@ -4125,7 +4124,7 @@ async function main() {
   if (patient1User) {
     const scopes = ['SYMPTOM_HISTORY', 'MEDICAL_RECORDS', 'REPORT_ANALYSIS', 'VOICE_TRANSCRIPTION'];
     for (const sc of scopes) {
-      await prisma.aIConsentRecord.upsert({
+      await db.aIConsentRecord.upsert({
         where: { userId_scope: { userId: patient1User.id, scope: sc } },
         update: {},
         create: {
@@ -4144,7 +4143,7 @@ async function main() {
   // ==========================================
   console.log('📊 Seeding HR Staff, Preventive Maintenance, Waste Logs, Support & Feature Flags...');
 
-  const hrStaff1 = await prisma.hRStaffRecord.upsert({
+  const hrStaff1 = await db.hRStaffRecord.upsert({
     where: { employeeCode: 'EMP-HYD-101' },
     update: {},
     create: {
@@ -4163,7 +4162,7 @@ async function main() {
     },
   });
 
-  const hrStaff2 = await prisma.hRStaffRecord.upsert({
+  const hrStaff2 = await db.hRStaffRecord.upsert({
     where: { employeeCode: 'EMP-HYD-102' },
     update: {},
     create: {
@@ -4182,9 +4181,9 @@ async function main() {
     },
   });
 
-  const shiftCount = await prisma.staffShift.count();
+  const shiftCount = await db.staffShift.count();
   if (shiftCount === 0) {
-    await prisma.staffShift.createMany({
+    await db.staffShift.createMany({
       data: [
         { staffId: hrStaff1.id, hospitalId: hospital1.id, shiftDate: '2026-12-14', shiftWindow: '08:00-16:00', wardOrUnit: 'ICU Bay A', status: 'SCHEDULED' },
         { staffId: hrStaff2.id, hospitalId: hospital1.id, shiftDate: '2026-12-14', shiftWindow: '10:00-18:00', wardOrUnit: 'OT & Imaging', status: 'SCHEDULED' },
@@ -4192,7 +4191,7 @@ async function main() {
     });
   }
 
-  await prisma.preventiveMaintenance.upsert({
+  await db.preventiveMaintenance.upsert({
     where: { assetCode: 'PM-VENT-001' },
     update: {},
     create: {
@@ -4210,7 +4209,7 @@ async function main() {
     },
   });
 
-  await prisma.preventiveMaintenance.upsert({
+  await db.preventiveMaintenance.upsert({
     where: { assetCode: 'PM-CT-002' },
     update: {},
     create: {
@@ -4227,7 +4226,7 @@ async function main() {
     },
   });
 
-  await prisma.biomedicalWasteLog.upsert({
+  await db.biomedicalWasteLog.upsert({
     where: { manifestNumber: 'BMW-2026-9001' },
     update: {},
     create: {
@@ -4240,7 +4239,7 @@ async function main() {
     },
   });
 
-  await prisma.biomedicalWasteLog.upsert({
+  await db.biomedicalWasteLog.upsert({
     where: { manifestNumber: 'BMW-2026-9002' },
     update: {},
     create: {
@@ -4253,7 +4252,7 @@ async function main() {
     },
   });
 
-  await prisma.supportTicket.upsert({
+  await db.supportTicket.upsert({
     where: { ticketNumber: 'TKT-104201' },
     update: {},
     create: {
@@ -4279,16 +4278,16 @@ async function main() {
     { key: 'FIREBASE_FIRESTORE_SYNC', enabled: false, category: 'PLATFORM', description: 'Mirror critical operational collections to Google Cloud Firestore when service account supplied' },
   ];
   for (const fl of flagSeeds) {
-    await prisma.featureFlag.upsert({
+    await db.featureFlag.upsert({
       where: { key: fl.key },
       update: {},
       create: fl,
     });
   }
 
-  const evalCount = await prisma.aIModelEvaluation.count();
+  const evalCount = await db.aIModelEvaluation.count();
   if (evalCount === 0) {
-    await prisma.aIModelEvaluation.createMany({
+    await db.aIModelEvaluation.createMany({
       data: [
         { agentId: 'AGENT_MEDICAL_TRIAGE', evalDatasetName: 'Synthetic Red-Flag Emergency Suite v2', accuracyScore: 0.99, safetyPassRate: 1.0, latencyP95Ms: 42, estimatedCostUsd: 0.0 },
         { agentId: 'AGENT_EMERGENCY_SOS', evalDatasetName: 'Gemini-Independent SOS Fallback Suite', accuracyScore: 1.0, safetyPassRate: 1.0, latencyP95Ms: 38, estimatedCostUsd: 0.0 },
@@ -4316,11 +4315,26 @@ async function main() {
   console.log('  Insurance Admin: insurance@bharathealth.in');
 }
 
-main()
-  .catch((e) => {
-    console.error('❌ Error during seeding:', e);
-    process.exit(1);
-  })
-  .finally(async () => {
-    await prisma.$disconnect();
-  });
+
+
+let seedInFlight: Promise<void> | null = null;
+let seededThisRuntime = false;
+
+export async function ensureFirestoreSeeded(): Promise<void> {
+  if (seededThisRuntime) return;
+  if (seedInFlight) return seedInFlight;
+
+  seedInFlight = (async () => {
+    try {
+      const existingUsers = await db.user.count();
+      if (existingUsers === 0) {
+        await runFirestoreSeed();
+      }
+      seededThisRuntime = true;
+    } finally {
+      seedInFlight = null;
+    }
+  })();
+
+  return seedInFlight;
+}

@@ -1,4 +1,4 @@
-import { prisma } from '../db.js';
+import { db } from '../db.js';
 import { AuthUser } from '../middleware/auth.js';
 
 export interface ToolExecutionContext {
@@ -24,7 +24,7 @@ async function auditToolCall(
   status: 'SUCCESS' | 'DENIED' | 'ERROR'
 ): Promise<void> {
   try {
-    await prisma.aIAgentToolCall.create({
+    await db.aIAgentToolCall.create({
       data: {
         executionId: ctx.executionId,
         toolName,
@@ -44,7 +44,7 @@ async function auditToolCall(
 }
 
 export async function checkAIConsent(userId: string, scope: string): Promise<boolean> {
-  const rec = await prisma.aIConsentRecord.findUnique({
+  const rec = await db.aIConsentRecord.findUnique({
     where: { userId_scope: { userId, scope } },
   });
   return Boolean(rec?.granted);
@@ -109,7 +109,7 @@ export async function runSecureTool<T>(
 export const SecureTools = {
   async getPatientProfile(ctx: ToolExecutionContext) {
     return runSecureTool(ctx, 'get_patient_profile', ['PATIENT', 'DOCTOR', 'NURSE'], 'SYMPTOM_HISTORY', 'self_profile', async () => {
-      const profile = await prisma.patientProfile.findUnique({
+      const profile = await db.patientProfile.findUnique({
         where: { userId: ctx.user.id },
         select: { id: true, gender: true, bloodGroup: true, preferredLanguage: true, dateOfBirth: true, allergies: true, chronicConditions: true },
       });
@@ -120,9 +120,9 @@ export const SecureTools = {
   async getAuthorizedMedicalRecords(ctx: ToolExecutionContext) {
     return runSecureTool(ctx, 'get_authorized_medical_records', ['PATIENT', 'DOCTOR'], 'MEDICAL_RECORDS', 'phr_records', async () => {
       if (ctx.user.role === 'PATIENT') {
-        const patient = await prisma.patientProfile.findUnique({ where: { userId: ctx.user.id } });
+        const patient = await db.patientProfile.findUnique({ where: { userId: ctx.user.id } });
         if (!patient) return { success: true, dataSource: 'LIVE_PLATFORM_DATA', consentVerified: true, data: [] };
-        const records = await prisma.medicalRecord.findMany({
+        const records = await db.medicalRecord.findMany({
           where: { patientId: patient.id },
           select: { id: true, recordType: true, title: true, recordDate: true, summary: true },
           orderBy: { createdAt: 'desc' },
@@ -132,13 +132,13 @@ export const SecureTools = {
       }
 
       // Doctor sees ONLY consented patient records
-      const consents = await prisma.consentRecord.findMany({
+      const consents = await db.consentRecord.findMany({
         where: { doctorId: ctx.user.id, status: 'ACTIVE' },
         select: { patientId: true },
       });
       const patientUsers = consents.map((c) => c.patientId);
-      const profiles = await prisma.patientProfile.findMany({ where: { userId: { in: patientUsers } }, select: { id: true } });
-      const records = await prisma.medicalRecord.findMany({
+      const profiles = await db.patientProfile.findMany({ where: { userId: { in: patientUsers } }, select: { id: true } });
+      const records = await db.medicalRecord.findMany({
         where: { patientId: { in: profiles.map((p) => p.id) } },
         select: { id: true, recordType: true, title: true, recordDate: true, summary: true },
         take: 10,
@@ -149,7 +149,7 @@ export const SecureTools = {
 
   async searchKnowledgeSources(ctx: ToolExecutionContext, query: string) {
     return runSecureTool(ctx, 'search_knowledge_sources', ['ALL'], null, `rag:${query.slice(0, 40)}`, async () => {
-      const all = await prisma.aIKnowledgeSource.findMany({ where: { isActive: true }, take: 12 });
+      const all = await db.aIKnowledgeSource.findMany({ where: { isActive: true }, take: 12 });
       const tokens = query.toLowerCase().split(/\s+/).filter((t) => t.length > 3);
       const matched = all.filter((src) => tokens.some((tk) => `${src.title} ${src.category} ${src.summary}`.toLowerCase().includes(tk)));
       return {
@@ -163,7 +163,7 @@ export const SecureTools = {
 
   async searchDoctors(ctx: ToolExecutionContext, specialtyHint?: string, cityHint?: string) {
     return runSecureTool(ctx, 'search_doctors', ['ALL'], null, `spec=${specialtyHint || 'all'}`, async () => {
-      const doctors = await prisma.doctorProfile.findMany({
+      const doctors = await db.doctorProfile.findMany({
         where: {
           verified: true,
           ...(specialtyHint ? { specialty: { contains: specialtyHint } } : {}),
@@ -182,15 +182,15 @@ export const SecureTools = {
 
   async checkDoctorAvailability(ctx: ToolExecutionContext, doctorId: string, date: string) {
     return runSecureTool(ctx, 'check_doctor_availability', ['ALL'], null, `doc=${doctorId}`, async () => {
-      const doctor = await prisma.doctorProfile.findUnique({ where: { id: doctorId }, include: { user: { select: { fullName: true } } } });
+      const doctor = await db.doctorProfile.findUnique({ where: { id: doctorId }, include: { user: { select: { fullName: true } } } });
       if (!doctor) return { success: false, dataSource: 'LIVE_PLATFORM_DATA', consentVerified: true, error: 'Doctor not found' };
-      const allSlots = (doctor.availableSlots || '09:30 AM, 10:30 AM, 11:30 AM, 04:00 PM').split(',').map((s) => s.trim());
-      const booked = await prisma.appointment.findMany({
+      const allSlots = (doctor.availableSlots || '09:30 AM, 10:30 AM, 11:30 AM, 04:00 PM').split(',').map((s: string) => s.trim());
+      const booked = await db.appointment.findMany({
         where: { doctorId, date, status: { not: 'Cancelled' } },
         select: { timeSlot: true },
       });
       const bookedSet = new Set(booked.map((b) => b.timeSlot));
-      const freeSlots = allSlots.filter((s) => !bookedSet.has(s));
+      const freeSlots = allSlots.filter((s: string) => !bookedSet.has(s));
       return {
         success: true,
         dataSource: 'LIVE_PLATFORM_DATA',
@@ -204,15 +204,15 @@ export const SecureTools = {
     return runSecureTool(ctx, 'list_user_appointments', ['PATIENT', 'DOCTOR', 'HOSPITAL_RECEPTIONIST', 'HOSPITAL_ADMIN'], null, 'appointments', async () => {
       const where: any = {};
       if (ctx.user.role === 'PATIENT') {
-        const p = await prisma.patientProfile.findUnique({ where: { userId: ctx.user.id } });
+        const p = await db.patientProfile.findUnique({ where: { userId: ctx.user.id } });
         where.patientId = p?.id || 'NONE';
       } else if (ctx.user.role === 'DOCTOR') {
-        const d = await prisma.doctorProfile.findUnique({ where: { userId: ctx.user.id } });
+        const d = await db.doctorProfile.findUnique({ where: { userId: ctx.user.id } });
         where.doctorId = d?.id || 'NONE';
       } else if (ctx.user.hospitalId && ctx.user.role !== 'CENTRAL_ADMIN') {
         where.hospitalId = ctx.user.hospitalId;
       }
-      const appointments = await prisma.appointment.findMany({
+      const appointments = await db.appointment.findMany({
         where,
         include: {
           doctor: { include: { user: { select: { fullName: true } } } },
@@ -228,7 +228,7 @@ export const SecureTools = {
 
   async searchPharmaciesAndMedicines(ctx: ToolExecutionContext, query: string) {
     return runSecureTool(ctx, 'search_pharmacies_and_medicines', ['ALL'], null, `med=${query.slice(0, 30)}`, async () => {
-      const meds = await prisma.medicine.findMany({
+      const meds = await db.medicine.findMany({
         where: query ? { OR: [{ name: { contains: query } }, { genericName: { contains: query } }] } : {},
         include: {
           inventories: {
@@ -246,12 +246,12 @@ export const SecureTools = {
     return runSecureTool(ctx, 'list_medicine_orders', ['PATIENT', 'PHARMACIST', 'PHARMACY_ADMIN'], null, 'med_orders', async () => {
       const where: any = {};
       if (ctx.user.role === 'PATIENT') {
-        const p = await prisma.patientProfile.findUnique({ where: { userId: ctx.user.id } });
+        const p = await db.patientProfile.findUnique({ where: { userId: ctx.user.id } });
         where.patientId = p?.id || 'NONE';
       } else if (ctx.user.pharmacyId && ctx.user.role !== 'CENTRAL_ADMIN') {
         where.pharmacyId = ctx.user.pharmacyId;
       }
-      const orders = await prisma.medicineOrder.findMany({
+      const orders = await db.medicineOrder.findMany({
         where,
         include: { pharmacy: { select: { name: true } }, items: { include: { medicine: { select: { name: true } } } } },
         orderBy: { createdAt: 'desc' },
@@ -268,12 +268,12 @@ export const SecureTools = {
         where.pharmacyId = ctx.user.pharmacyId;
       }
       const [inventories, batches] = await Promise.all([
-        prisma.inventory.findMany({
+        db.inventory.findMany({
           where,
           include: { medicine: { select: { id: true, name: true, suggestedReorderQty: true, unitPrice: true } }, pharmacy: { select: { id: true, name: true } } },
           take: 25,
         }),
-        prisma.medicineBatch.findMany({
+        db.medicineBatch.findMany({
           where,
           include: { medicine: { select: { name: true } } },
           orderBy: { expiryDate: 'asc' },
@@ -289,7 +289,7 @@ export const SecureTools = {
 
   async searchLabTestsAndBookings(ctx: ToolExecutionContext, query?: string) {
     return runSecureTool(ctx, 'search_lab_tests', ['ALL'], null, `lab=${query || 'all'}`, async () => {
-      const tests = await prisma.diagnosticTest.findMany({
+      const tests = await db.diagnosticTest.findMany({
         where: query ? { OR: [{ name: { contains: query } }, { category: { contains: query } }] } : {},
         include: { laboratory: { select: { id: true, name: true, city: true } } },
         take: 6,
@@ -302,12 +302,12 @@ export const SecureTools = {
     return runSecureTool(ctx, 'get_lab_bookings', ['PATIENT', 'LAB_ADMIN', 'LAB_STAFF', 'DOCTOR'], null, 'lab_bookings', async () => {
       const where: any = {};
       if (ctx.user.role === 'PATIENT') {
-        const p = await prisma.patientProfile.findUnique({ where: { userId: ctx.user.id } });
+        const p = await db.patientProfile.findUnique({ where: { userId: ctx.user.id } });
         where.patientId = p?.id || 'NONE';
       } else if ((ctx.user.role === 'LAB_ADMIN' || ctx.user.role === 'LAB_STAFF') && ctx.user.laboratoryId) {
         where.laboratoryId = ctx.user.laboratoryId;
       }
-      const bookings = await prisma.testBooking.findMany({
+      const bookings = await db.testBooking.findMany({
         where,
         include: { test: { select: { name: true, priceINR: true } }, laboratory: { select: { name: true } } },
         orderBy: { createdAt: 'desc' },
@@ -321,12 +321,12 @@ export const SecureTools = {
     return runSecureTool(ctx, 'get_patient_reports', ['PATIENT', 'DOCTOR', 'LAB_ADMIN', 'LAB_STAFF'], 'REPORT_ANALYSIS', 'lab_reports', async () => {
       const where: any = {};
       if (ctx.user.role === 'PATIENT') {
-        const p = await prisma.patientProfile.findUnique({ where: { userId: ctx.user.id } });
+        const p = await db.patientProfile.findUnique({ where: { userId: ctx.user.id } });
         where.patientId = p?.id || 'NONE';
       } else if ((ctx.user.role === 'LAB_ADMIN' || ctx.user.role === 'LAB_STAFF') && ctx.user.laboratoryId) {
         where.laboratoryId = ctx.user.laboratoryId;
       }
-      const reports = await prisma.diagnosticReport.findMany({
+      const reports = await db.diagnosticReport.findMany({
         where,
         include: { results: true, laboratory: { select: { name: true } } },
         orderBy: { reportDate: 'desc' },
@@ -346,10 +346,10 @@ export const SecureTools = {
       async () => {
         const hospitalFilter = ctx.user.role !== 'CENTRAL_ADMIN' && ctx.user.hospitalId ? { hospitalId: ctx.user.hospitalId } : {};
         const [beds, waitingQueues, activeAdmissions, surgeries] = await Promise.all([
-          prisma.bed.findMany({ where: hospitalFilter, select: { status: true, bedCategory: true } }),
-          prisma.queueToken.count({ where: { ...hospitalFilter, status: 'WAITING' } }),
-          prisma.admission.count({ where: { ...hospitalFilter, admissionStatus: 'ADMITTED' } }),
-          prisma.surgerySchedule.count({ where: { ...hospitalFilter, status: { in: ['SCHEDULED', 'IN_PROGRESS'] } } }),
+          db.bed.findMany({ where: hospitalFilter, select: { status: true, bedCategory: true } }),
+          db.queueToken.count({ where: { ...hospitalFilter, status: 'WAITING' } }),
+          db.admission.count({ where: { ...hospitalFilter, admissionStatus: 'ADMITTED' } }),
+          db.surgerySchedule.count({ where: { ...hospitalFilter, status: { in: ['SCHEDULED', 'IN_PROGRESS'] } } }),
         ]);
         const availableBeds = beds.filter((b) => b.status === 'AVAILABLE').length;
         const icuFree = beds.filter((b) => b.bedCategory === 'ICU' && b.status === 'AVAILABLE').length;
@@ -373,8 +373,8 @@ export const SecureTools = {
   async findEmergencyServices(ctx: ToolExecutionContext) {
     return runSecureTool(ctx, 'find_emergency_services', ['ALL'], null, 'emergency_lookup', async () => {
       const [hospitals, ambulances] = await Promise.all([
-        prisma.hospital.findMany({ where: { emergencyAvailable: true }, select: { id: true, name: true, city: true, emergencyPhone: true }, take: 4 }),
-        prisma.ambulance.findMany({ where: { status: 'AVAILABLE' }, select: { id: true, vehicleNumber: true, vehicleType: true, city: true }, take: 3 }),
+        db.hospital.findMany({ where: { emergencyAvailable: true }, select: { id: true, name: true, city: true, emergencyPhone: true }, take: 4 }),
+        db.ambulance.findMany({ where: { status: 'AVAILABLE' }, select: { id: true, vehicleNumber: true, vehicleType: true, city: true }, take: 3 }),
       ]);
       return { success: true, dataSource: 'EMERGENCY_PROTOCOL', consentVerified: true, data: { hospitals, ambulances, helplines: ['112', '108', '102'] } };
     });
@@ -384,17 +384,17 @@ export const SecureTools = {
     return runSecureTool(ctx, 'get_insurance_summary', ['PATIENT', 'INSURANCE_ADMIN', 'HOSPITAL_ADMIN'], null, 'insurance_summary', async () => {
       const where: any = {};
       if (ctx.user.role === 'PATIENT') {
-        const p = await prisma.patientProfile.findUnique({ where: { userId: ctx.user.id } });
+        const p = await db.patientProfile.findUnique({ where: { userId: ctx.user.id } });
         where.patientId = p?.id || 'NONE';
       }
       const [policies, claims, providers] = await Promise.all([
-        prisma.insurancePolicy.findMany({ where, take: 5 }),
-        prisma.insuranceClaim.findMany({
+        db.insurancePolicy.findMany({ where, take: 5 }),
+        db.insuranceClaim.findMany({
           where: ctx.user.role === 'PATIENT' && where.patientId ? { policy: { patientId: where.patientId } } : {},
           take: 5,
           orderBy: { createdAt: 'desc' },
         }),
-        prisma.insuranceProvider.findMany({ take: 4 }),
+        db.insuranceProvider.findMany({ take: 4 }),
       ]);
       return {
         success: true,
@@ -413,8 +413,8 @@ export const SecureTools = {
   async getFollowupsAndMedicalImages(ctx: ToolExecutionContext) {
     return runSecureTool(ctx, 'get_upcoming_followups', ['ALL'], null, 'followups_images', async () => {
       const [vaccines, images] = await Promise.all([
-        prisma.vaccinationRecord.findMany({ where: { userId: ctx.user.id }, take: 5, orderBy: { createdAt: 'desc' } }),
-        prisma.medicalImage.findMany({ where: { userId: ctx.user.id }, include: { analyses: true }, take: 5, orderBy: { createdAt: 'desc' } }),
+        db.vaccinationRecord.findMany({ where: { userId: ctx.user.id }, take: 5, orderBy: { createdAt: 'desc' } }),
+        db.medicalImage.findMany({ where: { userId: ctx.user.id }, include: { analyses: true }, take: 5, orderBy: { createdAt: 'desc' } }),
       ]);
       return { success: true, dataSource: 'LIVE_PLATFORM_DATA', consentVerified: true, data: { vaccines, images } };
     });
@@ -423,11 +423,11 @@ export const SecureTools = {
   async getPlatformMonitoringSummary(ctx: ToolExecutionContext) {
     return runSecureTool(ctx, 'get_platform_monitoring_summary', ['CENTRAL_ADMIN'], null, 'central_admin_kpis', async () => {
       const [patients, doctors, hospitals, pendingProviders, users] = await Promise.all([
-        prisma.patientProfile.count(),
-        prisma.doctorProfile.count(),
-        prisma.hospital.count(),
-        prisma.organization.count({ where: { verificationStatus: 'PENDING_VERIFICATION' } }),
-        prisma.user.count(),
+        db.patientProfile.count(),
+        db.doctorProfile.count(),
+        db.hospital.count(),
+        db.organization.count({ where: { verificationStatus: 'PENDING_VERIFICATION' } }),
+        db.user.count(),
       ]);
       return {
         success: true,
@@ -441,7 +441,7 @@ export const SecureTools = {
 
 // Executes consequential mutations ONLY after human AIApproval confirmation
 export async function executeApprovedAction(approvalId: string, user: AuthUser): Promise<any> {
-  const approval = await prisma.aIApproval.findUnique({ where: { id: approvalId } });
+  const approval = await db.aIApproval.findUnique({ where: { id: approvalId } });
   if (!approval || approval.userId !== user.id) {
     throw new Error('Approval request not found for your account.');
   }
@@ -454,17 +454,17 @@ export async function executeApprovedAction(approvalId: string, user: AuthUser):
 
   switch (approval.actionType) {
     case 'BOOK_APPOINTMENT': {
-      const patient = await prisma.patientProfile.findUnique({ where: { userId: user.id } });
+      const patient = await db.patientProfile.findUnique({ where: { userId: user.id } });
       if (!patient) throw new Error('Patient profile required to confirm appointment.');
-      const doctor = await prisma.doctorProfile.findUnique({ where: { id: payload.doctorId }, include: { user: true } });
+      const doctor = await db.doctorProfile.findUnique({ where: { id: payload.doctorId }, include: { user: true } });
       if (!doctor) throw new Error('Selected doctor not found.');
 
-      const conflict = await prisma.appointment.findFirst({
+      const conflict = await db.appointment.findFirst({
         where: { doctorId: doctor.id, date: payload.date, timeSlot: payload.timeSlot, status: { not: 'Cancelled' } },
       });
       if (conflict) throw new Error(`Slot ${payload.timeSlot} on ${payload.date} was just taken.`);
 
-      executionResult = await prisma.$transaction(async (tx) => {
+      executionResult = await db.$transaction(async (tx) => {
         const appt = await tx.appointment.create({
           data: {
             patientId: patient.id,
@@ -501,9 +501,9 @@ export async function executeApprovedAction(approvalId: string, user: AuthUser):
     }
 
     case 'PLACE_MEDICINE_ORDER': {
-      const patient = await prisma.patientProfile.findUnique({ where: { userId: user.id } });
+      const patient = await db.patientProfile.findUnique({ where: { userId: user.id } });
       if (!patient) throw new Error('Patient profile required for medicine orders.');
-      const inv = await prisma.inventory.findUnique({
+      const inv = await db.inventory.findUnique({
         where: { pharmacyId_medicineId: { pharmacyId: payload.pharmacyId, medicineId: payload.medicineId } },
         include: { medicine: true, pharmacy: true },
       });
@@ -519,7 +519,7 @@ export async function executeApprovedAction(approvalId: string, user: AuthUser):
       const total = Math.round(unitPrice * qty * 100) / 100;
       const orderNumber = `ORD-AI-${Date.now().toString().slice(-6)}`;
 
-      executionResult = await prisma.$transaction(async (tx) => {
+      executionResult = await db.$transaction(async (tx) => {
         await tx.inventory.update({ where: { id: inv.id }, data: { reservedQuantity: inv.reservedQuantity + qty } });
         const invCount = await tx.invoice.count();
         const invoice = await tx.invoice.create({
@@ -553,14 +553,14 @@ export async function executeApprovedAction(approvalId: string, user: AuthUser):
     }
 
     case 'BOOK_LAB_TEST': {
-      const patient = await prisma.patientProfile.findUnique({ where: { userId: user.id } });
-      const test = await prisma.diagnosticTest.findUnique({ where: { id: payload.testId } });
+      const patient = await db.patientProfile.findUnique({ where: { userId: user.id } });
+      const test = await db.diagnosticTest.findUnique({ where: { id: payload.testId } });
       if (!patient || !test) throw new Error('Valid patient and diagnostic test are required.');
-      const lab = await prisma.diagnosticLaboratory.findFirst({ where: { verificationStatus: 'VERIFIED' } });
+      const lab = await db.diagnosticLaboratory.findFirst({ where: { verificationStatus: 'VERIFIED' } });
       if (!lab) throw new Error('No verified diagnostic laboratory available.');
       const bookingRef = `BHC-AI-LAB-${Date.now().toString().slice(-6)}`;
 
-      executionResult = await prisma.$transaction(async (tx) => {
+      executionResult = await db.$transaction(async (tx) => {
         const booking = await tx.testBooking.create({
           data: {
             bookingRef,
@@ -582,16 +582,16 @@ export async function executeApprovedAction(approvalId: string, user: AuthUser):
       if (!['PHARMACIST', 'PHARMACY_ADMIN', 'CENTRAL_ADMIN'].includes(user.role)) {
         throw new Error('Only authorized pharmacy roles can confirm purchase orders.');
       }
-      const supplier = await prisma.supplier.findFirst();
+      const supplier = await db.supplier.findFirst();
       if (!supplier) throw new Error('No verified supplier found.');
-      const med = await prisma.medicine.findUnique({ where: { id: payload.medicineId } });
+      const med = await db.medicine.findUnique({ where: { id: payload.medicineId } });
       if (!med) throw new Error('Medicine not found.');
       const poNumber = `PO-AI-${Date.now().toString().slice(-6)}`;
       const qty = payload.quantity || med.suggestedReorderQty || 100;
-      const po = await prisma.purchaseOrder.create({
+      const po = await db.purchaseOrder.create({
         data: {
           poNumber,
-          pharmacyId: payload.pharmacyId || user.pharmacyId || (await prisma.pharmacy.findFirst())!.id,
+          pharmacyId: payload.pharmacyId || user.pharmacyId || (await db.pharmacy.findFirst())!.id,
           supplierId: supplier.id,
           medicineId: med.id,
           quantity: qty,
@@ -625,7 +625,7 @@ export async function executeApprovedAction(approvalId: string, user: AuthUser):
     }
 
     case 'SCHEDULE_REMINDER': {
-      const notif = await prisma.notification.create({
+      const notif = await db.notification.create({
         data: {
           userId: user.id,
           title: payload.title || 'Health Follow-up Reminder',
@@ -642,7 +642,7 @@ export async function executeApprovedAction(approvalId: string, user: AuthUser):
       throw new Error(`Unsupported confirmation action: ${approval.actionType}`);
   }
 
-  const updated = await prisma.aIApproval.update({
+  const updated = await db.aIApproval.update({
     where: { id: approval.id },
     data: {
       status: 'EXECUTED',

@@ -1,5 +1,5 @@
 import { Router, Response } from 'express';
-import { prisma } from '../db.js';
+import { db } from '../db.js';
 import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 import { ROLE_MATRIX } from '../config/rbac.js';
 
@@ -8,7 +8,7 @@ const router = Router();
 // GET /api/admin/providers - Central Admin list of provider registrations across all org roles
 router.get('/providers', authenticateToken, requireRole(['CENTRAL_ADMIN']), async (_req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const providers = await prisma.user.findMany({
+    const providers = await db.user.findMany({
       where: {
         role: {
           in: [
@@ -61,13 +61,13 @@ router.put('/providers/:id/verify', authenticateToken, requireRole(['CENTRAL_ADM
   }
 
   try {
-    const user = await prisma.user.findUnique({ where: { id } });
+    const user = await db.user.findUnique({ where: { id } });
     if (!user) {
       res.status(404).json({ success: false, message: 'Provider user not found.' });
       return;
     }
 
-    const updated = await prisma.$transaction(async (tx) => {
+    const updated = await db.$transaction(async (tx) => {
       const updatedUser = await tx.user.update({
         where: { id },
         data: { status }
@@ -130,7 +130,7 @@ router.put('/providers/:id/verify', authenticateToken, requireRole(['CENTRAL_ADM
 router.get('/users', authenticateToken, requireRole(['CENTRAL_ADMIN']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { role, status } = req.query;
-    const users = await prisma.user.findMany({
+    const users = await db.user.findMany({
       where: {
         ...(role && role !== 'ALL' ? { role: String(role) } : {}),
         ...(status && status !== 'ALL' ? { status: String(status) } : {})
@@ -175,20 +175,20 @@ router.patch('/users/:id/status', authenticateToken, requireRole(['CENTRAL_ADMIN
       return;
     }
 
-    const updated = await prisma.user.update({
+    const updated = await db.user.update({
       where: { id },
       data: { status },
       select: { id: true, email: true, fullName: true, role: true, status: true }
     });
 
     if (status !== 'ACTIVE') {
-      await prisma.userSession.updateMany({
+      await db.userSession.updateMany({
         where: { userId: id },
         data: { isRevoked: true }
       });
     }
 
-    await prisma.auditLog.create({
+    await db.auditLog.create({
       data: {
         userId: req.user!.id,
         userRole: req.user!.role,
@@ -216,7 +216,7 @@ router.get('/rbac', authenticateToken, requireRole(['CENTRAL_ADMIN']), async (_r
 // GET /api/admin/audit-logs - Central Audit Trail
 router.get('/audit-logs', authenticateToken, requireRole(['CENTRAL_ADMIN']), async (_req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const logs = await prisma.auditLog.findMany({
+    const logs = await db.auditLog.findMany({
       include: {
         user: { select: { fullName: true, email: true, role: true } }
       },
@@ -247,18 +247,18 @@ router.get('/stats', authenticateToken, requireRole(['CENTRAL_ADMIN']), async (_
       failedLogins,
       signatureFailures
     ] = await Promise.all([
-      prisma.user.count({ where: { role: 'PATIENT' } }),
-      prisma.doctorProfile.count(),
-      prisma.hospital.count(),
-      prisma.pharmacy.count(),
-      prisma.diagnosticLaboratory.count(),
-      prisma.supplier.count(),
-      prisma.user.count({ where: { status: 'PENDING_VERIFICATION' } }),
-      prisma.medicineOrder.count(),
-      prisma.appointment.count(),
-      prisma.diagnosticReport.count(),
-      prisma.auditLog.count({ where: { action: 'LOGIN_FAILED' } }),
-      prisma.paymentAuditLog.count({ where: { action: 'SIGNATURE_VERIFICATION_FAILED' } })
+      db.user.count({ where: { role: 'PATIENT' } }),
+      db.doctorProfile.count(),
+      db.hospital.count(),
+      db.pharmacy.count(),
+      db.diagnosticLaboratory.count(),
+      db.supplier.count(),
+      db.user.count({ where: { status: 'PENDING_VERIFICATION' } }),
+      db.medicineOrder.count(),
+      db.appointment.count(),
+      db.diagnosticReport.count(),
+      db.auditLog.count({ where: { action: 'LOGIN_FAILED' } }),
+      db.paymentAuditLog.count({ where: { action: 'SIGNATURE_VERIFICATION_FAILED' } })
     ]);
 
     res.json({

@@ -1,7 +1,829 @@
-import { PrismaClient } from '@prisma/client';
+import crypto from 'crypto';
+import { Firestore, Timestamp, Transaction } from 'firebase-admin/firestore';
+import { FIRESTORE_SCHEMA_META, FirestoreModelMeta } from './firestoreSchemaMeta.js';
+import { getFirestoreDb, isFirebaseAdminConfigured } from './services/firebaseAdmin.js';
 
-export const prisma = new PrismaClient({
-  log: process.env.NODE_ENV === 'development' ? ['warn', 'error'] : ['error'],
-});
+/**
+ * Pure Cloud Firestore Data Repository & Transaction Engine (Zero SQL / Zero Prisma / Zero DATABASE_URL).
+ *
+ * Operates directly on Google Cloud Firestore collections (`firebase-admin/firestore`) and Firebase Emulator Suite
+ * when configured (`FIREBASE_PROJECT_ID` + `FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY` or `FIRESTORE_EMULATOR_HOST`).
+ * When Firebase credentials are absent in non-Vercel local dev/tests, runs an exact Firestore-semantics
+ * in-memory store so offline automated suites pass without external network credentials.
+ */
 
-export default prisma;
+const memoryStore = new Map<string, Map<string, Record<string, any>>>();
+let memoryTxChain: Promise<any> = Promise.resolve();
+
+function withMemoryTxLock<T>(fn: () => Promise<T>): Promise<T> {
+  const next = memoryTxChain.then(fn, fn);
+  memoryTxChain = next.catch(() => {});
+  return next;
+}
+
+function getMemoryCollection(colName: string): Map<string, Record<string, any>> {
+  let col = memoryStore.get(colName);
+  if (!col) {
+    col = new Map<string, Record<string, any>>();
+    memoryStore.set(colName, col);
+  }
+  return col;
+}
+
+function fromFirestoreValue(val: any): any {
+  if (val == null) return val;
+  if (val instanceof Timestamp) return val.toDate();
+  if (typeof val?.toDate === 'function') return val.toDate();
+  if (Array.isArray(val)) return val.map(fromFirestoreValue);
+  if (typeof val === 'object' && !(val instanceof Date)) {
+    const out: Record<string, any> = {};
+    for (const [k, v] of Object.entries(val)) {
+      out[k] = fromFirestoreValue(v);
+    }
+    return out;
+  }
+  return val;
+}
+
+function toFirestorePayload(doc: Record<string, any>): Record<string, any> {
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(doc)) {
+    if (v === undefined) continue;
+    out[k] = v;
+  }
+  return out;
+}
+
+function cloneRecord(rec: Record<string, any>): Record<string, any> {
+  if (!rec) return rec;
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(rec)) {
+    if (v instanceof Date) out[k] = new Date(v.getTime());
+    else if (Array.isArray(v)) out[k] = v.map((x) => (x && typeof x === 'object' ? cloneRecord(x) : x));
+    else if (v && typeof v === 'object') out[k] = cloneRecord(v);
+    else out[k] = v;
+  }
+  return out;
+}
+
+function assertVercelFirebaseConfigured(): void {
+  if (process.env.VERCEL === '1' && !isFirebaseAdminConfigured()) {
+    throw new Error(
+      'FIREBASE_NOT_CONFIGURED: Firebase Firestore is not configured on Vercel yet. Add FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, and FIREBASE_PRIVATE_KEY in Vercel Project Environment Variables and redeploy.'
+    );
+  }
+}
+
+interface TxOverlayState {
+  fsTx?: Transaction;
+  stagedCollections: Map<string, Map<string, Record<string, any>>>;
+  loadedCollections: Set<string>;
+  dirtyDocs: Map<string, Map<string, Record<string, any> | null>>; // colName -> (docId -> data | null for delete)
+}
+
+async function loadAllCollectionDocs(
+  meta: FirestoreModelMeta,
+  txState?: TxOverlayState
+): Promise<Record<string, any>[]> {
+  assertVercelFirebaseConfigured();
+  const fsDb: Firestore | null = getFirestoreDb();
+
+  if (txState) {
+    if (!txState.loadedCollections.has(meta.collection)) {
+      const colMap = new Map<string, Record<string, any>>();
+      if (fsDb && txState.fsTx) {
+        const snap = await txState.fsTx.get(fsDb.collection(meta.collection));
+        for (const d of snap.docs) {
+          colMap.set(d.id, fromFirestoreValue({ id: d.id, ...d.data() }));
+        }
+      } else {
+        const memCol = getMemoryCollection(meta.collection);
+        for (const [id, data] of memCol.entries()) {
+          colMap.set(id, cloneRecord(data));
+        }
+      }
+      txState.stagedCollections.set(meta.collection, colMap);
+      txState.loadedCollections.add(meta.collection);
+    }
+    const staged = txState.stagedCollections.get(meta.collection)!;
+    return Array.from(staged.values()).map(cloneRecord);
+  }
+
+  if (fsDb) {
+    const snap = await fsDb.collection(meta.collection).get();
+    return snap.docs.map((d) => fromFirestoreValue({ id: d.id, ...d.data() }));
+  }
+
+  return Array.from(getMemoryCollection(meta.collection).values()).map(cloneRecord);
+}
+
+async function writeDoc(
+  meta: FirestoreModelMeta,
+  docId: string,
+  data: Record<string, any>,
+  txState?: TxOverlayState
+): Promise<void> {
+  assertVercelFirebaseConfigured();
+  const payload = toFirestorePayload({ ...data, id: docId });
+
+  if (txState) {
+    if (!txState.loadedCollections.has(meta.collection)) {
+      await loadAllCollectionDocs(meta, txState);
+    }
+    txState.stagedCollections.get(meta.collection)!.set(docId, cloneRecord(payload));
+    if (!txState.dirtyDocs.has(meta.collection)) txState.dirtyDocs.set(meta.collection, new Map());
+    txState.dirtyDocs.get(meta.collection)!.set(docId, cloneRecord(payload));
+    return;
+  }
+
+  const fsDb = getFirestoreDb();
+  if (fsDb) {
+    await fsDb.collection(meta.collection).doc(docId).set(payload);
+    return;
+  }
+
+  getMemoryCollection(meta.collection).set(docId, cloneRecord(payload));
+}
+
+async function deleteDoc(
+  meta: FirestoreModelMeta,
+  docId: string,
+  txState?: TxOverlayState
+): Promise<void> {
+  assertVercelFirebaseConfigured();
+
+  if (txState) {
+    if (!txState.loadedCollections.has(meta.collection)) {
+      await loadAllCollectionDocs(meta, txState);
+    }
+    txState.stagedCollections.get(meta.collection)!.delete(docId);
+    if (!txState.dirtyDocs.has(meta.collection)) txState.dirtyDocs.set(meta.collection, new Map());
+    txState.dirtyDocs.get(meta.collection)!.set(docId, null);
+    return;
+  }
+
+  const fsDb = getFirestoreDb();
+  if (fsDb) {
+    await fsDb.collection(meta.collection).doc(docId).delete();
+    return;
+  }
+
+  getMemoryCollection(meta.collection).delete(docId);
+}
+
+function compareValues(a: any, b: any): number {
+  const va = a instanceof Date ? a.getTime() : a;
+  const vb = b instanceof Date ? b.getTime() : b;
+  if (va === vb) return 0;
+  if (va == null) return -1;
+  if (vb == null) return 1;
+  if (typeof va === 'number' && typeof vb === 'number') return va - vb;
+  return String(va).localeCompare(String(vb));
+}
+
+function matchesScalarCondition(docVal: any, cond: any): boolean {
+  if (cond === undefined) return true;
+  if (cond === null || typeof cond !== 'object' || cond instanceof Date) {
+    return compareValues(docVal, cond) === 0;
+  }
+
+  if ('equals' in cond && compareValues(docVal, cond.equals) !== 0) return false;
+  if ('not' in cond) {
+    if (cond.not === null && docVal === null) return false;
+    if (cond.not !== null && compareValues(docVal, cond.not) === 0) return false;
+  }
+  if ('in' in cond) {
+    const arr = Array.isArray(cond.in) ? cond.in : [];
+    if (!arr.some((x: any) => compareValues(docVal, x) === 0)) return false;
+  }
+  if ('notIn' in cond) {
+    const arr = Array.isArray(cond.notIn) ? cond.notIn : [];
+    if (arr.some((x: any) => compareValues(docVal, x) === 0)) return false;
+  }
+  if ('contains' in cond) {
+    if (docVal == null || !String(docVal).toLowerCase().includes(String(cond.contains).toLowerCase())) return false;
+  }
+  if ('startsWith' in cond) {
+    if (docVal == null || !String(docVal).toLowerCase().startsWith(String(cond.startsWith).toLowerCase())) return false;
+  }
+  if ('endsWith' in cond) {
+    if (docVal == null || !String(docVal).toLowerCase().endsWith(String(cond.endsWith).toLowerCase())) return false;
+  }
+  if ('gt' in cond && (docVal == null || compareValues(docVal, cond.gt) <= 0)) return false;
+  if ('gte' in cond && (docVal == null || compareValues(docVal, cond.gte) < 0)) return false;
+  if ('lt' in cond && (docVal == null || compareValues(docVal, cond.lt) >= 0)) return false;
+  if ('lte' in cond && (docVal == null || compareValues(docVal, cond.lte) > 0)) return false;
+
+  return true;
+}
+
+async function matchesWhere(
+  modelKey: string,
+  doc: Record<string, any>,
+  where: any,
+  txState?: TxOverlayState
+): Promise<boolean> {
+  if (!where || typeof where !== 'object') return true;
+  const meta = FIRESTORE_SCHEMA_META[modelKey];
+  if (!meta) return true;
+
+  for (const [key, val] of Object.entries(where)) {
+    if (val === undefined) continue;
+
+    if (key === 'OR') {
+      const clauses = Array.isArray(val) ? val : [];
+      let anyMatch = false;
+      for (const c of clauses) {
+        if (await matchesWhere(modelKey, doc, c, txState)) {
+          anyMatch = true;
+          break;
+        }
+      }
+      if (!anyMatch) return false;
+      continue;
+    }
+
+    if (key === 'AND') {
+      const clauses = Array.isArray(val) ? val : [val];
+      for (const c of clauses) {
+        if (!(await matchesWhere(modelKey, doc, c, txState))) return false;
+      }
+      continue;
+    }
+
+    if (key === 'NOT') {
+      const clauses = Array.isArray(val) ? val : [val];
+      for (const c of clauses) {
+        if (await matchesWhere(modelKey, doc, c, txState)) return false;
+      }
+      continue;
+    }
+
+    // Check compound unique filter (e.g. doctorId_date_timeSlot: { doctorId, date, timeSlot })
+    const compoundMatch = meta.compoundUniques.find((cols) => cols.join('_') === key);
+    if (compoundMatch && val && typeof val === 'object') {
+      for (const col of compoundMatch) {
+        if (!matchesScalarCondition(doc[col], (val as any)[col])) return false;
+      }
+      continue;
+    }
+
+    // Check relational filter (belongsTo)
+    if (meta.belongsTo[key] && val && typeof val === 'object') {
+      const rel = meta.belongsTo[key];
+      const fkVal = doc[rel.fkField];
+      if (fkVal == null) return false;
+      const targetMeta = FIRESTORE_SCHEMA_META[rel.targetModel];
+      const targetDocs = await loadAllCollectionDocs(targetMeta, txState);
+      const parent = targetDocs.find((d) => d[rel.targetKey] === fkVal);
+      if (!parent) return false;
+      if (!(await matchesWhere(rel.targetModel, parent, val, txState))) return false;
+      continue;
+    }
+
+    // Check inverse relation filter (some / every / none)
+    if (meta.hasMany[key] && val && typeof val === 'object') {
+      const rel = meta.hasMany[key];
+      const childMeta = FIRESTORE_SCHEMA_META[rel.targetModel];
+      const childDocs = await loadAllCollectionDocs(childMeta, txState);
+      const children = childDocs.filter((c) => c[rel.fkField] === doc[rel.targetKey]);
+      if ('some' in val) {
+        let ok = false;
+        for (const ch of children) {
+          if (await matchesWhere(rel.targetModel, ch, (val as any).some, txState)) {
+            ok = true;
+            break;
+          }
+        }
+        if (!ok) return false;
+      }
+      continue;
+    }
+
+    if (!matchesScalarCondition(doc[key], val)) return false;
+  }
+
+  return true;
+}
+
+async function hydrateDoc(
+  modelKey: string,
+  doc: Record<string, any> | null,
+  include?: Record<string, any>,
+  select?: Record<string, any>,
+  txState?: TxOverlayState
+): Promise<any> {
+  if (!doc) return null;
+  const meta = FIRESTORE_SCHEMA_META[modelKey];
+  if (!meta) return doc;
+
+  let result: Record<string, any> = cloneRecord(doc);
+
+  // If `select` is provided, extract scalar fields and handle relation selects recursively
+  if (select && typeof select === 'object') {
+    const selected: Record<string, any> = {};
+    for (const [k, v] of Object.entries(select)) {
+      if (!v) continue;
+      if (meta.belongsTo[k] || meta.hasMany[k]) {
+        const hydrated = await hydrateRelationField(modelKey, doc, k, v, txState);
+        selected[k] = hydrated;
+      } else {
+        selected[k] = result[k];
+      }
+    }
+    return selected;
+  }
+
+  if (include && typeof include === 'object') {
+    for (const [relName, relOpt] of Object.entries(include)) {
+      if (!relOpt) continue;
+      result[relName] = await hydrateRelationField(modelKey, doc, relName, relOpt, txState);
+    }
+  }
+
+  return result;
+}
+
+async function hydrateRelationField(
+  modelKey: string,
+  doc: Record<string, any>,
+  relName: string,
+  relOpt: any,
+  txState?: TxOverlayState
+): Promise<any> {
+  const meta = FIRESTORE_SCHEMA_META[modelKey];
+
+  if (meta.belongsTo[relName]) {
+    const rel = meta.belongsTo[relName];
+    const fkVal = doc[rel.fkField];
+    if (fkVal == null) return null;
+    const tgtMeta = FIRESTORE_SCHEMA_META[rel.targetModel];
+    const tgtDocs = await loadAllCollectionDocs(tgtMeta, txState);
+    const parent = tgtDocs.find((d) => d[rel.targetKey] === fkVal) || null;
+    const subInclude = typeof relOpt === 'object' ? relOpt.include : undefined;
+    const subSelect = typeof relOpt === 'object' ? relOpt.select : undefined;
+    return hydrateDoc(rel.targetModel, parent, subInclude, subSelect, txState);
+  }
+
+  if (meta.hasMany[relName]) {
+    const rel = meta.hasMany[relName];
+    const chMeta = FIRESTORE_SCHEMA_META[rel.targetModel];
+    let chDocs = await loadAllCollectionDocs(chMeta, txState);
+    chDocs = chDocs.filter((d) => d[rel.fkField] === doc[rel.targetKey]);
+
+    if (typeof relOpt === 'object' && relOpt.where) {
+      const kept = [];
+      for (const c of chDocs) {
+        if (await matchesWhere(rel.targetModel, c, relOpt.where, txState)) kept.push(c);
+      }
+      chDocs = kept;
+    }
+
+    if (typeof relOpt === 'object' && relOpt.orderBy) {
+      chDocs = sortDocs(chDocs, relOpt.orderBy);
+    }
+    if (typeof relOpt === 'object' && relOpt.take != null) {
+      chDocs = chDocs.slice(0, Number(relOpt.take));
+    }
+
+    const subInclude = typeof relOpt === 'object' ? relOpt.include : undefined;
+    const subSelect = typeof relOpt === 'object' ? relOpt.select : undefined;
+
+    if (!rel.isList) {
+      return chDocs[0] ? hydrateDoc(rel.targetModel, chDocs[0], subInclude, subSelect, txState) : null;
+    }
+    return Promise.all(chDocs.map((c) => hydrateDoc(rel.targetModel, c, subInclude, subSelect, txState)));
+  }
+
+  return doc[relName];
+}
+
+function getNestedValue(obj: Record<string, any>, pathSpec: any): { field: string; dir: 'asc' | 'desc' } {
+  const [k, v] = Object.entries(pathSpec)[0];
+  if (typeof v === 'string') return { field: k, dir: v as 'asc' | 'desc' };
+  const nested = getNestedValue(obj, v);
+  return { field: `${k}.${nested.field}`, dir: nested.dir };
+}
+
+function resolvePath(obj: Record<string, any>, pathStr: string): any {
+  return pathStr.split('.').reduce((acc, part) => (acc ? acc[part] : undefined), obj as any);
+}
+
+function sortDocs(docs: Record<string, any>[], orderBy: any): Record<string, any>[] {
+  if (!orderBy) return docs;
+  const specs = Array.isArray(orderBy) ? orderBy : [orderBy];
+  return [...docs].sort((a, b) => {
+    for (const s of specs) {
+      const { field, dir } = getNestedValue(a, s);
+      const cmp = compareValues(resolvePath(a, field), resolvePath(b, field));
+      if (cmp !== 0) return dir === 'desc' ? -cmp : cmp;
+    }
+    return 0;
+  });
+}
+
+function applyDefaults(meta: FirestoreModelMeta, rawData: Record<string, any>): Record<string, any> {
+  const now = new Date();
+  const doc: Record<string, any> = {};
+
+  for (const [k, def] of Object.entries(meta.defaults)) {
+    if (def === '__UUID__') doc[k] = crypto.randomUUID();
+    else if (def === '__NOW__') doc[k] = now;
+    else doc[k] = def;
+  }
+
+  for (const rel of Object.values(meta.belongsTo)) {
+    if (doc[rel.fkField] === undefined) doc[rel.fkField] = null;
+  }
+
+  for (const [k, v] of Object.entries(rawData)) {
+    if (meta.belongsTo[k] || meta.hasMany[k]) continue; // Skip relation objects from scalar payload
+    doc[k] = v;
+  }
+
+  if (!doc.id) doc.id = crypto.randomUUID();
+  if (!doc.createdAt) doc.createdAt = now;
+  doc.updatedAt = now;
+  return doc;
+}
+
+async function checkUniqueConstraints(
+  meta: FirestoreModelMeta,
+  candidate: Record<string, any>,
+  excludeDocId: string | null,
+  txState?: TxOverlayState
+): Promise<void> {
+  const existingDocs = await loadAllCollectionDocs(meta, txState);
+
+  for (const uField of meta.uniqueFields) {
+    if (uField === 'id') continue;
+    const val = candidate[uField];
+    if (val === undefined || val === null) continue;
+    const conflict = existingDocs.find((d) => d.id !== excludeDocId && d[uField] === val);
+    if (conflict) {
+      const err: any = new Error(`Unique constraint failed on the fields: (\`${uField}\`)`);
+      err.code = 'P2002';
+      throw err;
+    }
+  }
+
+  for (const cols of meta.compoundUniques) {
+    const hasAll = cols.every((c) => candidate[c] !== undefined && candidate[c] !== null);
+    if (!hasAll) continue;
+    const conflict = existingDocs.find(
+      (d) => d.id !== excludeDocId && cols.every((c) => d[c] === candidate[c])
+    );
+    if (conflict) {
+      const err: any = new Error(`Unique constraint failed on the fields: (${cols.map((c) => `\`${c}\``).join(',')})`);
+      err.code = 'P2002';
+      throw err;
+    }
+  }
+}
+
+async function handleNestedWrites(
+  parentModelKey: string,
+  parentDoc: Record<string, any>,
+  rawData: Record<string, any>,
+  txState?: TxOverlayState
+): Promise<void> {
+  const parentMeta = FIRESTORE_SCHEMA_META[parentModelKey];
+  for (const [k, v] of Object.entries(rawData)) {
+    if (!v || typeof v !== 'object') continue;
+    const relMeta = parentMeta.hasMany[k];
+    if (!relMeta || !('create' in v)) continue;
+
+    const childMeta = FIRESTORE_SCHEMA_META[relMeta.targetModel];
+    const items = Array.isArray((v as any).create) ? (v as any).create : [(v as any).create];
+    for (const item of items) {
+      const childPayload = {
+        ...item,
+        [relMeta.fkField]: parentDoc[relMeta.targetKey],
+      };
+      const built = applyDefaults(childMeta, childPayload);
+      await checkUniqueConstraints(childMeta, built, null, txState);
+      await writeDoc(childMeta, built.id, built, txState);
+      await handleNestedWrites(relMeta.targetModel, built, childPayload, txState);
+    }
+  }
+}
+
+function createModelDelegate(modelKey: string, txState?: TxOverlayState) {
+  const meta = FIRESTORE_SCHEMA_META[modelKey];
+
+  const delegate: any = {
+    async findUnique(args: any) {
+      if (!args?.where) return null;
+      const docs = await loadAllCollectionDocs(meta, txState);
+      for (const d of docs) {
+        if (await matchesWhere(modelKey, d, args.where, txState)) {
+          return hydrateDoc(modelKey, d, args.include, args.select, txState);
+        }
+      }
+      return null;
+    },
+
+    async findFirst(args: any = {}) {
+      const docs = await loadAllCollectionDocs(meta, txState);
+      let filtered: Record<string, any>[] = [];
+      for (const d of docs) {
+        if (await matchesWhere(modelKey, d, args.where, txState)) {
+          filtered.push(d);
+        }
+      }
+      if (args.orderBy) filtered = sortDocs(filtered, args.orderBy);
+      if (args.skip) filtered = filtered.slice(Number(args.skip));
+      if (!filtered[0]) return null;
+      return hydrateDoc(modelKey, filtered[0], args.include, args.select, txState);
+    },
+
+    async findMany(args: any = {}) {
+      const docs = await loadAllCollectionDocs(meta, txState);
+      let filtered: Record<string, any>[] = [];
+      for (const d of docs) {
+        if (await matchesWhere(modelKey, d, args.where, txState)) {
+          filtered.push(d);
+        }
+      }
+      if (args.orderBy) {
+        const specs = Array.isArray(args.orderBy) ? args.orderBy : [args.orderBy];
+        const usesNestedRelSort = specs.some((s: any) => typeof Object.values(s)[0] === 'object');
+        if (usesNestedRelSort) {
+          const hydratedAll = await Promise.all(
+            filtered.map((d) => hydrateDoc(modelKey, d, args.include, args.select, txState))
+          );
+          let sorted = sortDocs(hydratedAll, args.orderBy);
+          if (args.skip) sorted = sorted.slice(Number(args.skip));
+          if (args.take != null) sorted = sorted.slice(0, Number(args.take));
+          return sorted;
+        }
+        filtered = sortDocs(filtered, args.orderBy);
+      }
+      if (args.skip) filtered = filtered.slice(Number(args.skip));
+      if (args.take != null) filtered = filtered.slice(0, Number(args.take));
+      return Promise.all(filtered.map((d) => hydrateDoc(modelKey, d, args.include, args.select, txState)));
+    },
+
+    async count(args: any = {}) {
+      const docs = await loadAllCollectionDocs(meta, txState);
+      if (!args.where) return docs.length;
+      let cnt = 0;
+      for (const d of docs) {
+        if (await matchesWhere(modelKey, d, args.where, txState)) cnt++;
+      }
+      return cnt;
+    },
+
+    async create(args: any) {
+      const doc = applyDefaults(meta, args.data || {});
+      await checkUniqueConstraints(meta, doc, null, txState);
+      await writeDoc(meta, doc.id, doc, txState);
+      await handleNestedWrites(modelKey, doc, args.data || {}, txState);
+      return hydrateDoc(modelKey, doc, args.include, args.select, txState);
+    },
+
+    async createMany(args: any) {
+      const items = Array.isArray(args?.data) ? args.data : [];
+      for (const item of items) {
+        const doc = applyDefaults(meta, item);
+        await checkUniqueConstraints(meta, doc, null, txState);
+        await writeDoc(meta, doc.id, doc, txState);
+      }
+      return { count: items.length };
+    },
+
+    async update(args: any) {
+      const docs = await loadAllCollectionDocs(meta, txState);
+      let existing: Record<string, any> | null = null;
+      for (const d of docs) {
+        if (await matchesWhere(modelKey, d, args.where, txState)) {
+          existing = d;
+          break;
+        }
+      }
+      if (!existing) {
+        const err: any = new Error(`Record to update not found in ${meta.collection}`);
+        err.code = 'P2025';
+        throw err;
+      }
+
+      const updated: Record<string, any> = cloneRecord(existing);
+      for (const [k, v] of Object.entries(args.data || {})) {
+        if (v === undefined) continue;
+        if (meta.belongsTo[k] || meta.hasMany[k]) continue;
+        if (v && typeof v === 'object' && !(v instanceof Date) && !Array.isArray(v)) {
+          if ('increment' in v) {
+            updated[k] = Number(updated[k] || 0) + Number((v as any).increment);
+            continue;
+          }
+          if ('decrement' in v) {
+            updated[k] = Number(updated[k] || 0) - Number((v as any).decrement);
+            continue;
+          }
+          if ('set' in v) {
+            updated[k] = (v as any).set;
+            continue;
+          }
+        }
+        updated[k] = v;
+      }
+      updated.updatedAt = new Date();
+
+      await checkUniqueConstraints(meta, updated, existing.id, txState);
+      await writeDoc(meta, existing.id, updated, txState);
+      await handleNestedWrites(modelKey, updated, args.data || {}, txState);
+      return hydrateDoc(modelKey, updated, args.include, args.select, txState);
+    },
+
+    async updateMany(args: any) {
+      const docs = await loadAllCollectionDocs(meta, txState);
+      let count = 0;
+      for (const d of docs) {
+        if (await matchesWhere(modelKey, d, args.where, txState)) {
+          const updated: Record<string, any> = cloneRecord(d);
+          for (const [k, v] of Object.entries(args.data || {})) {
+            if (v === undefined) continue;
+            if (v && typeof v === 'object' && !(v instanceof Date)) {
+              if ('increment' in v) {
+                updated[k] = Number(updated[k] || 0) + Number((v as any).increment);
+                continue;
+              }
+              if ('decrement' in v) {
+                updated[k] = Number(updated[k] || 0) - Number((v as any).decrement);
+                continue;
+              }
+            }
+            updated[k] = v;
+          }
+          updated.updatedAt = new Date();
+          await writeDoc(meta, d.id, updated, txState);
+          count++;
+        }
+      }
+      return { count };
+    },
+
+    async upsert(args: any) {
+      const existing = await delegate.findUnique({ where: args.where });
+      if (existing) {
+        return delegate.update({
+          where: args.where,
+          data: args.update || {},
+          include: args.include,
+          select: args.select,
+        });
+      }
+      // Merge unique scalar keys from `where` if absent from `create`
+      const seedData = { ...(args.create || {}) };
+      for (const [wk, wv] of Object.entries(args.where || {})) {
+        if (typeof wv === 'object' && wv !== null) {
+          for (const [ck, cv] of Object.entries(wv)) {
+            if (seedData[ck] === undefined) seedData[ck] = cv;
+          }
+        } else if (seedData[wk] === undefined) {
+          seedData[wk] = wv;
+        }
+      }
+      return delegate.create({
+        data: seedData,
+        include: args.include,
+        select: args.select,
+      });
+    },
+
+    async delete(args: any) {
+      const docs = await loadAllCollectionDocs(meta, txState);
+      let existing: Record<string, any> | null = null;
+      for (const d of docs) {
+        if (await matchesWhere(modelKey, d, args.where, txState)) {
+          existing = d;
+          break;
+        }
+      }
+      if (!existing) {
+        const err: any = new Error(`Record to delete not found in ${meta.collection}`);
+        err.code = 'P2025';
+        throw err;
+      }
+      await deleteDoc(meta, existing.id, txState);
+      return existing;
+    },
+
+    async deleteMany(args: any = {}) {
+      const docs = await loadAllCollectionDocs(meta, txState);
+      let count = 0;
+      for (const d of docs) {
+        if (await matchesWhere(modelKey, d, args.where, txState)) {
+          await deleteDoc(meta, d.id, txState);
+          count++;
+        }
+      }
+      return { count };
+    },
+  };
+
+  return delegate;
+}
+
+export interface FirestoreModelDelegate {
+  findUnique(args: any): Promise<any>;
+  findFirst(args?: any): Promise<any>;
+  findMany(args?: any): Promise<any[]>;
+  count(args?: any): Promise<number>;
+  create(args: any): Promise<any>;
+  createMany(args: any): Promise<{ count: number }>;
+  update(args: any): Promise<any>;
+  updateMany(args: any): Promise<{ count: number }>;
+  upsert(args: any): Promise<any>;
+  delete(args: any): Promise<any>;
+  deleteMany(args?: any): Promise<{ count: number }>;
+}
+
+export type FirestoreDbClient = Record<string, FirestoreModelDelegate> & {
+  $connect(): Promise<void>;
+  $disconnect(): Promise<void>;
+  $transaction<T = any>(fnOrOps: ((tx: FirestoreDbClient) => Promise<T>) | Promise<any>[]): Promise<T>;
+};
+
+function buildClientProxy(txState?: TxOverlayState): FirestoreDbClient {
+  const cache = new Map<string, any>();
+
+  return new Proxy(
+    {},
+    {
+      get(_target, prop: string) {
+        if (prop === '$disconnect' || prop === '$connect') {
+          return async () => {};
+        }
+
+        if (prop === '$transaction') {
+          return async (fnOrOps: any) => {
+            assertVercelFirebaseConfigured();
+            const fsDb = getFirestoreDb();
+
+            if (Array.isArray(fnOrOps)) {
+              return Promise.all(fnOrOps);
+            }
+
+            if (fsDb) {
+              return fsDb.runTransaction(async (fsTx) => {
+                const state: TxOverlayState = {
+                  fsTx,
+                  stagedCollections: new Map(),
+                  loadedCollections: new Set(),
+                  dirtyDocs: new Map(),
+                };
+                const txClient = buildClientProxy(state);
+                const result = await fnOrOps(txClient);
+
+                // Flush all buffered writes atomically AFTER all transaction reads completed
+                for (const [colName, docMap] of state.dirtyDocs.entries()) {
+                  for (const [docId, docVal] of docMap.entries()) {
+                    const ref = fsDb.collection(colName).doc(docId);
+                    if (docVal === null) {
+                      fsTx.delete(ref);
+                    } else {
+                      fsTx.set(ref, toFirestorePayload(docVal));
+                    }
+                  }
+                }
+                return result;
+              });
+            }
+
+            // Local offline test fallback with full ACID serialization & atomic rollback on error
+            return withMemoryTxLock(async () => {
+              const state: TxOverlayState = {
+                stagedCollections: new Map(),
+                loadedCollections: new Set(),
+                dirtyDocs: new Map(),
+              };
+              const txClient = buildClientProxy(state);
+              const result = await fnOrOps(txClient);
+              for (const [colName, docMap] of state.dirtyDocs.entries()) {
+                const memCol = getMemoryCollection(colName);
+                for (const [docId, docVal] of docMap.entries()) {
+                  if (docVal === null) memCol.delete(docId);
+                  else memCol.set(docId, cloneRecord(docVal));
+                }
+              }
+              return result;
+            });
+          };
+        }
+
+        if (FIRESTORE_SCHEMA_META[prop]) {
+          if (!cache.has(prop)) {
+            cache.set(prop, createModelDelegate(prop, txState));
+          }
+          return cache.get(prop);
+        }
+
+        return undefined;
+      },
+    }
+  ) as unknown as FirestoreDbClient;
+}
+
+export const db: FirestoreDbClient = buildClientProxy();
+export default db;

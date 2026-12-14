@@ -1,12 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'crypto';
-import { prisma } from '../db.js';
+import { db } from '../db.js';
+import { ensureFirestoreSeeded } from '../seedFirestore.js';
 import { ALL_ROLES, REGISTERABLE_PROVIDER_MAP, hasPermission } from '../config/rbac.js';
 
 test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
+  t.before(async () => {
+    await ensureFirestoreSeeded();
+  });
   await t.test('1. QR Code Lookup: Scanning a valid code identifies the correct medicine and batch', async () => {
-    const batch = await prisma.medicineBatch.findUnique({
+    const batch = await db.medicineBatch.findUnique({
       where: { qrCodeValue: 'BHC-QR-AUG-B2401' },
       include: { medicine: true }
     });
@@ -19,7 +23,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
   });
 
   await t.test('2. QR Code Lookup: Invalid code produces non-existent result', async () => {
-    const invalidBatch = await prisma.medicineBatch.findUnique({
+    const invalidBatch = await db.medicineBatch.findUnique({
       where: { qrCodeValue: 'INVALID-UNKNOWN-BARCODE-999' }
     });
 
@@ -27,7 +31,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
   });
 
   await t.test('3. Confirmed Sale: Reduces stock by exactly the sold quantity concurrency-safely', async () => {
-    const batchBefore = await prisma.medicineBatch.findUnique({
+    const batchBefore = await db.medicineBatch.findUnique({
       where: { qrCodeValue: 'BHC-QR-DOL-D9001' }
     });
     assert.ok(batchBefore, 'Dolo batch should exist');
@@ -35,7 +39,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     const saleQty = 2;
 
     // Simulate sale transaction
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await db.$transaction(async (tx) => {
       const updated = await tx.medicineBatch.update({
         where: { id: batchBefore.id },
         data: { quantity: startQty - saleQty }
@@ -62,11 +66,11 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     assert.equal(result.txRecord.quantityChange, -saleQty);
 
     // Revert test sale to preserve seed baseline
-    await prisma.medicineBatch.update({
+    await db.medicineBatch.update({
       where: { id: batchBefore.id },
       data: { quantity: startQty }
     });
-    await prisma.inventoryTransaction.delete({
+    await db.inventoryTransaction.delete({
       where: { id: result.txRecord.id }
     });
   });
@@ -78,7 +82,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
   });
 
   await t.test('5. Stock Reservation: Prevents reserving more units than available', async () => {
-    const inv = await prisma.inventory.findFirst();
+    const inv = await db.inventory.findFirst();
     assert.ok(inv, 'Inventory record must exist');
 
     const available = inv.totalQuantity - inv.reservedQuantity;
@@ -88,7 +92,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
   });
 
   await t.test('6. Diagnostic Report: Linked to booking and restricted by authorization', async () => {
-    const booking = await prisma.testBooking.findFirst({
+    const booking = await db.testBooking.findFirst({
       where: { status: 'AVAILABLE_TO_PATIENT' },
       include: { report: true, patient: { include: { user: true } } }
     });
@@ -100,22 +104,22 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
   });
 
   await t.test('7. Central Admin Verification: Controls provider activation', async () => {
-    const admin = await prisma.user.findFirst({ where: { role: 'CENTRAL_ADMIN' } });
+    const admin = await db.user.findFirst({ where: { role: 'CENTRAL_ADMIN' } });
     assert.ok(admin, 'Central Admin account must exist');
     assert.equal(admin.status, 'ACTIVE');
   });
 
   await t.test('8. Bed Allocation: Available bed transitions to OCCUPIED on admission', async () => {
-    const availableBed = await prisma.bed.findFirst({
+    const availableBed = await db.bed.findFirst({
       where: { status: 'AVAILABLE' }
     });
     assert.ok(availableBed, 'An available bed must exist for allocation test');
 
-    const patient = await prisma.patientProfile.findFirst();
+    const patient = await db.patientProfile.findFirst();
     assert.ok(patient, 'Patient must exist');
 
     // Create admission and allocate bed inside transaction
-    const testAdmission = await prisma.$transaction(async (tx) => {
+    const testAdmission = await db.$transaction(async (tx) => {
       const adm = await tx.admission.create({
         data: {
           admissionNumber: `TEST-ADM-${Date.now()}`,
@@ -144,15 +148,15 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     assert.equal(testAdmission.updatedBed.currentAdmissionId, testAdmission.adm.id);
 
     // Clean up test admission and revert bed
-    await prisma.admission.delete({ where: { id: testAdmission.adm.id } });
-    await prisma.bed.update({
+    await db.admission.delete({ where: { id: testAdmission.adm.id } });
+    await db.bed.update({
       where: { id: availableBed.id },
       data: { status: 'AVAILABLE', currentPatientId: null, currentAdmissionId: null }
     });
   });
 
   await t.test('9. Double-Allocation Prevention: Attempting to allocate an OCCUPIED bed throws error', async () => {
-    const occupiedBed = await prisma.bed.findFirst({
+    const occupiedBed = await db.bed.findFirst({
       where: { status: 'OCCUPIED' }
     });
     assert.ok(occupiedBed, 'Occupied bed must exist');
@@ -162,10 +166,10 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
   });
 
   await t.test('10. Bed Transfer: Source bed moves to CLEANING_REQUIRED and target bed to OCCUPIED', async () => {
-    const availableBed = await prisma.bed.findFirst({
+    const availableBed = await db.bed.findFirst({
       where: { status: 'AVAILABLE' }
     });
-    const occupiedBed = await prisma.bed.findFirst({
+    const occupiedBed = await db.bed.findFirst({
       where: { status: 'OCCUPIED' },
       include: { admissions: { where: { admissionStatus: 'ADMITTED' } } }
     });
@@ -174,7 +178,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     assert.ok(occupiedBed, 'Source occupied bed required');
 
     // Simulate transfer transaction
-    const transferResult = await prisma.$transaction(async (tx) => {
+    const transferResult = await db.$transaction(async (tx) => {
       const fromBedUpdated = await tx.bed.update({
         where: { id: occupiedBed.id },
         data: { status: 'CLEANING_REQUIRED', currentPatientId: null, currentAdmissionId: null }
@@ -202,24 +206,24 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     assert.ok(transferResult.cleaningTask.id, 'Cleaning task created for released bed');
 
     // Revert state
-    await prisma.cleaningTask.delete({ where: { id: transferResult.cleaningTask.id } });
-    await prisma.bed.update({
+    await db.cleaningTask.delete({ where: { id: transferResult.cleaningTask.id } });
+    await db.bed.update({
       where: { id: occupiedBed.id },
       data: { status: 'OCCUPIED', currentPatientId: occupiedBed.currentPatientId, currentAdmissionId: occupiedBed.currentAdmissionId }
     });
-    await prisma.bed.update({
+    await db.bed.update({
       where: { id: availableBed.id },
       data: { status: 'AVAILABLE', currentPatientId: null, currentAdmissionId: null }
     });
   });
 
   await t.test('11. Clinical Discharge: Frees patient, marks admission DISCHARGED, and queues cleaning', async () => {
-    const patient = await prisma.patientProfile.findFirst();
-    const bed = await prisma.bed.findFirst({ where: { status: 'AVAILABLE' } });
+    const patient = await db.patientProfile.findFirst();
+    const bed = await db.bed.findFirst({ where: { status: 'AVAILABLE' } });
     assert.ok(patient && bed);
 
     // Setup temporary active admission
-    const adm = await prisma.admission.create({
+    const adm = await db.admission.create({
       data: {
         admissionNumber: `TEST-DISCHARGE-${Date.now()}`,
         patientId: patient.id,
@@ -232,7 +236,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     });
 
     // Execute discharge
-    const dischargeResult = await prisma.$transaction(async (tx) => {
+    const dischargeResult = await db.$transaction(async (tx) => {
       const discharge = await tx.discharge.create({
         data: {
           admissionId: adm.id,
@@ -271,18 +275,18 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     assert.ok(dischargeResult.cleaning.id);
 
     // Cleanup
-    await prisma.discharge.delete({ where: { id: dischargeResult.discharge.id } });
-    await prisma.cleaningTask.delete({ where: { id: dischargeResult.cleaning.id } });
-    await prisma.admission.delete({ where: { id: adm.id } });
-    await prisma.bed.update({ where: { id: bed.id }, data: { status: 'AVAILABLE' } });
+    await db.discharge.delete({ where: { id: dischargeResult.discharge.id } });
+    await db.cleaningTask.delete({ where: { id: dischargeResult.cleaning.id } });
+    await db.admission.delete({ where: { id: adm.id } });
+    await db.bed.update({ where: { id: bed.id }, data: { status: 'AVAILABLE' } });
   });
 
   await t.test('12. Housekeeping Verification Gate: Bed becomes AVAILABLE ONLY upon VERIFIED status', async () => {
-    const bed = await prisma.bed.findFirst({ where: { status: 'AVAILABLE' } });
+    const bed = await db.bed.findFirst({ where: { status: 'AVAILABLE' } });
     assert.ok(bed);
 
     // Create a cleaning task in PENDING
-    const task = await prisma.cleaningTask.create({
+    const task = await db.cleaningTask.create({
       data: {
         hospitalId: bed.hospitalId,
         bedId: bed.id,
@@ -291,26 +295,26 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     });
 
     // Progress to IN_PROGRESS
-    const inProgress = await prisma.cleaningTask.update({
+    const inProgress = await db.cleaningTask.update({
       where: { id: task.id },
       data: { status: 'IN_PROGRESS', startedAt: new Date() }
     });
     assert.equal(inProgress.status, 'IN_PROGRESS');
 
     // Progress to COMPLETED
-    const completed = await prisma.cleaningTask.update({
+    const completed = await db.cleaningTask.update({
       where: { id: task.id },
       data: { status: 'COMPLETED', completedAt: new Date() }
     });
     assert.equal(completed.status, 'COMPLETED');
 
     // Strictly verify: Atomic transaction sets task to VERIFIED and bed to AVAILABLE
-    const verified = await prisma.$transaction([
-      prisma.cleaningTask.update({
+    const verified = await db.$transaction([
+      db.cleaningTask.update({
         where: { id: task.id },
         data: { status: 'VERIFIED', verifiedAt: new Date(), verifiedBy: 'Housekeeping Supervisor' }
       }),
-      prisma.bed.update({
+      db.bed.update({
         where: { id: bed.id },
         data: { status: 'AVAILABLE', lastCleanedAt: new Date() }
       })
@@ -320,16 +324,16 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     assert.equal(verified[1].status, 'AVAILABLE');
 
     // Cleanup
-    await prisma.cleaningTask.delete({ where: { id: task.id } });
+    await db.cleaningTask.delete({ where: { id: task.id } });
   });
 
   await t.test('13. Razorpay Order Creation: Valid order payload and idempotency guard', async () => {
     // 1. Get or create a test invoice
-    const patient = await prisma.patientProfile.findFirst({ include: { user: true } });
-    const hospital = await prisma.hospital.findFirst();
+    const patient = await db.patientProfile.findFirst({ include: { user: true } });
+    const hospital = await db.hospital.findFirst();
     assert.ok(patient && hospital, 'Patient and Hospital must exist');
 
-    const testInvoice = await prisma.invoice.create({
+    const testInvoice = await db.invoice.create({
       data: {
         invoiceNumber: `TEST-INV-${Date.now()}`,
         patientId: patient.id,
@@ -359,7 +363,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     assert.equal(orderPayload.currency, 'INR');
 
     // Create payment with idempotency key
-    const payment = await prisma.payment.create({
+    const payment = await db.payment.create({
       data: {
         paymentReference: `PAY-TEST-${Date.now()}`,
         invoiceId: testInvoice.id,
@@ -375,23 +379,23 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     });
 
     // Verify idempotency lookup prevents duplicate payment record creation
-    const existing = await prisma.payment.findUnique({
+    const existing = await db.payment.findUnique({
       where: { idempotencyKey }
     });
     assert.ok(existing);
     assert.equal(existing.id, payment.id, 'Idempotency lookup must return the existing payment');
 
     // Cleanup
-    await prisma.payment.delete({ where: { id: payment.id } });
-    await prisma.invoice.delete({ where: { id: testInvoice.id } });
+    await db.payment.delete({ where: { id: payment.id } });
+    await db.invoice.delete({ where: { id: testInvoice.id } });
   });
 
   await t.test('14. Payment Signature Verification: Cryptographic verification settles invoice and credits ledger', async () => {
-    const patient = await prisma.patientProfile.findFirst();
-    const hospital = await prisma.hospital.findFirst();
+    const patient = await db.patientProfile.findFirst();
+    const hospital = await db.hospital.findFirst();
     assert.ok(patient && hospital);
 
-    const testInvoice = await prisma.invoice.create({
+    const testInvoice = await db.invoice.create({
       data: {
         invoiceNumber: `TEST-INV-SETTLE-${Date.now()}`,
         patientId: patient.id,
@@ -423,7 +427,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     assert.equal(validSignature, testHmac.digest('hex'), 'Signature must match cryptographic HMAC');
 
     // Execute atomic settlement
-    const settlement = await prisma.$transaction(async (tx) => {
+    const settlement = await db.$transaction(async (tx) => {
       const updatedInv = await tx.invoice.update({
         where: { id: testInvoice.id },
         data: {
@@ -473,9 +477,9 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     assert.equal(settlement.ledger.amount, 3500);
 
     // Cleanup
-    await prisma.financialLedger.delete({ where: { id: settlement.ledger.id } });
-    await prisma.payment.delete({ where: { id: settlement.payment.id } });
-    await prisma.invoice.delete({ where: { id: testInvoice.id } });
+    await db.financialLedger.delete({ where: { id: settlement.ledger.id } });
+    await db.payment.delete({ where: { id: settlement.payment.id } });
+    await db.invoice.delete({ where: { id: testInvoice.id } });
   });
 
   await t.test('15. Payment Security: Tampered or invalid signature is rejected and logged', async () => {
@@ -491,7 +495,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     assert.notEqual(fakeSignature, authenticSignature, 'Tampered signature must not match authentic HMAC');
 
     // Verify audit log creation on signature failure
-    const audit = await prisma.paymentAuditLog.create({
+    const audit = await db.paymentAuditLog.create({
       data: {
         action: 'SIGNATURE_VERIFICATION_FAILED',
         performedBy: 'Test Security Harness',
@@ -505,16 +509,16 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     assert.equal(audit.action, 'SIGNATURE_VERIFICATION_FAILED');
 
     // Cleanup
-    await prisma.paymentAuditLog.delete({ where: { id: audit.id } });
+    await db.paymentAuditLog.delete({ where: { id: audit.id } });
   });
 
   await t.test('16. Insurance Claim: Cashless approval deducts invoice balance and updates policy cap', async () => {
-    const patient = await prisma.patientProfile.findFirst();
-    const hospital = await prisma.hospital.findFirst();
+    const patient = await db.patientProfile.findFirst();
+    const hospital = await db.hospital.findFirst();
     assert.ok(patient && hospital);
 
     // Create policy with 50,000 coverage
-    const policy = await prisma.insurancePolicy.create({
+    const policy = await db.insurancePolicy.create({
       data: {
         patientId: patient.id,
         providerName: 'Ayushman Bharat PM-JAY Test',
@@ -529,7 +533,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     });
 
     // Create invoice with 8,000 total
-    const invoice = await prisma.invoice.create({
+    const invoice = await db.invoice.create({
       data: {
         invoiceNumber: `TEST-INV-INS-${Date.now()}`,
         patientId: patient.id,
@@ -547,7 +551,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     });
 
     // Create claim
-    const claim = await prisma.insuranceClaim.create({
+    const claim = await db.insuranceClaim.create({
       data: {
         claimNumber: `CLM-TEST-${Date.now()}`,
         policyId: policy.id,
@@ -561,7 +565,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
 
     // Execute Cashless Approval Transaction
     const approvedAmount = 8000;
-    const settlement = await prisma.$transaction(async (tx) => {
+    const settlement = await db.$transaction(async (tx) => {
       const updatedClaim = await tx.insuranceClaim.update({
         where: { id: claim.id },
         data: {
@@ -612,18 +616,18 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     assert.equal(settlement.ledger.source, 'INSURANCE_TPA');
 
     // Cleanup
-    await prisma.financialLedger.delete({ where: { id: settlement.ledger.id } });
-    await prisma.insuranceClaim.delete({ where: { id: claim.id } });
-    await prisma.invoice.delete({ where: { id: invoice.id } });
-    await prisma.insurancePolicy.delete({ where: { id: policy.id } });
+    await db.financialLedger.delete({ where: { id: settlement.ledger.id } });
+    await db.insuranceClaim.delete({ where: { id: claim.id } });
+    await db.invoice.delete({ where: { id: invoice.id } });
+    await db.insurancePolicy.delete({ where: { id: policy.id } });
   });
 
   await t.test('17. Refund Processing: Reversal posts immutable debit ledger and updates invoice status', async () => {
-    const patient = await prisma.patientProfile.findFirst();
-    const hospital = await prisma.hospital.findFirst();
+    const patient = await db.patientProfile.findFirst();
+    const hospital = await db.hospital.findFirst();
     assert.ok(patient && hospital);
 
-    const invoice = await prisma.invoice.create({
+    const invoice = await db.invoice.create({
       data: {
         invoiceNumber: `TEST-INV-REFUND-${Date.now()}`,
         patientId: patient.id,
@@ -640,7 +644,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
       }
     });
 
-    const payment = await prisma.payment.create({
+    const payment = await db.payment.create({
       data: {
         paymentReference: `PAY-REF-TEST-${Date.now()}`,
         invoiceId: invoice.id,
@@ -654,7 +658,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
       }
     });
 
-    const refund = await prisma.refund.create({
+    const refund = await db.refund.create({
       data: {
         refundReference: `REF-TEST-${Date.now()}`,
         paymentId: payment.id,
@@ -667,7 +671,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     });
 
     // Execute atomic refund processing
-    const processedRefund = await prisma.$transaction(async (tx) => {
+    const processedRefund = await db.$transaction(async (tx) => {
       const updatedRef = await tx.refund.update({
         where: { id: refund.id },
         data: {
@@ -714,11 +718,11 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     assert.equal(processedRefund.ledger.amount, 1500);
 
     // Cleanup
-    await prisma.financialLedger.delete({ where: { id: processedRefund.ledger.id } });
-    await prisma.paymentTransaction.delete({ where: { id: processedRefund.txLog.id } });
-    await prisma.refund.delete({ where: { id: refund.id } });
-    await prisma.payment.delete({ where: { id: payment.id } });
-    await prisma.invoice.delete({ where: { id: invoice.id } });
+    await db.financialLedger.delete({ where: { id: processedRefund.ledger.id } });
+    await db.paymentTransaction.delete({ where: { id: processedRefund.txLog.id } });
+    await db.refund.delete({ where: { id: refund.id } });
+    await db.payment.delete({ where: { id: payment.id } });
+    await db.invoice.delete({ where: { id: invoice.id } });
   });
 
   await t.test('18. Phase 1 RBAC: 15 roles registered and CENTRAL_ADMIN excluded from public self-registration', async () => {
@@ -735,11 +739,11 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
   });
 
   await t.test('19. Phase 1 Session Revocation & Password Reset Tokens: Lifecycle enforcement', async () => {
-    const user = await prisma.user.findUnique({ where: { email: 'patient@bharathealth.in' } });
+    const user = await db.user.findUnique({ where: { email: 'patient@bharathealth.in' } });
     assert.ok(user, 'Seeded patient user must exist');
 
     const tokenId = `sess_test_${Date.now()}`;
-    const session = await prisma.userSession.create({
+    const session = await db.userSession.create({
       data: {
         userId: user.id,
         tokenId,
@@ -748,7 +752,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     });
     assert.equal(session.isRevoked, false);
 
-    const revoked = await prisma.userSession.update({
+    const revoked = await db.userSession.update({
       where: { id: session.id },
       data: { isRevoked: true }
     });
@@ -756,7 +760,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
 
     const rawReset = `reset_${Date.now()}`;
     const resetHash = crypto.createHash('sha256').update(rawReset).digest('hex');
-    const resetRecord = await prisma.passwordResetToken.create({
+    const resetRecord = await db.passwordResetToken.create({
       data: {
         userId: user.id,
         tokenHash: resetHash,
@@ -765,15 +769,15 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     });
     assert.equal(resetRecord.usedAt, null);
 
-    await prisma.passwordResetToken.delete({ where: { id: resetRecord.id } });
-    await prisma.userSession.delete({ where: { id: session.id } });
+    await db.passwordResetToken.delete({ where: { id: resetRecord.id } });
+    await db.userSession.delete({ where: { id: session.id } });
   });
 
   await t.test('20. Phase 2 Operation Theatre: Surgery scheduling and OT status lifecycle', async () => {
-    const ot = await prisma.operationTheatre.findFirst({ where: { code: 'OT-02' } });
+    const ot = await db.operationTheatre.findFirst({ where: { code: 'OT-02' } });
     assert.ok(ot, 'OT-02 must exist in seed');
 
-    const surg = await prisma.surgerySchedule.create({
+    const surg = await db.surgerySchedule.create({
       data: {
         hospitalId: ot.hospitalId,
         theatreId: ot.id,
@@ -787,20 +791,20 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
       }
     });
 
-    const updated = await prisma.surgerySchedule.update({
+    const updated = await db.surgerySchedule.update({
       where: { id: surg.id },
       data: { status: 'IN_PROGRESS' }
     });
     assert.equal(updated.status, 'IN_PROGRESS');
 
-    await prisma.surgerySchedule.delete({ where: { id: surg.id } });
+    await db.surgerySchedule.delete({ where: { id: surg.id } });
   });
 
   await t.test('21. Phase 2 Smart Queue: Token creation, priority ordering, and missed-token requeue', async () => {
-    const hospital = await prisma.hospital.findFirst();
+    const hospital = await db.hospital.findFirst();
     assert.ok(hospital);
 
-    const token = await prisma.queueToken.create({
+    const token = await db.queueToken.create({
       data: {
         hospitalId: hospital.id,
         patientName: 'Queue Test Citizen',
@@ -814,26 +818,26 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
       }
     });
 
-    const missed = await prisma.queueToken.update({
+    const missed = await db.queueToken.update({
       where: { id: token.id },
       data: { status: 'MISSED' }
     });
     assert.equal(missed.status, 'MISSED');
 
-    const requeued = await prisma.queueToken.update({
+    const requeued = await db.queueToken.update({
       where: { id: token.id },
       data: { status: 'WAITING' }
     });
     assert.equal(requeued.status, 'WAITING');
 
-    await prisma.queueToken.delete({ where: { id: token.id } });
+    await db.queueToken.delete({ where: { id: token.id } });
   });
 
   await t.test('22. Phase 2 Hospital Operations: Consumable low-stock detection & visitor checkout', async () => {
-    const hospital = await prisma.hospital.findFirst();
+    const hospital = await db.hospital.findFirst();
     assert.ok(hospital);
 
-    const item = await prisma.consumableItem.create({
+    const item = await db.consumableItem.create({
       data: {
         hospitalId: hospital.id,
         name: 'Test Syringe Pack',
@@ -846,7 +850,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     });
     assert.equal(item.status, 'LOW_STOCK');
 
-    const visitor = await prisma.visitorLog.create({
+    const visitor = await db.visitorLog.create({
       data: {
         hospitalId: hospital.id,
         visitorName: 'Test Visitor',
@@ -858,26 +862,26 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
         status: 'CHECKED_IN'
       }
     });
-    const out = await prisma.visitorLog.update({
+    const out = await db.visitorLog.update({
       where: { id: visitor.id },
       data: { status: 'CHECKED_OUT', checkedOutAt: new Date() }
     });
     assert.equal(out.status, 'CHECKED_OUT');
 
-    await prisma.visitorLog.delete({ where: { id: visitor.id } });
-    await prisma.consumableItem.delete({ where: { id: item.id } });
+    await db.visitorLog.delete({ where: { id: visitor.id } });
+    await db.consumableItem.delete({ where: { id: item.id } });
   });
 
   await t.test('23. Phase 3 Appointments & Consultation: Slot conflict protection and e-prescription creation', async () => {
-    const patient = await prisma.patientProfile.findFirst();
-    const doctor = await prisma.doctorProfile.findFirst();
-    const hospital = await prisma.hospital.findFirst();
+    const patient = await db.patientProfile.findFirst();
+    const doctor = await db.doctorProfile.findFirst();
+    const hospital = await db.hospital.findFirst();
     assert.ok(patient && doctor && hospital);
 
     const testDate = '2027-01-15';
     const testSlot = '04:30 PM';
 
-    const appt = await prisma.appointment.create({
+    const appt = await db.appointment.create({
       data: {
         patientId: patient.id,
         doctorId: doctor.id,
@@ -891,7 +895,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
 
     await assert.rejects(
       async () => {
-        await prisma.appointment.create({
+        await db.appointment.create({
           data: {
             patientId: patient.id,
             doctorId: doctor.id,
@@ -907,7 +911,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
       'Duplicate appointment on same doctor/date/slot must fail with P2002'
     );
 
-    const consult = await prisma.consultation.create({
+    const consult = await db.consultation.create({
       data: {
         appointmentId: appt.id,
         patientId: patient.id,
@@ -918,7 +922,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
       }
     });
 
-    const rx = await prisma.prescription.create({
+    const rx = await db.prescription.create({
       data: {
         prescriptionNumber: `RX-TEST-${Date.now()}`,
         consultationId: consult.id,
@@ -934,23 +938,23 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     });
     assert.equal(rx.items.length, 1);
 
-    await prisma.prescriptionItem.deleteMany({ where: { prescriptionId: rx.id } });
-    await prisma.prescription.delete({ where: { id: rx.id } });
-    await prisma.consultation.delete({ where: { id: consult.id } });
-    await prisma.appointment.delete({ where: { id: appt.id } });
+    await db.prescriptionItem.deleteMany({ where: { prescriptionId: rx.id } });
+    await db.prescription.delete({ where: { id: rx.id } });
+    await db.consultation.delete({ where: { id: consult.id } });
+    await db.appointment.delete({ where: { id: appt.id } });
   });
 
   await t.test('24. Phase 3 PHR Consent & Access Audit: Tracks clinician record access', async () => {
-    const patient = await prisma.patientProfile.findFirst({ include: { user: true } });
-    const doctor = await prisma.doctorProfile.findFirst({ include: { user: true } });
+    const patient = await db.patientProfile.findFirst({ include: { user: true } });
+    const doctor = await db.doctorProfile.findFirst({ include: { user: true } });
     assert.ok(patient && doctor);
 
-    const consent = await prisma.consentRecord.findFirst({
+    const consent = await db.consentRecord.findFirst({
       where: { patientId: patient.userId, doctorId: doctor.userId, status: 'ACTIVE' }
     });
     assert.ok(consent, 'Seeded active patient consent must exist');
 
-    const audit = await prisma.recordAccessAudit.create({
+    const audit = await db.recordAccessAudit.create({
       data: {
         patientId: patient.id,
         accessedByUserId: doctor.userId,
@@ -963,30 +967,30 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     });
     assert.equal(audit.consentId, consent.id);
 
-    await prisma.recordAccessAudit.delete({ where: { id: audit.id } });
+    await db.recordAccessAudit.delete({ where: { id: audit.id } });
   });
 
   await t.test('25. Phase 4 Pharmacy Marketplace: Atomic stock reservation, price comparison & cancellation release', async () => {
-    const pharmacy = await prisma.pharmacy.findFirst({ where: { verificationStatus: 'VERIFIED' } });
-    const inv = await prisma.inventory.findFirst({
+    const pharmacy = await db.pharmacy.findFirst({ where: { verificationStatus: 'VERIFIED' } });
+    const inv = await db.inventory.findFirst({
       where: { pharmacyId: pharmacy?.id },
       include: { medicine: true }
     });
-    const patient = await prisma.patientProfile.findFirst();
+    const patient = await db.patientProfile.findFirst();
     assert.ok(pharmacy && inv && patient, 'Verified pharmacy, inventory, and patient must exist');
 
     assert.ok(pharmacy.lat != null && pharmacy.lng != null, 'Pharmacy geolocation lat/lng should be populated');
     const prevReserved = inv.reservedQuantity;
 
     // Simulate atomic reservation
-    const upd = await prisma.inventory.updateMany({
+    const upd = await db.inventory.updateMany({
       where: { id: inv.id, reservedQuantity: prevReserved },
       data: { reservedQuantity: prevReserved + 3 }
     });
     assert.equal(upd.count, 1, 'Atomic reservation should update 1 inventory record');
 
     // Create invoice + order linked to it
-    const invoice = await prisma.invoice.create({
+    const invoice = await db.invoice.create({
       data: {
         invoiceNumber: `INV-PH-TEST-${Date.now()}`,
         patientId: patient.id,
@@ -997,7 +1001,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
         status: 'PENDING'
       }
     });
-    const order = await prisma.medicineOrder.create({
+    const order = await db.medicineOrder.create({
       data: {
         orderNumber: `ORD-TEST-${Date.now()}`,
         patientId: patient.id,
@@ -1011,21 +1015,21 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     assert.equal(order.invoiceId, invoice.id);
 
     // Simulate cancellation release
-    await prisma.inventory.update({
+    await db.inventory.update({
       where: { id: inv.id },
       data: { reservedQuantity: prevReserved }
     });
-    await prisma.medicineOrder.delete({ where: { id: order.id } });
-    await prisma.invoice.delete({ where: { id: invoice.id } });
+    await db.medicineOrder.delete({ where: { id: order.id } });
+    await db.invoice.delete({ where: { id: invoice.id } });
   });
 
   await t.test('26. Phase 5 Diagnostic Lab: Structured analyte ReportResultEntry & private storage guarantees', async () => {
-    const lab = await prisma.diagnosticLaboratory.findFirst();
-    const test = await prisma.diagnosticTest.findFirst();
-    const patient = await prisma.patientProfile.findFirst();
+    const lab = await db.diagnosticLaboratory.findFirst();
+    const test = await db.diagnosticTest.findFirst();
+    const patient = await db.patientProfile.findFirst();
     assert.ok(lab && test && patient, 'Lab, DiagnosticTest, and Patient must exist');
 
-    const booking = await prisma.testBooking.create({
+    const booking = await db.testBooking.create({
       data: {
         bookingRef: `BHC-LAB-TEST-${Date.now()}`,
         patientId: patient.id,
@@ -1039,7 +1043,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
       }
     });
 
-    const report = await prisma.diagnosticReport.create({
+    const report = await db.diagnosticReport.create({
       data: {
         bookingId: booking.id,
         patientId: patient.id,
@@ -1066,16 +1070,16 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     assert.equal(report.results[1].flag, 'HIGH');
     assert.ok(!report.fileUrl.includes('patient'), 'Private report key must never embed patient names');
 
-    await prisma.reportResultEntry.deleteMany({ where: { reportId: report.id } });
-    await prisma.diagnosticReport.delete({ where: { id: report.id } });
-    await prisma.testBooking.delete({ where: { id: booking.id } });
+    await db.reportResultEntry.deleteMany({ where: { reportId: report.id } });
+    await db.diagnosticReport.delete({ where: { id: report.id } });
+    await db.testBooking.delete({ where: { id: booking.id } });
   });
 
   await t.test('27. Phase 6 AI Assistant, Vision Queue & Report Analyzer: Safety & privacy constraints', async () => {
-    const user = await prisma.user.findUnique({ where: { email: 'patient@bharathealth.in' } });
+    const user = await db.user.findUnique({ where: { email: 'patient@bharathealth.in' } });
     assert.ok(user);
 
-    const session = await prisma.aIHealthSession.create({
+    const session = await db.aIHealthSession.create({
       data: {
         userId: user.id,
         language: 'en',
@@ -1094,7 +1098,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     assert.equal(session.isEmergencyFlagged, true);
     assert.equal(session.messages[1].redFlagTriggered, true);
 
-    const img = await prisma.medicalImage.create({
+    const img = await db.medicalImage.create({
       data: {
         userId: user.id,
         modality: 'SKIN',
@@ -1118,20 +1122,20 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     });
     assert.equal(img.analyses[0].isValidatedClinicalModel, false);
 
-    await prisma.aIAnalysisResult.deleteMany({ where: { imageId: img.id } });
-    await prisma.medicalImage.delete({ where: { id: img.id } });
-    await prisma.aIMessage.deleteMany({ where: { sessionId: session.id } });
-    await prisma.aIHealthSession.delete({ where: { id: session.id } });
+    await db.aIAnalysisResult.deleteMany({ where: { imageId: img.id } });
+    await db.medicalImage.delete({ where: { id: img.id } });
+    await db.aIMessage.deleteMany({ where: { sessionId: session.id } });
+    await db.aIHealthSession.delete({ where: { id: session.id } });
   });
 
   await t.test('28. Phase 7 Telemedicine, SOS Zero-Payment Dispatch & Blood Bank Atomics', async () => {
-    const bb = await prisma.bloodBank.findFirst();
-    const amb = await prisma.ambulance.findFirst();
-    const doctor = await prisma.doctorProfile.findFirst({ include: { user: true } });
-    const patient = await prisma.patientProfile.findFirst({ include: { user: true } });
+    const bb = await db.bloodBank.findFirst();
+    const amb = await db.ambulance.findFirst();
+    const doctor = await db.doctorProfile.findFirst({ include: { user: true } });
+    const patient = await db.patientProfile.findFirst({ include: { user: true } });
     assert.ok(bb && amb && doctor && patient, 'Phase 7 seeded entities must exist');
 
-    const sos = await prisma.emergencyRequest.create({
+    const sos = await db.emergencyRequest.create({
       data: {
         sosRef: `SOS-TEST-${Date.now()}`,
         callerName: 'Test Caller',
@@ -1145,7 +1149,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     });
     assert.equal(sos.paymentBlocked, false, 'Emergency SOS must never be payment-blocked');
 
-    const tele = await prisma.telemedicineSession.create({
+    const tele = await db.telemedicineSession.create({
       data: {
         patientId: patient.id,
         doctorId: doctor.id,
@@ -1157,38 +1161,38 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     });
     assert.equal(tele.providerMode, 'SESSION_CHAT_AWAITING_VIDEO_CREDENTIALS');
 
-    await prisma.telemedicineSession.delete({ where: { id: tele.id } });
-    await prisma.emergencyRequest.delete({ where: { id: sos.id } });
+    await db.telemedicineSession.delete({ where: { id: tele.id } });
+    await db.emergencyRequest.delete({ where: { id: sos.id } });
   });
 
   await t.test('29. Phase 8 Care Ecosystem: Home care, rentals invoicing, vaccination & family caregiver consent', async () => {
-    const user = await prisma.user.findUnique({ where: { email: 'patient@bharathealth.in' } });
-    const offering = await prisma.homeServiceOffering.findFirst();
-    const provider = await prisma.insuranceProvider.findFirst();
+    const user = await db.user.findUnique({ where: { email: 'patient@bharathealth.in' } });
+    const offering = await db.homeServiceOffering.findFirst();
+    const provider = await db.insuranceProvider.findFirst();
     assert.ok(user && offering && provider, 'Phase 8 seeded rows must exist');
 
     assert.equal(provider.apiConfigured, false, 'External insurer API must honestly report unconfigured until keys exist');
 
-    const fam = await prisma.familyMember.create({
+    const fam = await db.familyMember.create({
       data: { primaryUserId: user.id, fullName: 'Test Parent', relationship: 'PARENT', ageYears: 65, bloodGroup: 'A+' }
     });
-    const care = await prisma.caregiverPermission.create({
+    const care = await db.caregiverPermission.create({
       data: { primaryUserId: user.id, caregiverEmail: 'care@test.in', caregiverName: 'Test Caregiver', status: 'ACTIVE' }
     });
-    const revoked = await prisma.caregiverPermission.update({ where: { id: care.id }, data: { status: 'REVOKED' } });
+    const revoked = await db.caregiverPermission.update({ where: { id: care.id }, data: { status: 'REVOKED' } });
     assert.equal(revoked.status, 'REVOKED');
 
-    await prisma.caregiverPermission.delete({ where: { id: care.id } });
-    await prisma.familyMember.delete({ where: { id: fam.id } });
+    await db.caregiverPermission.delete({ where: { id: care.id } });
+    await db.familyMember.delete({ where: { id: fam.id } });
   });
 
   await t.test('30. Phase 9 Interoperability & Security: HL7 FHIR R4 Bundle integrity & schema parity', async () => {
-    const patient = await prisma.patientProfile.findFirst({ include: { user: true } });
+    const patient = await db.patientProfile.findFirst({ include: { user: true } });
     assert.ok(patient, 'Patient must exist for FHIR bundle test');
 
     const [consultations, reports] = await Promise.all([
-      prisma.consultation.findMany({ where: { patientId: patient.id }, take: 5 }),
-      prisma.diagnosticReport.findMany({ where: { patientId: patient.id }, take: 5 }),
+      db.consultation.findMany({ where: { patientId: patient.id }, take: 5 }),
+      db.diagnosticReport.findMany({ where: { patientId: patient.id }, take: 5 }),
     ]);
 
     const fhirBundle = {
@@ -1213,10 +1217,10 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
 
   await t.test('31. Multi-Agent Registry & Models: All 15 Specialist Agents & 7 Capabilities persisted', async () => {
     const [agentCount, versionCount, modelCount, ksCount] = await Promise.all([
-      prisma.aIAgent.count(),
-      prisma.aIAgentVersion.count(),
-      prisma.aIModelConfiguration.count(),
-      prisma.aIKnowledgeSource.count(),
+      db.aIAgent.count(),
+      db.aIAgentVersion.count(),
+      db.aIModelConfiguration.count(),
+      db.aIKnowledgeSource.count(),
     ]);
     assert.equal(agentCount, 24, 'All 24 specialist agents A-X (covering all 26 prompt agent responsibilities) must be registered');
     assert.ok(versionCount >= 24, 'Each specialist agent must have a reviewed version record');
@@ -1226,7 +1230,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
 
   await t.test('32. Multi-Agent Orchestrator: Parallel Symptom + Doctor Workflow, Emergency Short-Circuit & Human Approval', async () => {
     const { orchestrateUserRequest } = await import('../ai/orchestrator.js');
-    const patientUser = await prisma.user.findUnique({ where: { email: 'patient@bharathealth.in' } });
+    const patientUser = await db.user.findUnique({ where: { email: 'patient@bharathealth.in' } });
     assert.ok(patientUser);
 
     const authUser = {
@@ -1264,7 +1268,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     assert.equal(emergencyOut.dataSource, 'EMERGENCY_PROTOCOL');
 
     // Cleanup test conversations
-    await prisma.aIConversation.deleteMany({
+    await db.aIConversation.deleteMany({
       where: {
         id: {
           in: [normalOut.conversation.id, apptOut.conversation.id, emergencyOut.conversation.id],
@@ -1275,11 +1279,11 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
 
   await t.test('33. Multi-Agent Security: Role isolation on Pharmacy Inventory tool & Consent Revocation enforcement', async () => {
     const { orchestrateUserRequest } = await import('../ai/orchestrator.js');
-    const patientUser = await prisma.user.findUnique({ where: { email: 'patient@bharathealth.in' } });
+    const patientUser = await db.user.findUnique({ where: { email: 'patient@bharathealth.in' } });
     assert.ok(patientUser);
 
     // Revoke REPORT_ANALYSIS consent temporarily
-    await prisma.aIConsentRecord.upsert({
+    await db.aIConsentRecord.upsert({
       where: { userId_scope: { userId: patientUser.id, scope: 'REPORT_ANALYSIS' } },
       update: { granted: false, revokedAt: new Date() },
       create: { userId: patientUser.id, scope: 'REPORT_ANALYSIS', granted: false },
@@ -1300,11 +1304,11 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     assert.ok(repOutcome?.structuredOutput?.consentRequired === true, 'Revoked consent must block report access in tool');
 
     // Restore consent and clean up
-    await prisma.aIConsentRecord.update({
+    await db.aIConsentRecord.update({
       where: { userId_scope: { userId: patientUser.id, scope: 'REPORT_ANALYSIS' } },
       data: { granted: true, grantedAt: new Date() },
     });
-    await prisma.aIConversation.delete({ where: { id: out.conversation.id } });
+    await db.aIConversation.delete({ where: { id: out.conversation.id } });
   });
 
   await t.test('34. Emergency SOS Dispatch: Zero-Login SOS, Provider Alerted != Confirmed, Atomic Race Guard, Decline Escalation, Trip Stop GPS & Multi-Agent Independence', async () => {
@@ -1317,7 +1321,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     } = await import('../services/emergencyDispatch.js');
     const { orchestrateUserRequest } = await import('../ai/orchestrator.js');
 
-    const operator = await prisma.user.findUnique({ where: { email: 'ambulance@bharathealth.in' } });
+    const operator = await db.user.findUnique({ where: { email: 'ambulance@bharathealth.in' } });
     assert.ok(operator, 'Seeded ambulance operator required');
 
     // A. Verify clinically weighted hospital selection (does not blindly trust distance alone)
@@ -1363,11 +1367,11 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     assert.equal(declined.action, 'DECLINED');
 
     // D. Concurrent atomic ACCEPT race test on two remaining attempts: only ONE succeeds
-    const reqReloaded = await prisma.emergencyRequest.findUnique({
+    const reqReloaded = await db.emergencyRequest.findUnique({
       where: { id: createdId },
       include: { dispatchAttempts: true },
     });
-    const alertedNow = (reqReloaded?.dispatchAttempts || []).filter((a) => a.status === 'ALERTED');
+    const alertedNow = (reqReloaded?.dispatchAttempts || []).filter((a: any) => a.status === 'ALERTED');
     assert.ok(alertedNow.length >= 2, 'Should have >=2 active alerted attempts after escalation');
 
     const raceResults = await Promise.allSettled([
@@ -1386,9 +1390,9 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     const completed = await advanceEmergencyTripStage({ requestId: createdId, stage: 'COMPLETED', actorId: operator.id, actorRole: operator.role });
 
     assert.equal(completed.state, 'COMPLETED');
-    const tripAfter = await prisma.ambulanceTrip.findUnique({ where: { requestId: createdId } });
+    const tripAfter = await db.ambulanceTrip.findUnique({ where: { requestId: createdId } });
     assert.equal(tripAfter?.locationSharingActive, false, 'Location sharing MUST stop when trip ends');
-    const assignedAmb = await prisma.ambulance.findUnique({ where: { id: completed.ambulanceId! } });
+    const assignedAmb = await db.ambulance.findUnique({ where: { id: completed.ambulanceId! } });
     assert.equal(assignedAmb?.status, 'AVAILABLE', 'Ambulance must return to AVAILABLE after COMPLETED');
 
     // F. Accidental SOS activation + immediate cancellation test
@@ -1422,18 +1426,18 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     assert.ok(agentIds.includes('AGENT_EMERGENCY_NOTIFICATION'), 'Emergency Notification Agent triggered');
 
     // Clean up test rows cleanly
-    await prisma.emergencyRequest.deleteMany({ where: { id: { in: [createdId, accidentalSos.request!.id] } } });
-    await prisma.aIConversation.delete({ where: { id: aiEmergency.conversation.id } });
+    await db.emergencyRequest.deleteMany({ where: { id: { in: [createdId, accidentalSos.request!.id] } } });
+    await db.aIConversation.delete({ where: { id: aiEmergency.conversation.id } });
   });
 
   await t.test('35. Complete 28-Dashboard Foundations: Multi-Role RBAC, Offline Billing Ledger, HR/Maintenance/Support/Vision Safety', async () => {
     const { getPermissionsForRole } = await import('../config/rbac.js');
-    const docUser = await prisma.user.findUnique({ where: { email: 'doctor@bharathealth.in' } });
-    const patUser = await prisma.user.findUnique({
+    const docUser = await db.user.findUnique({ where: { email: 'doctor@bharathealth.in' } });
+    const patUser = await db.user.findUnique({
       where: { email: 'patient@bharathealth.in' },
       include: { patientProfile: true },
     });
-    const hosp = await prisma.hospital.findFirst();
+    const hosp = await db.hospital.findFirst();
     assert.ok(docUser && patUser?.patientProfile && hosp);
 
     // A. Multi-role RBAC merge check
@@ -1441,7 +1445,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     assert.ok(merged.includes('beds.manage') && merged.includes('doctor.consult'), 'Multi-role permission union must preserve all authorized scopes');
 
     // B. HR, Preventive Maintenance, Bio-Waste, Support Ticket & Feature Flags Persistence
-    const hr = await prisma.hRStaffRecord.create({
+    const hr = await db.hRStaffRecord.create({
       data: {
         hospitalId: hosp.id,
         employeeCode: `EMP-TST-${Date.now().toString().slice(-5)}`,
@@ -1451,7 +1455,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
         baseSalaryINR: 42000,
       },
     });
-    const pm = await prisma.preventiveMaintenance.create({
+    const pm = await db.preventiveMaintenance.create({
       data: {
         hospitalId: hosp.id,
         assetCode: `PM-TST-${Date.now().toString().slice(-5)}`,
@@ -1460,7 +1464,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
         calibrationDueDate: '2027-02-01',
       },
     });
-    const waste = await prisma.biomedicalWasteLog.create({
+    const waste = await db.biomedicalWasteLog.create({
       data: {
         hospitalId: hosp.id,
         categoryColor: 'YELLOW',
@@ -1469,7 +1473,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
         manifestNumber: `BMW-TST-${Date.now().toString().slice(-5)}`,
       },
     });
-    const ticket = await prisma.supportTicket.create({
+    const ticket = await db.supportTicket.create({
       data: {
         ticketNumber: `TKT-TST-${Date.now().toString().slice(-5)}`,
         userId: patUser.id,
@@ -1488,7 +1492,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     assert.equal(ticket.status, 'OPEN');
 
     // C. Authorized Offline Payment Record & Immutable Ledger Check
-    const inv = await prisma.invoice.create({
+    const inv = await db.invoice.create({
       data: {
         invoiceNumber: `INV-OFF-${Date.now().toString().slice(-6)}`,
         patientId: patUser.patientProfile.id,
@@ -1501,7 +1505,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
       },
     });
 
-    const offPay = await prisma.payment.create({
+    const offPay = await db.payment.create({
       data: {
         paymentReference: `OFF-RCP-${Date.now().toString().slice(-6)}`,
         invoiceId: inv.id,
@@ -1516,7 +1520,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
       },
     });
 
-    const offLedger = await prisma.financialLedger.create({
+    const offLedger = await db.financialLedger.create({
       data: {
         ledgerRef: `LED-TST-${Date.now().toString().slice(-6)}`,
         hospitalId: hosp.id,
@@ -1533,7 +1537,7 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     assert.equal(offLedger.source, 'CASH');
 
     // D. Unvalidated Medical Vision record routes strictly to Clinician Review Queue
-    const img = await prisma.medicalImage.create({
+    const img = await db.medicalImage.create({
       data: {
         userId: patUser.id,
         patientId: patUser.patientProfile.id,
@@ -1561,13 +1565,85 @@ test('Bharat HealthConnect Clinical Integration Test Suite', async (t) => {
     assert.equal(img.status, 'AWAITING_CLINICIAN_REVIEW');
 
     // Cleanup all test artifacts cleanly
-    await prisma.financialLedger.delete({ where: { id: offLedger.id } });
-    await prisma.payment.delete({ where: { id: offPay.id } });
-    await prisma.invoice.delete({ where: { id: inv.id } });
-    await prisma.medicalImage.delete({ where: { id: img.id } });
-    await prisma.hRStaffRecord.delete({ where: { id: hr.id } });
-    await prisma.preventiveMaintenance.delete({ where: { id: pm.id } });
-    await prisma.biomedicalWasteLog.delete({ where: { id: waste.id } });
-    await prisma.supportTicket.delete({ where: { id: ticket.id } });
+    await db.financialLedger.delete({ where: { id: offLedger.id } });
+    await db.payment.delete({ where: { id: offPay.id } });
+    await db.invoice.delete({ where: { id: inv.id } });
+    await db.medicalImage.delete({ where: { id: img.id } });
+    await db.hRStaffRecord.delete({ where: { id: hr.id } });
+    await db.preventiveMaintenance.delete({ where: { id: pm.id } });
+    await db.biomedicalWasteLog.delete({ where: { id: waste.id } });
+    await db.supportTicket.delete({ where: { id: ticket.id } });
+  });
+
+  await t.test('36. Firebase Firestore Migration Integrity, Atomic Transactions & Zero DATABASE_URL Parity', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const { FIRESTORE_SCHEMA_META } = await import('../firestoreSchemaMeta.js');
+    const { getFirebaseDiagnostics, normalizePrivateKey } = await import('../services/firebaseAdmin.js');
+
+    // A. Verify zero Prisma / PostgreSQL dependency in server package.json
+    const repoRoot = path.resolve(process.cwd(), '..');
+    const serverPkgPath = path.resolve(process.cwd(), 'package.json');
+    const pkgRaw = fs.readFileSync(serverPkgPath, 'utf-8');
+    assert.equal(pkgRaw.includes('@prisma/client'), false, 'server/package.json must not depend on @prisma/client');
+    assert.equal(pkgRaw.includes('"prisma"'), false, 'server/package.json must not depend on prisma CLI');
+
+    // B. Verify root Firebase config files exist
+    for (const file of ['firebase.json', 'firestore.rules', 'firestore.indexes.json', 'storage.rules']) {
+      assert.ok(fs.existsSync(path.join(repoRoot, file)), `${file} must exist at repository root`);
+    }
+
+    // C. Verify Firestore schema metadata covers all core domains
+    for (const modelKey of [
+      'user',
+      'hospital',
+      'bed',
+      'ambulance',
+      'emergencyRequest',
+      'invoice',
+      'aIAgent',
+      'auditLog',
+    ]) {
+      assert.ok(FIRESTORE_SCHEMA_META[modelKey], `FIRESTORE_SCHEMA_META must define ${modelKey}`);
+    }
+
+    // D. Verify newline normalization for Vercel FIREBASE_PRIVATE_KEY & Firebase diagnostics
+    const normalized = normalizePrivateKey('"-----BEGIN PRIVATE KEY-----\\nABC\\n-----END PRIVATE KEY-----\\n"');
+    assert.equal(normalized, '-----BEGIN PRIVATE KEY-----\nABC\n-----END PRIVATE KEY-----\n');
+
+    const prevDbUrl = process.env.DATABASE_URL;
+    delete process.env.DATABASE_URL;
+    const diag = getFirebaseDiagnostics();
+    assert.equal(diag.provider, 'FIREBASE_FIRESTORE');
+    if (prevDbUrl !== undefined) process.env.DATABASE_URL = prevDbUrl;
+
+    // E. Verify privilege escalation protection
+    const registerableValues: string[] = Object.values(REGISTERABLE_PROVIDER_MAP);
+    assert.equal(registerableValues.includes('SUPER_ADMIN'), false, 'SUPER_ADMIN must never be self-registerable');
+    assert.equal(registerableValues.includes('CENTRAL_ADMIN'), false, 'CENTRAL_ADMIN must never be self-registerable');
+
+    // F. Verify atomic transaction rollback when an error occurs mid-transaction
+    const rollbackSubject = `TX_ROLLBACK_${Date.now()}`;
+    await assert.rejects(
+      async () => {
+        await db.$transaction(async (tx: any) => {
+          await tx.supportTicket.create({
+            data: {
+              ticketNumber: rollbackSubject,
+              requesterName: 'Tx Rollback Test',
+              category: 'TECHNICAL',
+              priority: 'LOW',
+              subject: rollbackSubject,
+              description: 'Should be rolled back cleanly',
+            },
+          });
+          throw new Error('Simulated atomic transaction abort');
+        });
+      },
+      /Simulated atomic transaction abort/
+    );
+
+    const leaked = await db.supportTicket.findFirst({ where: { ticketNumber: rollbackSubject } });
+    assert.equal(leaked, null, 'Rolled-back transaction record must not be persisted');
   });
 });

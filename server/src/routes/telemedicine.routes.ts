@@ -1,5 +1,5 @@
 import { Router, Response } from 'express';
-import { prisma } from '../db.js';
+import { db } from '../db.js';
 import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 
 const router = Router();
@@ -11,14 +11,14 @@ router.get('/sessions', authenticateToken, async (req: AuthenticatedRequest, res
   try {
     const where: Record<string, unknown> = {};
     if (req.user!.role === 'PATIENT') {
-      const p = await prisma.patientProfile.findUnique({ where: { userId: req.user!.id } });
+      const p = await db.patientProfile.findUnique({ where: { userId: req.user!.id } });
       where.patientId = p?.id || req.user!.id;
     } else if (req.user!.role === 'DOCTOR') {
-      const d = await prisma.doctorProfile.findUnique({ where: { userId: req.user!.id } });
+      const d = await db.doctorProfile.findUnique({ where: { userId: req.user!.id } });
       where.doctorId = d?.id || req.user!.id;
     }
 
-    const sessions = await prisma.telemedicineSession.findMany({
+    const sessions = await db.telemedicineSession.findMany({
       where,
       orderBy: { createdAt: 'desc' },
     });
@@ -32,11 +32,11 @@ router.get('/sessions', authenticateToken, async (req: AuthenticatedRequest, res
 router.post('/sessions', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { appointmentId, doctorId, scheduledTime, sharedRecordIds } = req.body;
-    const patient = await prisma.patientProfile.findUnique({
+    const patient = await db.patientProfile.findUnique({
       where: { userId: req.user!.id },
       include: { user: true },
     });
-    const doctor = await prisma.doctorProfile.findUnique({
+    const doctor = await db.doctorProfile.findUnique({
       where: { id: doctorId },
       include: { user: true },
     });
@@ -46,7 +46,7 @@ router.post('/sessions', authenticateToken, async (req: AuthenticatedRequest, re
       return;
     }
 
-    const session = await prisma.telemedicineSession.create({
+    const session = await db.telemedicineSession.create({
       data: {
         appointmentId: appointmentId || null,
         patientId: patient?.id || req.user!.id,
@@ -87,7 +87,7 @@ router.post('/sessions/:id/chat', authenticateToken, async (req: AuthenticatedRe
       return;
     }
 
-    const existing = await prisma.telemedicineSession.findUnique({ where: { id } });
+    const existing = await db.telemedicineSession.findUnique({ where: { id } });
     if (!existing) {
       res.status(404).json({ success: false, message: 'Telemedicine session not found.' });
       return;
@@ -101,7 +101,7 @@ router.post('/sessions/:id/chat', authenticateToken, async (req: AuthenticatedRe
       at: new Date().toISOString(),
     });
 
-    const updated = await prisma.telemedicineSession.update({
+    const updated = await db.telemedicineSession.update({
       where: { id },
       data: { chatTranscriptJson: JSON.stringify(history) },
     });
@@ -117,7 +117,7 @@ router.patch('/sessions/:id/complete', authenticateToken, requireRole(['DOCTOR',
   try {
     const { id } = req.params;
     const { clinicalSummary, followUpDate } = req.body;
-    const updated = await prisma.telemedicineSession.update({
+    const updated = await db.telemedicineSession.update({
       where: { id },
       data: {
         status: 'COMPLETED',

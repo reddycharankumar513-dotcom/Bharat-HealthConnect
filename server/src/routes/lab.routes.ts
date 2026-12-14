@@ -3,8 +3,9 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import { v4 as uuidv4 } from 'uuid';
-import { prisma } from '../db.js';
+import { db } from '../db.js';
 import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
+import { readPrivateMedicalFileBuffer, savePrivateMedicalFile } from '../services/privateStorage.js';
 
 const router = Router();
 
@@ -52,7 +53,7 @@ const upload = multer({
 router.get('/tests', async (req, res): Promise<void> => {
   try {
     const { category, search } = req.query;
-    const tests = await prisma.diagnosticTest.findMany({
+    const tests = await db.diagnosticTest.findMany({
       where: {
         ...(category && typeof category === 'string' && category !== 'All' ? { category } : {}),
         ...(search && typeof search === 'string'
@@ -72,7 +73,7 @@ router.get('/tests', async (req, res): Promise<void> => {
       },
       orderBy: { name: 'asc' }
     });
-    const laboratories = await prisma.diagnosticLaboratory.findMany({
+    const laboratories = await db.diagnosticLaboratory.findMany({
       where: { verificationStatus: 'VERIFIED' },
       orderBy: { rating: 'desc' }
     });
@@ -101,7 +102,7 @@ router.get('/bookings', authenticateToken, async (req: AuthenticatedRequest, res
     };
 
     if (req.user!.role === 'PATIENT') {
-      const patientProfile = await prisma.patientProfile.findUnique({ where: { userId: req.user!.id } });
+      const patientProfile = await db.patientProfile.findUnique({ where: { userId: req.user!.id } });
       if (!patientProfile) {
         res.json({ success: true, bookings: [] });
         return;
@@ -112,7 +113,7 @@ router.get('/bookings', authenticateToken, async (req: AuthenticatedRequest, res
         where.laboratoryId = req.user!.laboratoryId;
       }
     } else if (req.user!.role === 'DOCTOR') {
-      const activeConsents = await prisma.consentRecord.findMany({
+      const activeConsents = await db.consentRecord.findMany({
         where: { doctorId: req.user!.id, status: 'ACTIVE' },
         select: { patientId: true }
       });
@@ -120,7 +121,7 @@ router.get('/bookings', authenticateToken, async (req: AuthenticatedRequest, res
       where.patient = { userId: { in: consentedUserIds } };
     }
 
-    const bookings = await prisma.testBooking.findMany({
+    const bookings = await db.testBooking.findMany({
       where,
       include: {
         test: true,
@@ -147,7 +148,7 @@ router.post('/bookings', authenticateToken, async (req: AuthenticatedRequest, re
   const { testId, laboratoryId, collectionType, scheduledDate, scheduledTime } = req.body;
 
   try {
-    const patientProfile = await prisma.patientProfile.findUnique({
+    const patientProfile = await db.patientProfile.findUnique({
       where: { userId: req.user!.id }
     });
 
@@ -156,17 +157,17 @@ router.post('/bookings', authenticateToken, async (req: AuthenticatedRequest, re
       return;
     }
 
-    const test = await prisma.diagnosticTest.findUnique({ where: { id: testId } });
+    const test = await db.diagnosticTest.findUnique({ where: { id: testId } });
     if (!test) {
       res.status(404).json({ success: false, message: 'Diagnostic test not found.' });
       return;
     }
 
     const lab = laboratoryId
-      ? await prisma.diagnosticLaboratory.findUnique({ where: { id: laboratoryId } })
+      ? await db.diagnosticLaboratory.findUnique({ where: { id: laboratoryId } })
       : test.laboratoryId
-        ? await prisma.diagnosticLaboratory.findUnique({ where: { id: test.laboratoryId } })
-        : await prisma.diagnosticLaboratory.findFirst({ where: { verificationStatus: 'VERIFIED' } });
+        ? await db.diagnosticLaboratory.findUnique({ where: { id: test.laboratoryId } })
+        : await db.diagnosticLaboratory.findFirst({ where: { verificationStatus: 'VERIFIED' } });
 
     if (!lab) {
       res.status(400).json({ success: false, message: 'No verified diagnostic laboratory available.' });
@@ -175,7 +176,7 @@ router.post('/bookings', authenticateToken, async (req: AuthenticatedRequest, re
 
     const bookingRef = `BHC-LAB-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
 
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await db.$transaction(async (tx) => {
       const booking = await tx.testBooking.create({
         data: {
           bookingRef,
@@ -237,7 +238,7 @@ router.put('/bookings/:id/sample-status', authenticateToken, requireRole(['LAB_A
   const { status, technicianName, barcode } = req.body;
 
   try {
-    const booking = await prisma.testBooking.findUnique({
+    const booking = await db.testBooking.findUnique({
       where: { id },
       include: { patient: { include: { user: true } }, test: true }
     });
@@ -260,7 +261,7 @@ router.put('/bookings/:id/sample-status', authenticateToken, requireRole(['LAB_A
 
     const autoBarcode = barcode || booking.sampleBarcode || `BAR-BHC-${Date.now().toString().slice(-6)}`;
 
-    const updated = await prisma.$transaction(async (tx) => {
+    const updated = await db.$transaction(async (tx) => {
       const upd = await tx.testBooking.update({
         where: { id },
         data: {
@@ -328,7 +329,7 @@ router.post('/reports/upload', authenticateToken, requireRole(['LAB_ADMIN', 'LAB
   }
 
   try {
-    const booking = await prisma.testBooking.findUnique({
+    const booking = await db.testBooking.findUnique({
       where: { id: bookingId },
       include: {
         patient: { include: { user: true } },
@@ -352,9 +353,17 @@ router.post('/reports/upload', authenticateToken, requireRole(['LAB_ADMIN', 'LAB
 
     const reportDate = new Date().toISOString().split('T')[0];
     const fileSizeFormatted = `${(file.size / 1024).toFixed(1)} KB`;
+    const savedObj = await savePrivateMedicalFile({
+      objectPath: `lab-reports/${booking.laboratoryId}/${file.filename}`,
+      localFilePath: file.path,
+      contentType: file.mimetype,
+    });
+    const storedUrl = savedObj.storageProvider === 'FIREBASE_CLOUD_STORAGE'
+      ? savedObj.key
+      : `/uploads/reports/${file.filename}`;
 
     // Atomic upload registration and booking status update
-    const report = await prisma.$transaction(async (tx) => {
+    const report = await db.$transaction(async (tx) => {
       // 1. Create DiagnosticReport
       const rep = await tx.diagnosticReport.create({
         data: {
@@ -363,7 +372,7 @@ router.post('/reports/upload', authenticateToken, requireRole(['LAB_ADMIN', 'LAB
           laboratoryId: booking.laboratoryId,
           testName: booking.test.name,
           reportDate,
-          fileUrl: `/uploads/reports/${file.filename}`,
+          fileUrl: storedUrl,
           fileName: file.originalname,
           fileSize: fileSizeFormatted,
           mimeType: file.mimetype,
@@ -422,7 +431,7 @@ router.post('/reports/upload', authenticateToken, requireRole(['LAB_ADMIN', 'LAB
 // GET /api/lab/reports/my-reports - Patient Report Access (Restricted to Authenticated Patient's own reports)
 router.get('/reports/my-reports', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const patientProfile = await prisma.patientProfile.findUnique({
+    const patientProfile = await db.patientProfile.findUnique({
       where: { userId: req.user!.id }
     });
 
@@ -431,7 +440,7 @@ router.get('/reports/my-reports', authenticateToken, async (req: AuthenticatedRe
       return;
     }
 
-    const reports = await prisma.diagnosticReport.findMany({
+    const reports = await db.diagnosticReport.findMany({
       where: { patientId: patientProfile.id },
       include: {
         laboratory: true,
@@ -455,7 +464,7 @@ router.get('/reports/download/:id', authenticateToken, async (req: Authenticated
   const { id } = req.params;
 
   try {
-    const report = await prisma.diagnosticReport.findUnique({
+    const report = await db.diagnosticReport.findUnique({
       where: { id },
       include: {
         patient: { include: { user: true } },
@@ -476,7 +485,7 @@ router.get('/reports/download/:id', authenticateToken, async (req: Authenticated
 
     let isAuthorizedDoctor = false;
     if (req.user!.role === 'DOCTOR') {
-      const consent = await prisma.consentRecord.findFirst({
+      const consent = await db.consentRecord.findFirst({
         where: {
           patientId: report.patient.user.id,
           doctorId: req.user!.id,
@@ -495,7 +504,7 @@ router.get('/reports/download/:id', authenticateToken, async (req: Authenticated
     }
 
     // Audit log access
-    await prisma.auditLog.create({
+    await db.auditLog.create({
       data: {
         userId: req.user!.id,
         userRole: req.user!.role,
@@ -506,17 +515,19 @@ router.get('/reports/download/:id', authenticateToken, async (req: Authenticated
       }
     });
 
-    // Check if file exists on disk
-    const absolutePath = path.resolve(process.cwd(), '.' + report.fileUrl);
-    if (!fs.existsSync(absolutePath)) {
-      // Fallback: Generate dummy PDF text stream for seeded demo reports
+    // Check private Firebase Cloud Storage first, then local private FS
+    const absolutePath = path.resolve(process.cwd(), '.' + (report.fileUrl.startsWith('/') ? report.fileUrl : '/' + report.fileUrl));
+    const buf = await readPrivateMedicalFileBuffer(report.fileUrl.startsWith('/') ? absolutePath : report.fileUrl);
+    if (!buf) {
       res.setHeader('Content-Type', 'text/plain');
       res.setHeader('Content-Disposition', `attachment; filename="${report.fileName}"`);
       res.send(`BHARAT HEALTHCONNECT - VERIFIED DIAGNOSTIC REPORT\n==============================================\nPatient: ${report.patient.user.fullName}\nTest: ${report.testName}\nDate: ${report.reportDate}\nPathologist: ${report.pathologistName}\nSummary: ${report.summaryNotes}\nStatus: Officially Verified & Digitally Signed\n==============================================`);
       return;
     }
 
-    res.download(absolutePath, report.fileName);
+    res.setHeader('Content-Type', report.mimeType || 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${report.fileName}"`);
+    res.send(buf);
   } catch (error) {
     console.error('Download error:', error);
     res.status(500).json({ success: false, message: 'Failed to download report.' });
@@ -536,7 +547,7 @@ router.post('/reports/:id/correct', authenticateToken, requireRole(['LAB_ADMIN',
   }
 
   try {
-    const existing = await prisma.diagnosticReport.findUnique({
+    const existing = await db.diagnosticReport.findUnique({
       where: { id },
       include: { patient: { include: { user: true } }, versions: true }
     });
@@ -555,7 +566,7 @@ router.post('/reports/:id/correct', authenticateToken, requireRole(['LAB_ADMIN',
 
     const versionNumber = existing.versions.length + 1;
 
-    await prisma.$transaction(async (tx) => {
+    await db.$transaction(async (tx) => {
       // 1. Archive previous version in ReportVersion
       await tx.reportVersion.create({
         data: {
@@ -615,7 +626,7 @@ router.post('/bookings/:id/results', authenticateToken, requireRole(['LAB_ADMIN'
   }
 
   try {
-    const booking = await prisma.testBooking.findUnique({
+    const booking = await db.testBooking.findUnique({
       where: { id },
       include: { test: true, patient: { include: { user: true } }, report: true }
     });
@@ -630,7 +641,7 @@ router.post('/bookings/:id/results', authenticateToken, requireRole(['LAB_ADMIN'
       return;
     }
 
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await db.$transaction(async (tx) => {
       let report = booking.report;
       if (!report) {
         report = await tx.diagnosticReport.create({

@@ -1,7 +1,8 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
-import { prisma } from '../db.js';
+import { db } from '../db.js';
 import { getPermissionsForRole, hasPermission } from '../config/rbac.js';
+import { getFirebaseAuth } from '../services/firebaseAdmin.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'bharat_healthconnect_secure_jwt_token_secret_2026_innovation';
 
@@ -39,11 +40,36 @@ export const authenticateToken = async (
   }
 
   try {
-    const decoded = jwt.verify(token, JWT_SECRET) as { id: string; sid?: string };
+    let resolvedUserId: string | null = null;
+    let resolvedSessionId: string | undefined;
 
-    // Verify user exists, is active, and load organization memberships
-    const user = await prisma.user.findUnique({
-      where: { id: decoded.id },
+    // 1. Try Firebase ID Token Verification first when Firebase Auth Admin is active
+    const fbAuth = getFirebaseAuth();
+    if (fbAuth && token.split('.').length === 3) {
+      try {
+        const fbDecoded = await fbAuth.verifyIdToken(token, true);
+        resolvedUserId = fbDecoded.uid;
+        // Fallback lookup by email if Firestore doc ID wasn't migrated to UID yet
+        const directUser = await db.user.findUnique({ where: { id: fbDecoded.uid } });
+        if (!directUser && fbDecoded.email) {
+          const byEmail = await db.user.findUnique({ where: { email: fbDecoded.email.toLowerCase() } });
+          if (byEmail) resolvedUserId = byEmail.id;
+        }
+      } catch {
+        // Not a Firebase ID token — try signed server session JWT below
+      }
+    }
+
+    // 2. Fall back to revocable backend session JWT
+    if (!resolvedUserId) {
+      const decoded = jwt.verify(token, JWT_SECRET) as { id: string; sid?: string };
+      resolvedUserId = decoded.id;
+      resolvedSessionId = decoded.sid;
+    }
+
+    // Verify user exists in Firestore, is active, and load organization memberships
+    const user = await db.user.findUnique({
+      where: { id: resolvedUserId },
       select: {
         id: true,
         email: true,
@@ -88,11 +114,11 @@ export const authenticateToken = async (
     }
 
     // Check session revocation if token carries a session ID
-    if (decoded.sid) {
-      const session = await prisma.userSession.findUnique({
-        where: { tokenId: decoded.sid }
+    if (resolvedSessionId) {
+      const session = await db.userSession.findUnique({
+        where: { tokenId: resolvedSessionId }
       });
-      if (!session || session.isRevoked || session.expiresAt < new Date()) {
+      if (!session || session.isRevoked || new Date(session.expiresAt) < new Date()) {
         res.status(401).json({ success: false, message: 'Session has been revoked or expired. Please sign in again.' });
         return;
       }
@@ -118,7 +144,7 @@ export const authenticateToken = async (
       role: user.role,
       roles: allUserRoles,
       fullName: user.fullName,
-      sessionId: decoded.sid,
+      sessionId: resolvedSessionId,
       organizationId: user.organizationId,
       branchId: user.branchId,
       hospitalId,

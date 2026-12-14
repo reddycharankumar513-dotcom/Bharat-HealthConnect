@@ -50,7 +50,7 @@ Status legend:
 
 | Integration | Env Vars Required | Current Operating Mode |
 |---|---|---|
-| Firebase Firestore & Auth Sync | `FIREBASE_SERVICE_ACCOUNT_JSON`, `VITE_FIREBASE_*` | Database Primary + SSE active; Firestore transaction mirror & `onSnapshot` auto-enable when configured. Security rules defined in [firestore.rules](firestore.rules) and [storage.rules](storage.rules). |
+| Firebase Firestore, Auth & Storage | `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`, `FIREBASE_STORAGE_BUCKET`, `DATABASE_PROVIDER=FIREBASE_FIRESTORE`, `VITE_FIREBASE_*` | Primary Cloud Firestore database (`db.ts`), Firebase Admin token verification & Google Sign-In, private Storage uploads, and live SOS `onSnapshot` listeners. Security rules defined in [firestore.rules](firestore.rules), [firestore.indexes.json](firestore.indexes.json), and [storage.rules](storage.rules). |
 | Python FastAPI ML & Vision | `MEDICAL_VISION_API_URL`, `MEDICAL_VISION_API_KEY` | Microservice implemented in [ml-service/main.py](ml-service/main.py); falls back cleanly to local safety gates when unset. |
 | Google Gemini LLM | `GEMINI_API_KEY` | Deterministic Multi-Agent workflow & emergency short-circuit run without latency; Gemini enriches responses when configured. |
 | Google Maps Routes & Embeds | `GOOGLE_MAPS_SERVER_API_KEY`, `VITE_GOOGLE_MAPS_API_KEY` | Honest Haversine estimate (`HAVERSINE_ESTIMATE`) & lightweight 2D SVG map when unset; live traffic ETA & Maps embed enable automatically when set. |

@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { Response } from 'express';
-import { prisma } from '../db.js';
+import { db } from '../db.js';
 import {
   clearFirestoreLiveLocation,
   getFirebaseStatus,
@@ -135,11 +135,11 @@ export async function selectClinicallySuitableHospitals(
   emergencyType = 'GENERAL_EMERGENCY'
 ) {
   const [hospitals, erUnits] = await Promise.all([
-    prisma.hospital.findMany({ where: { emergencyAvailable: true } }),
-    prisma.hospitalEmergencyUnit.findMany({ where: { isVerifiedReceiving: true } }),
+    db.hospital.findMany({ where: { emergencyAvailable: true } }),
+    db.hospitalEmergencyUnit.findMany({ where: { isVerifiedReceiving: true } }),
   ]);
 
-  const unitMap = new Map(erUnits.map((u) => [u.hospitalId, u]));
+  const unitMap = new Map<string, any>(erUnits.map((u: any) => [u.hospitalId, u]));
   const normalizedType = emergencyType.toUpperCase();
 
   return hospitals
@@ -224,7 +224,7 @@ async function sendEmergencyNotification(params: {
   if (channel === 'SMS_GATEWAY' && !smsConfigured) deliveryStatus = 'QUEUED_UNCONFIGURED_PROVIDER';
   if (channel === 'PUSH_FCM' && !fcmConfigured) deliveryStatus = 'QUEUED_UNCONFIGURED_PROVIDER';
 
-  const notif = await prisma.emergencyNotification.create({
+  const notif = await db.emergencyNotification.create({
     data: {
       requestId: params.requestId,
       recipientType: params.recipientType,
@@ -248,7 +248,7 @@ async function sendEmergencyNotification(params: {
 }
 
 export async function recordAudit(requestId: string, event: string, actorId?: string | null, actorRole = 'SYSTEM', details?: string) {
-  const entry = await prisma.emergencyAuditLog.create({
+  const entry = await db.emergencyAuditLog.create({
     data: {
       requestId,
       actorId: actorId || null,
@@ -271,7 +271,7 @@ export async function recordAudit(requestId: string, event: string, actorId?: st
 export async function initiateEmergencySos(input: CreateSosInput) {
   // 1. Idempotency check
   if (input.idempotencyKey) {
-    const existing = await prisma.emergencyRequest.findUnique({
+    const existing = await db.emergencyRequest.findUnique({
       where: { idempotencyKey: input.idempotencyKey },
       include: { ambulance: true, dispatchAttempts: { include: { ambulance: true } }, assignment: true, trip: true, auditLogs: true },
     });
@@ -283,7 +283,7 @@ export async function initiateEmergencySos(input: CreateSosInput) {
   if (!hasCoords && !addressClean) {
     // Location unavailable handling without blocking emergency record creation if callerPhone exists
     const sosRef = `SOS-BH-${Math.floor(100000 + Math.random() * 900000)}`;
-    const reqLocMissing = await prisma.emergencyRequest.create({
+    const reqLocMissing = await db.emergencyRequest.create({
       data: {
         sosRef,
         callerName: (input.callerName || 'Emergency Caller').trim(),
@@ -315,7 +315,7 @@ export async function initiateEmergencySos(input: CreateSosInput) {
   const recommendedHospital = rankedHospitals[0] || null;
 
   // Search verified online, available ambulances (never assign unverified/offline/occupied units)
-  const candidatesRaw = await prisma.ambulance.findMany({
+  const candidatesRaw = await db.ambulance.findMany({
     where: { status: 'AVAILABLE', isOnline: true },
     include: { provider: true, driver: true },
   });
@@ -345,7 +345,7 @@ export async function initiateEmergencySos(input: CreateSosInput) {
   const cancelGraceEndsAt = input.skipCancelGrace ? new Date() : new Date(Date.now() + 8000);
   const initialState: EmergencyState = topCandidates.length > 0 ? 'PROVIDERS_ALERTED' : 'NO_AMBULANCE_AVAILABLE';
 
-  const created = await prisma.emergencyRequest.create({
+  const created = await db.emergencyRequest.create({
     data: {
       sosRef,
       callerName: (input.callerName || 'Emergency Caller').trim(),
@@ -384,7 +384,7 @@ export async function initiateEmergencySos(input: CreateSosInput) {
   for (let i = 0; i < topCandidates.length; i++) {
     const cand = topCandidates[i];
     const etaInfo = await calculateEtaMinutes(cand.ambulance.lat, cand.ambulance.lng, searchLat, searchLng);
-    const attempt = await prisma.dispatchAttempt.create({
+    const attempt = await db.dispatchAttempt.create({
       data: {
         requestId: created.id,
         ambulanceId: cand.ambulance.id,
@@ -463,7 +463,7 @@ export async function initiateEmergencySos(input: CreateSosInput) {
   // Notify configured Emergency Contacts if user authenticated and opted in
   let contactsNotified = 0;
   if (input.userId && input.notifyEmergencyContacts !== false) {
-    const contacts = await prisma.emergencyContact.findMany({
+    const contacts = await db.emergencyContact.findMany({
       where: { userId: input.userId, notifyOnSos: true },
     });
     for (const c of contacts) {
@@ -484,7 +484,7 @@ export async function initiateEmergencySos(input: CreateSosInput) {
     }
   }
 
-  const fullRequest = await prisma.emergencyRequest.findUnique({
+  const fullRequest = await db.emergencyRequest.findUnique({
     where: { id: created.id },
     include: {
       ambulance: { include: { provider: true, driver: true } },
@@ -527,14 +527,14 @@ export async function respondToDispatchAttempt(params: {
   actorRole: string;
   reason?: string;
 }) {
-  const attempt = await prisma.dispatchAttempt.findUnique({
+  const attempt = await db.dispatchAttempt.findUnique({
     where: { id: params.attemptId },
     include: { request: true, ambulance: { include: { provider: true } } },
   });
   if (!attempt) throw new Error('DISPATCH_ATTEMPT_NOT_FOUND');
 
   if (params.action === 'DECLINE') {
-    await prisma.dispatchAttempt.update({
+    await db.dispatchAttempt.update({
       where: { id: attempt.id },
       data: { status: 'DECLINED', declineReason: params.reason || 'Operator declined alert', respondedAt: new Date() },
     });
@@ -574,7 +574,7 @@ export async function respondToDispatchAttempt(params: {
     throw new Error(fsTx.reason || 'CONCURRENT_ASSIGNMENT_CONFLICT');
   }
 
-  const txResult = await prisma.$transaction(async (tx) => {
+  const txResult = await db.$transaction(async (tx) => {
     // Optimistic atomic guard on BOTH emergencyRequest AND ambulance
     const ambClaim = await tx.ambulance.updateMany({
       where: { id: attempt.ambulanceId, status: 'AVAILABLE', isOnline: true },
@@ -666,7 +666,7 @@ export async function respondToDispatchAttempt(params: {
 }
 
 export async function escalateUnansweredRequest(requestId: string, actorId = 'SYSTEM') {
-  const req = await prisma.emergencyRequest.findUnique({
+  const req = await db.emergencyRequest.findUnique({
     where: { id: requestId },
     include: { dispatchAttempts: true },
   });
@@ -674,10 +674,10 @@ export async function escalateUnansweredRequest(requestId: string, actorId = 'SY
     return { escalated: false, reason: 'Request already assigned or closed' };
   }
 
-  const pendingOther = req.dispatchAttempts.filter((a) => a.status === 'ALERTED');
-  const triedIds = new Set(req.dispatchAttempts.map((a) => a.ambulanceId));
+  const pendingOther = req.dispatchAttempts.filter((a: any) => a.status === 'ALERTED');
+  const triedIds = new Set(req.dispatchAttempts.map((a: any) => a.ambulanceId));
 
-  const fallbackAmbulances = await prisma.ambulance.findMany({
+  const fallbackAmbulances = await db.ambulance.findMany({
     where: { status: 'AVAILABLE', isOnline: true, id: { notIn: Array.from(triedIds) } },
     include: { provider: true },
   });
@@ -685,7 +685,7 @@ export async function escalateUnansweredRequest(requestId: string, actorId = 'SY
   const eligibleNext = fallbackAmbulances.filter((a) => !a.provider || a.provider.verificationStatus === 'VERIFIED');
   if (eligibleNext.length === 0) {
     if (pendingOther.length === 0) {
-      await prisma.emergencyRequest.update({
+      await db.emergencyRequest.update({
         where: { id: requestId },
         data: { state: 'NO_AMBULANCE_AVAILABLE', status: 'NO_AMBULANCE_AVAILABLE' },
       });
@@ -700,7 +700,7 @@ export async function escalateUnansweredRequest(requestId: string, actorId = 'SY
     ? await calculateEtaMinutes(next.lat, next.lng, req.lat, req.lng)
     : { distanceKm: 4.5, etaMinutes: 10, etaSource: 'HAVERSINE_ESTIMATE' as const };
 
-  const attempt = await prisma.dispatchAttempt.create({
+  const attempt = await db.dispatchAttempt.create({
     data: {
       requestId: req.id,
       ambulanceId: next.id,
@@ -714,7 +714,7 @@ export async function escalateUnansweredRequest(requestId: string, actorId = 'SY
     },
   });
 
-  await prisma.emergencyRequest.update({
+  await db.emergencyRequest.update({
     where: { id: req.id },
     data: { state: 'PROVIDERS_ALERTED', status: 'PROVIDERS_ALERTED' },
   });
@@ -725,8 +725,8 @@ export async function escalateUnansweredRequest(requestId: string, actorId = 'SY
 }
 
 export async function manualControlRoomDispatch(requestId: string, ambulanceId: string, actorId: string, actorRole: string) {
-  const reqRecord = await prisma.emergencyRequest.findUnique({ where: { id: requestId } });
-  const amb = await prisma.ambulance.findUnique({ where: { id: ambulanceId } });
+  const reqRecord = await db.emergencyRequest.findUnique({ where: { id: requestId } });
+  const amb = await db.ambulance.findUnique({ where: { id: ambulanceId } });
   if (!reqRecord || !amb) throw new Error('REQUEST_OR_AMBULANCE_NOT_FOUND');
 
   const etaInfo =
@@ -734,7 +734,7 @@ export async function manualControlRoomDispatch(requestId: string, ambulanceId: 
       ? await calculateEtaMinutes(amb.lat, amb.lng, reqRecord.lat, reqRecord.lng)
       : { distanceKm: 4, etaMinutes: 9, etaSource: 'HAVERSINE_ESTIMATE' as const };
 
-  const result = await prisma.$transaction(async (tx) => {
+  const result = await db.$transaction(async (tx) => {
     const ambClaim = await tx.ambulance.updateMany({
       where: { id: ambulanceId, status: 'AVAILABLE' },
       data: { status: 'DISPATCHED' },
@@ -804,7 +804,7 @@ export async function advanceEmergencyTripStage(params: {
   actorId: string;
   actorRole: string;
 }) {
-  const reqRecord = await prisma.emergencyRequest.findUnique({
+  const reqRecord = await db.emergencyRequest.findUnique({
     where: { id: params.requestId },
     include: { trip: true, ambulance: true },
   });
@@ -815,7 +815,7 @@ export async function advanceEmergencyTripStage(params: {
   const isCompleted = stage === 'COMPLETED';
   const nextAmbStatus = STAGE_TO_AMBULANCE_STATUS[stage] || 'EN_ROUTE';
 
-  const updated = await prisma.$transaction(async (tx) => {
+  const updated = await db.$transaction(async (tx) => {
     const reqUpd = await tx.emergencyRequest.update({
       where: { id: reqRecord.id },
       data: {
@@ -870,7 +870,7 @@ export async function advanceEmergencyTripStage(params: {
 }
 
 export async function cancelEmergencyRequest(sosRefOrId: string, actorId?: string | null, reason?: string) {
-  const existing = await prisma.emergencyRequest.findFirst({
+  const existing = await db.emergencyRequest.findFirst({
     where: { OR: [{ sosRef: sosRefOrId }, { id: sosRefOrId }] },
     include: { trip: true },
   });
@@ -880,7 +880,7 @@ export async function cancelEmergencyRequest(sosRefOrId: string, actorId?: strin
   }
 
   const now = new Date();
-  const updated = await prisma.$transaction(async (tx) => {
+  const updated = await db.$transaction(async (tx) => {
     const reqUpd = await tx.emergencyRequest.update({
       where: { id: existing.id },
       data: {
@@ -937,12 +937,12 @@ export async function updateAmbulanceLiveGps(params: {
   source?: 'OPERATOR_GPS' | 'SYNTHETIC_SIMULATOR';
 }) {
   const now = new Date();
-  const activeTrip = await prisma.ambulanceTrip.findFirst({
+  const activeTrip = await db.ambulanceTrip.findFirst({
     where: { ambulanceId: params.ambulanceId, locationSharingActive: true },
     include: { request: true },
   });
 
-  const amb = await prisma.ambulance.update({
+  const amb = await db.ambulance.update({
     where: { id: params.ambulanceId },
     data: {
       lat: params.lat,
@@ -952,7 +952,7 @@ export async function updateAmbulanceLiveGps(params: {
     },
   });
 
-  const loc = await prisma.ambulanceLocation.create({
+  const loc = await db.ambulanceLocation.create({
     data: {
       ambulanceId: params.ambulanceId,
       requestId: activeTrip?.requestId || null,
@@ -971,7 +971,7 @@ export async function updateAmbulanceLiveGps(params: {
     const destLng = activeTrip.stage === 'PATIENT_TRANSPORT' ? undefined : activeTrip.request.lng;
     if (destLat != null && destLng != null) {
       const eta = await calculateEtaMinutes(params.lat, params.lng, destLat, destLng);
-      await prisma.emergencyRequest.update({
+      await db.emergencyRequest.update({
         where: { id: activeTrip.request.id },
         data: { etaMinutes: eta.etaMinutes, etaSource: eta.etaSource, distanceKm: eta.distanceKm },
       });

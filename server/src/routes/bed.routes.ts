@@ -1,5 +1,5 @@
 import { Router, Response } from 'express';
-import { prisma } from '../db.js';
+import { db } from '../db.js';
 import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 
 const router = Router();
@@ -28,19 +28,19 @@ router.get('/analytics', authenticateToken, async (req: AuthenticatedRequest, re
       activeMaintenanceRequests,
       waitingListCount
     ] = await Promise.all([
-      prisma.bed.count({ where: filter }),
-      prisma.bed.count({ where: { ...filter, status: 'AVAILABLE' } }),
-      prisma.bed.count({ where: { ...filter, status: 'OCCUPIED' } }),
-      prisma.bed.count({ where: { ...filter, status: 'CLEANING_REQUIRED' } }),
-      prisma.bed.count({ where: { ...filter, status: 'UNDER_MAINTENANCE' } }),
-      prisma.bed.count({ where: { ...filter, status: 'BLOCKED' } }),
-      prisma.bed.count({ where: { ...filter, status: 'RESERVED' } }),
-      prisma.ward.count({ where: filter }),
-      prisma.room.count({ where: filter }),
-      prisma.admission.count({ where: { ...(hospitalId ? { hospitalId } : {}), admissionStatus: 'ADMITTED' } }),
-      prisma.cleaningTask.count({ where: { ...(hospitalId ? { hospitalId } : {}), status: { in: ['PENDING', 'IN_PROGRESS', 'COMPLETED'] } } }),
-      prisma.maintenanceRequest.count({ where: { ...(hospitalId ? { hospitalId } : {}), status: { in: ['REPORTED', 'IN_PROGRESS'] } } }),
-      prisma.waitingList.count({ where: { ...(hospitalId ? { hospitalId } : {}), status: 'WAITING' } })
+      db.bed.count({ where: filter }),
+      db.bed.count({ where: { ...filter, status: 'AVAILABLE' } }),
+      db.bed.count({ where: { ...filter, status: 'OCCUPIED' } }),
+      db.bed.count({ where: { ...filter, status: 'CLEANING_REQUIRED' } }),
+      db.bed.count({ where: { ...filter, status: 'UNDER_MAINTENANCE' } }),
+      db.bed.count({ where: { ...filter, status: 'BLOCKED' } }),
+      db.bed.count({ where: { ...filter, status: 'RESERVED' } }),
+      db.ward.count({ where: filter }),
+      db.room.count({ where: filter }),
+      db.admission.count({ where: { ...(hospitalId ? { hospitalId } : {}), admissionStatus: 'ADMITTED' } }),
+      db.cleaningTask.count({ where: { ...(hospitalId ? { hospitalId } : {}), status: { in: ['PENDING', 'IN_PROGRESS', 'COMPLETED'] } } }),
+      db.maintenanceRequest.count({ where: { ...(hospitalId ? { hospitalId } : {}), status: { in: ['REPORTED', 'IN_PROGRESS'] } } }),
+      db.waitingList.count({ where: { ...(hospitalId ? { hospitalId } : {}), status: 'WAITING' } })
     ]);
 
     const occupancyRate = totalBeds > 0 ? Number(((occupiedBeds / totalBeds) * 100).toFixed(1)) : 0;
@@ -77,7 +77,7 @@ router.get('/analytics', authenticateToken, async (req: AuthenticatedRequest, re
 router.get('/wards', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const hospitalId = (req.query.hospitalId as string) || undefined;
-    const wards = await prisma.ward.findMany({
+    const wards = await db.ward.findMany({
       where: hospitalId ? { hospitalId } : {},
       include: {
         hospital: { select: { id: true, name: true, city: true } },
@@ -94,10 +94,10 @@ router.get('/wards', authenticateToken, async (req: AuthenticatedRequest, res: R
 
     const enrichedWards = wards.map(w => {
       const totalBeds = w.beds.length;
-      const availableBeds = w.beds.filter(b => b.status === 'AVAILABLE').length;
-      const occupiedBeds = w.beds.filter(b => b.status === 'OCCUPIED').length;
-      const cleaningBeds = w.beds.filter(b => b.status === 'CLEANING_REQUIRED').length;
-      const maintenanceBeds = w.beds.filter(b => b.status === 'UNDER_MAINTENANCE').length;
+      const availableBeds = w.beds.filter((b: any) => b.status === 'AVAILABLE').length;
+      const occupiedBeds = w.beds.filter((b: any) => b.status === 'OCCUPIED').length;
+      const cleaningBeds = w.beds.filter((b: any) => b.status === 'CLEANING_REQUIRED').length;
+      const maintenanceBeds = w.beds.filter((b: any) => b.status === 'UNDER_MAINTENANCE').length;
       return {
         ...w,
         stats: {
@@ -127,7 +127,7 @@ router.post('/wards', authenticateToken, requireRole(['CENTRAL_ADMIN', 'HOSPITAL
       return;
     }
 
-    const ward = await prisma.ward.create({
+    const ward = await db.ward.create({
       data: {
         hospitalId,
         name,
@@ -158,7 +158,7 @@ router.put('/wards/:id', authenticateToken, requireRole(['CENTRAL_ADMIN', 'HOSPI
     const { id } = req.params;
     const { name, department, wardType, floor, capacity, supervisorName, supervisorPhone, isActive } = req.body;
 
-    const ward = await prisma.ward.update({
+    const ward = await db.ward.update({
       where: { id },
       data: {
         ...(name && { name }),
@@ -184,7 +184,7 @@ router.delete('/wards/:id', authenticateToken, requireRole(['CENTRAL_ADMIN', 'HO
     const { id } = req.params;
     
     // Check if any occupied beds exist in this ward
-    const occupied = await prisma.bed.count({
+    const occupied = await db.bed.count({
       where: { wardId: id, status: 'OCCUPIED' }
     });
 
@@ -193,7 +193,7 @@ router.delete('/wards/:id', authenticateToken, requireRole(['CENTRAL_ADMIN', 'HO
       return;
     }
 
-    await prisma.ward.delete({ where: { id } });
+    await db.ward.delete({ where: { id } });
     res.json({ success: true, message: 'Ward deleted successfully.' });
   } catch (error) {
     console.error('Failed to delete ward:', error);
@@ -212,7 +212,7 @@ router.get('/rooms', authenticateToken, async (req: AuthenticatedRequest, res: R
     if (wardId) where.wardId = wardId as string;
     if (hospitalId) where.hospitalId = hospitalId as string;
 
-    const rooms = await prisma.room.findMany({
+    const rooms = await db.room.findMany({
       where,
       include: {
         ward: { select: { id: true, name: true, wardType: true, department: true } },
@@ -237,7 +237,7 @@ router.post('/rooms', authenticateToken, requireRole(['CENTRAL_ADMIN', 'HOSPITAL
       return;
     }
 
-    const room = await prisma.room.create({
+    const room = await db.room.create({
       data: {
         hospitalId,
         wardId,
@@ -266,7 +266,7 @@ router.put('/rooms/:id', authenticateToken, requireRole(['CENTRAL_ADMIN', 'HOSPI
     const { id } = req.params;
     const { roomType, capacity, dailyRate, facilities, isActive } = req.body;
 
-    const room = await prisma.room.update({
+    const room = await db.room.update({
       where: { id },
       data: {
         ...(roomType && { roomType }),
@@ -306,7 +306,7 @@ router.get('/', authenticateToken, async (req: AuthenticatedRequest, res: Respon
       ];
     }
 
-    const beds = await prisma.bed.findMany({
+    const beds = await db.bed.findMany({
       where,
       include: {
         ward: { select: { id: true, name: true, wardType: true, department: true, floor: true } },
@@ -350,7 +350,7 @@ router.get('/', authenticateToken, async (req: AuthenticatedRequest, res: Respon
 router.get('/:id', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
-    const bed = await prisma.bed.findUnique({
+    const bed = await db.bed.findUnique({
       where: { id },
       include: {
         hospital: { select: { id: true, name: true, city: true, phone: true } },
@@ -396,7 +396,7 @@ router.post('/', authenticateToken, requireRole(['CENTRAL_ADMIN', 'HOSPITAL_ADMI
       return;
     }
 
-    const bed = await prisma.bed.create({
+    const bed = await db.bed.create({
       data: {
         hospitalId,
         wardId,
@@ -427,7 +427,7 @@ router.put('/:id', authenticateToken, requireRole(['CENTRAL_ADMIN', 'HOSPITAL_AD
     const { id } = req.params;
     const { bedNumber, bedCategory, bedType, dailyTariff, facilities, notes, status } = req.body;
 
-    const existingBed = await prisma.bed.findUnique({ where: { id } });
+    const existingBed = await db.bed.findUnique({ where: { id } });
     if (!existingBed) {
       res.status(404).json({ success: false, message: 'Bed not found.' });
       return;
@@ -439,7 +439,7 @@ router.put('/:id', authenticateToken, requireRole(['CENTRAL_ADMIN', 'HOSPITAL_AD
       return;
     }
 
-    const bed = await prisma.bed.update({
+    const bed = await db.bed.update({
       where: { id },
       data: {
         ...(bedNumber && { bedNumber }),
@@ -470,7 +470,7 @@ router.patch('/:id/status', authenticateToken, requireRole(['CENTRAL_ADMIN', 'HO
       return;
     }
 
-    const currentBed = await prisma.bed.findUnique({ where: { id } });
+    const currentBed = await db.bed.findUnique({ where: { id } });
     if (!currentBed) {
       res.status(404).json({ success: false, message: 'Bed not found.' });
       return;
@@ -481,7 +481,7 @@ router.patch('/:id/status', authenticateToken, requireRole(['CENTRAL_ADMIN', 'HO
       return;
     }
 
-    const updated = await prisma.bed.update({
+    const updated = await db.bed.update({
       where: { id },
       data: {
         status,
@@ -499,7 +499,7 @@ router.patch('/:id/status', authenticateToken, requireRole(['CENTRAL_ADMIN', 'HO
 router.delete('/:id', authenticateToken, requireRole(['CENTRAL_ADMIN', 'HOSPITAL_ADMIN']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
-    const bed = await prisma.bed.findUnique({ where: { id } });
+    const bed = await db.bed.findUnique({ where: { id } });
 
     if (!bed) {
       res.status(404).json({ success: false, message: 'Bed not found.' });
@@ -511,7 +511,7 @@ router.delete('/:id', authenticateToken, requireRole(['CENTRAL_ADMIN', 'HOSPITAL
       return;
     }
 
-    await prisma.bed.delete({ where: { id } });
+    await db.bed.delete({ where: { id } });
     res.json({ success: true, message: 'Bed deleted successfully.' });
   } catch (error) {
     console.error('Failed to delete bed:', error);
@@ -534,7 +534,7 @@ router.get('/smart-recommendations', authenticateToken, async (req: Authenticate
     if (hospitalId) where.hospitalId = hospitalId as string;
     if (bedCategory && bedCategory !== 'ANY') where.bedCategory = bedCategory as string;
 
-    const beds = await prisma.bed.findMany({
+    const beds = await db.bed.findMany({
       where,
       include: {
         ward: true,
@@ -555,7 +555,7 @@ router.get('/smart-recommendations', authenticateToken, async (req: Authenticate
       }
 
       // Ventilator requirement
-      const hasVentilator = bed.equipment.some(e => e.equipmentType === 'VENTILATOR' && e.status === 'AVAILABLE') ||
+      const hasVentilator = bed.equipment.some((e: any) => e.equipmentType === 'VENTILATOR' && e.status === 'AVAILABLE') ||
                             (bed.facilities && bed.facilities.toLowerCase().includes('ventilator'));
       if (requiresVentilator === 'true') {
         if (hasVentilator) {
@@ -567,7 +567,7 @@ router.get('/smart-recommendations', authenticateToken, async (req: Authenticate
       }
 
       // Oxygen requirement
-      const hasO2 = bed.equipment.some(e => e.equipmentType === 'OXYGEN_CYLINDER' && e.status === 'AVAILABLE') ||
+      const hasO2 = bed.equipment.some((e: any) => e.equipmentType === 'OXYGEN_CYLINDER' && e.status === 'AVAILABLE') ||
                     (bed.facilities && bed.facilities.toLowerCase().includes('oxygen'));
       if (requiresOxygen === 'true') {
         if (hasO2) {
@@ -630,13 +630,13 @@ router.get('/admissions', authenticateToken, async (req: AuthenticatedRequest, r
 
     // If patient user, auto-filter to their profile
     if (req.user?.role === 'PATIENT') {
-      const patientProfile = await prisma.patientProfile.findUnique({ where: { userId: req.user.id } });
+      const patientProfile = await db.patientProfile.findUnique({ where: { userId: req.user.id } });
       if (patientProfile) {
         where.patientId = patientProfile.id;
       }
     }
 
-    const admissions = await prisma.admission.findMany({
+    const admissions = await db.admission.findMany({
       where,
       include: {
         patient: {
@@ -691,10 +691,10 @@ router.post('/admissions/request', authenticateToken, async (req: AuthenticatedR
       return;
     }
 
-    const count = await prisma.admission.count();
+    const count = await db.admission.count();
     const admissionNumber = `ADM-${new Date().getFullYear()}-${String(count + 1).padStart(4, '0')}`;
 
-    const admission = await prisma.admission.create({
+    const admission = await db.admission.create({
       data: {
         admissionNumber,
         patientId,
@@ -731,7 +731,7 @@ router.post('/admissions/:id/allocate', authenticateToken, requireRole(['CENTRAL
   }
 
   try {
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await db.$transaction(async (tx) => {
       // 1. Get admission
       const admission = await tx.admission.findUnique({
         where: { id },
@@ -850,7 +850,7 @@ router.post('/admissions/:id/progress-notes', authenticateToken, requireRole(['D
       return;
     }
 
-    const admission = await prisma.admission.findUnique({ where: { id } });
+    const admission = await db.admission.findUnique({ where: { id } });
     if (!admission) {
       res.status(404).json({ success: false, message: 'Admission not found.' });
       return;
@@ -875,7 +875,7 @@ router.post('/admissions/:id/progress-notes', authenticateToken, requireRole(['D
 
     existingNotes.unshift(newEntry);
 
-    const updated = await prisma.admission.update({
+    const updated = await db.admission.update({
       where: { id },
       data: {
         dailyProgressNotes: JSON.stringify(existingNotes)
@@ -902,7 +902,7 @@ router.post('/transfers', authenticateToken, requireRole(['CENTRAL_ADMIN', 'HOSP
   }
 
   try {
-    const transferResult = await prisma.$transaction(async (tx) => {
+    const transferResult = await db.$transaction(async (tx) => {
       // 1. Fetch current admission and fromBed
       const admission = await tx.admission.findUnique({
         where: { id: admissionId },
@@ -1014,7 +1014,7 @@ router.post('/discharges', authenticateToken, requireRole(['CENTRAL_ADMIN', 'HOS
   }
 
   try {
-    const dischargeResult = await prisma.$transaction(async (tx) => {
+    const dischargeResult = await db.$transaction(async (tx) => {
       // 1. Fetch admission and current bed
       const admission = await tx.admission.findUnique({
         where: { id: admissionId },
@@ -1114,7 +1114,7 @@ router.get('/cleaning', authenticateToken, async (req: AuthenticatedRequest, res
     if (bedId) where.bedId = bedId as string;
     if (status && status !== 'ALL') where.status = status as string;
 
-    const tasks = await prisma.cleaningTask.findMany({
+    const tasks = await db.cleaningTask.findMany({
       where,
       include: {
         bed: {
@@ -1143,7 +1143,7 @@ router.post('/cleaning', authenticateToken, async (req: AuthenticatedRequest, re
       return;
     }
 
-    const task = await prisma.cleaningTask.create({
+    const task = await db.cleaningTask.create({
       data: {
         hospitalId,
         bedId,
@@ -1154,7 +1154,7 @@ router.post('/cleaning', authenticateToken, async (req: AuthenticatedRequest, re
     });
 
     // Mark bed as CLEANING_REQUIRED
-    await prisma.bed.update({
+    await db.bed.update({
       where: { id: bedId },
       data: { status: 'CLEANING_REQUIRED' }
     });
@@ -1179,7 +1179,7 @@ router.patch('/cleaning/:id/status', authenticateToken, async (req: Authenticate
       return;
     }
 
-    const task = await prisma.cleaningTask.findUnique({
+    const task = await db.cleaningTask.findUnique({
       where: { id },
       include: { bed: true }
     });
@@ -1208,12 +1208,12 @@ router.patch('/cleaning/:id/status', authenticateToken, async (req: Authenticate
       updateData.verifiedBy = req.user?.fullName || 'Housekeeping Supervisor';
 
       // Atomic transition: Update task and mark Bed as AVAILABLE!
-      await prisma.$transaction([
-        prisma.cleaningTask.update({
+      await db.$transaction([
+        db.cleaningTask.update({
           where: { id },
           data: updateData
         }),
-        prisma.bed.update({
+        db.bed.update({
           where: { id: task.bedId },
           data: {
             status: 'AVAILABLE',
@@ -1231,7 +1231,7 @@ router.patch('/cleaning/:id/status', authenticateToken, async (req: Authenticate
     }
 
     // Normal non-verification update
-    const updated = await prisma.cleaningTask.update({
+    const updated = await db.cleaningTask.update({
       where: { id },
       data: updateData
     });
@@ -1254,7 +1254,7 @@ router.get('/maintenance', authenticateToken, async (req: AuthenticatedRequest, 
     if (hospitalId) where.hospitalId = hospitalId as string;
     if (status && status !== 'ALL') where.status = status as string;
 
-    const requests = await prisma.maintenanceRequest.findMany({
+    const requests = await db.maintenanceRequest.findMany({
       where,
       include: {
         bed: {
@@ -1280,8 +1280,8 @@ router.post('/maintenance', authenticateToken, async (req: AuthenticatedRequest,
       return;
     }
 
-    const [request] = await prisma.$transaction([
-      prisma.maintenanceRequest.create({
+    const [request] = await db.$transaction([
+      db.maintenanceRequest.create({
         data: {
           hospitalId,
           bedId,
@@ -1293,7 +1293,7 @@ router.post('/maintenance', authenticateToken, async (req: AuthenticatedRequest,
         }
       }),
       // Set bed status to UNDER_MAINTENANCE
-      prisma.bed.update({
+      db.bed.update({
         where: { id: bedId },
         data: { status: 'UNDER_MAINTENANCE' }
       })
@@ -1311,7 +1311,7 @@ router.patch('/maintenance/:id/status', authenticateToken, async (req: Authentic
     const { id } = req.params;
     const { status, resolutionNotes, assignedTechnician } = req.body;
 
-    const request = await prisma.maintenanceRequest.findUnique({
+    const request = await db.maintenanceRequest.findUnique({
       where: { id },
       include: { bed: true }
     });
@@ -1323,8 +1323,8 @@ router.patch('/maintenance/:id/status', authenticateToken, async (req: Authentic
 
     if (status === 'COMPLETED') {
       // When maintenance completes, the bed must undergo CLEANING_REQUIRED before being allocated
-      await prisma.$transaction([
-        prisma.maintenanceRequest.update({
+      await db.$transaction([
+        db.maintenanceRequest.update({
           where: { id },
           data: {
             status: 'COMPLETED',
@@ -1332,11 +1332,11 @@ router.patch('/maintenance/:id/status', authenticateToken, async (req: Authentic
             completedAt: new Date()
           }
         }),
-        prisma.bed.update({
+        db.bed.update({
           where: { id: request.bedId },
           data: { status: 'CLEANING_REQUIRED' }
         }),
-        prisma.cleaningTask.create({
+        db.cleaningTask.create({
           data: {
             hospitalId: request.hospitalId,
             bedId: request.bedId,
@@ -1353,7 +1353,7 @@ router.patch('/maintenance/:id/status', authenticateToken, async (req: Authentic
       return;
     }
 
-    const updated = await prisma.maintenanceRequest.update({
+    const updated = await db.maintenanceRequest.update({
       where: { id },
       data: {
         status,
@@ -1379,7 +1379,7 @@ router.get('/icu-dashboard', authenticateToken, async (req: AuthenticatedRequest
     const filter = hospitalId ? { hospitalId: hospitalId as string } : {};
 
     const [icuBeds, equipmentList, nursingShift] = await Promise.all([
-      prisma.bed.findMany({
+      db.bed.findMany({
         where: {
           ...filter,
           bedCategory: 'ICU'
@@ -1398,14 +1398,14 @@ router.get('/icu-dashboard', authenticateToken, async (req: AuthenticatedRequest
           }
         }
       }),
-      prisma.medicalEquipment.findMany({
+      db.medicalEquipment.findMany({
         where: {
           ...filter,
           ward: { wardType: 'ICU' }
         },
         include: { bed: true }
       }),
-      prisma.nursingAssignment.findMany({
+      db.nursingAssignment.findMany({
         where: {
           ward: { wardType: 'ICU' }
         },
@@ -1446,7 +1446,7 @@ router.get('/reservations', authenticateToken, async (req: AuthenticatedRequest,
     if (hospitalId) where.hospitalId = hospitalId as string;
     if (status) where.status = status as string;
 
-    const reservations = await prisma.bedReservation.findMany({
+    const reservations = await db.bedReservation.findMany({
       where,
       include: {
         patient: { include: { user: { select: { fullName: true, phone: true } } } },
@@ -1471,8 +1471,8 @@ router.post('/reservations', authenticateToken, async (req: AuthenticatedRequest
       return;
     }
 
-    const [reservation] = await prisma.$transaction([
-      prisma.bedReservation.create({
+    const [reservation] = await db.$transaction([
+      db.bedReservation.create({
         data: {
           hospitalId,
           patientId,
@@ -1482,7 +1482,7 @@ router.post('/reservations', authenticateToken, async (req: AuthenticatedRequest
           reservedBy: req.user?.fullName || 'Hospital Coordinator'
         }
       }),
-      prisma.bed.update({
+      db.bed.update({
         where: { id: bedId },
         data: { status: 'RESERVED' }
       })
@@ -1502,7 +1502,7 @@ router.get('/waiting-list', authenticateToken, async (req: AuthenticatedRequest,
     if (hospitalId) where.hospitalId = hospitalId as string;
     if (status && status !== 'ALL') where.status = status as string;
 
-    const list = await prisma.waitingList.findMany({
+    const list = await db.waitingList.findMany({
       where,
       include: {
         patient: { include: { user: { select: { fullName: true, phone: true } } } }
@@ -1526,7 +1526,7 @@ router.post('/waiting-list', authenticateToken, async (req: AuthenticatedRequest
       return;
     }
 
-    const entry = await prisma.waitingList.create({
+    const entry = await db.waitingList.create({
       data: {
         hospitalId,
         patientId,
@@ -1555,7 +1555,7 @@ router.post('/waiting-list', authenticateToken, async (req: AuthenticatedRequest
 router.get('/billing/:admissionId', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { admissionId } = req.params;
-    const invoice = await prisma.inpatientInvoice.findUnique({
+    const invoice = await db.inpatientInvoice.findUnique({
       where: { admissionId },
       include: {
         admission: {
@@ -1589,7 +1589,7 @@ router.post('/billing/:admissionId/payment', authenticateToken, async (req: Auth
       return;
     }
 
-    const invoice = await prisma.inpatientInvoice.findUnique({ where: { admissionId } });
+    const invoice = await db.inpatientInvoice.findUnique({ where: { admissionId } });
     if (!invoice) {
       res.status(404).json({ success: false, message: 'Invoice not found.' });
       return;
@@ -1615,7 +1615,7 @@ router.post('/billing/:admissionId/payment', authenticateToken, async (req: Auth
       ref: referenceNumber || `PAY-${Date.now()}`
     });
 
-    const updatedInvoice = await prisma.inpatientInvoice.update({
+    const updatedInvoice = await db.inpatientInvoice.update({
       where: { admissionId },
       data: {
         paidAmount: newPaidAmount,

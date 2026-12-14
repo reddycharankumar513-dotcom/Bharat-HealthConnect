@@ -1,5 +1,5 @@
 import { Router, Response } from 'express';
-import { prisma } from '../db.js';
+import { db } from '../db.js';
 import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 
 const router = Router();
@@ -21,13 +21,13 @@ router.get('/dashboard', authenticateToken, requireRole(['CENTRAL_ADMIN', 'HOSPI
       ledgerEntries,
       insuranceClaims
     ] = await Promise.all([
-      prisma.invoice.findMany({ where: filter }),
-      prisma.invoice.findMany({ where: { ...filter, status: 'PENDING' } }),
-      prisma.invoice.findMany({ where: { ...filter, status: 'PAID' } }),
-      prisma.payment.findMany({ where: { ...filter, status: 'SUCCESS' } }),
-      prisma.refund.findMany({ where: {} }),
-      prisma.financialLedger.findMany({ where: filter }),
-      prisma.insuranceClaim.findMany({ where: { ...(hospitalId ? { hospitalId: hospitalId as string } : {}) } })
+      db.invoice.findMany({ where: filter }),
+      db.invoice.findMany({ where: { ...filter, status: 'PENDING' } }),
+      db.invoice.findMany({ where: { ...filter, status: 'PAID' } }),
+      db.payment.findMany({ where: { ...filter, status: 'SUCCESS' } }),
+      db.refund.findMany({ where: {} }),
+      db.financialLedger.findMany({ where: filter }),
+      db.insuranceClaim.findMany({ where: { ...(hospitalId ? { hospitalId: hospitalId as string } : {}) } })
     ]);
 
     // Aggregate numbers
@@ -105,7 +105,7 @@ router.get('/ledger', authenticateToken, requireRole(['CENTRAL_ADMIN', 'HOSPITAL
     if (entryType && entryType !== 'ALL') where.entryType = entryType as string;
     if (category && category !== 'ALL') where.category = category as string;
 
-    const ledger = await prisma.financialLedger.findMany({
+    const ledger = await db.financialLedger.findMany({
       where,
       include: {
         hospital: { select: { id: true, name: true } }
@@ -130,7 +130,7 @@ router.get('/refunds', authenticateToken, async (req: AuthenticatedRequest, res:
 
     if (status && status !== 'ALL') where.status = status as string;
 
-    const refunds = await prisma.refund.findMany({
+    const refunds = await db.refund.findMany({
       where,
       include: {
         payment: true,
@@ -160,7 +160,7 @@ router.post('/refunds', authenticateToken, async (req: AuthenticatedRequest, res
       return;
     }
 
-    const payment = await prisma.payment.findUnique({
+    const payment = await db.payment.findUnique({
       where: { id: paymentId },
       include: { invoice: true }
     });
@@ -177,10 +177,10 @@ router.post('/refunds', authenticateToken, async (req: AuthenticatedRequest, res
       return;
     }
 
-    const count = await prisma.refund.count();
+    const count = await db.refund.count();
     const refundReference = `REF-${new Date().getFullYear()}-${String(count + 1).padStart(4, '0')}`;
 
-    const refund = await prisma.refund.create({
+    const refund = await db.refund.create({
       data: {
         refundReference,
         paymentId: payment.id,
@@ -193,7 +193,7 @@ router.post('/refunds', authenticateToken, async (req: AuthenticatedRequest, res
     });
 
     // Audit log
-    await prisma.paymentAuditLog.create({
+    await db.paymentAuditLog.create({
       data: {
         action: 'REFUND_REQUESTED',
         performedBy: req.user?.fullName || 'User',
@@ -217,7 +217,7 @@ router.patch('/refunds/:id/status', authenticateToken, requireRole(['CENTRAL_ADM
     const { id } = req.params;
     const { status, remarks } = req.body; // 'APPROVED' | 'REJECTED' | 'PROCESSED'
 
-    const refund = await prisma.refund.findUnique({
+    const refund = await db.refund.findUnique({
       where: { id },
       include: { payment: true, invoice: true }
     });
@@ -231,7 +231,7 @@ router.patch('/refunds/:id/status', authenticateToken, requireRole(['CENTRAL_ADM
       const gatewayRefundId = `rfnd_${Date.now()}`;
 
       // Atomic debit accounting transaction
-      const processed = await prisma.$transaction(async (tx) => {
+      const processed = await db.$transaction(async (tx) => {
         const updatedRefund = await tx.refund.update({
           where: { id },
           data: {
@@ -284,7 +284,7 @@ router.patch('/refunds/:id/status', authenticateToken, requireRole(['CENTRAL_ADM
       return;
     }
 
-    const updated = await prisma.refund.update({
+    const updated = await db.refund.update({
       where: { id },
       data: { status, remarks }
     });

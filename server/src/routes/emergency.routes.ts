@@ -1,6 +1,6 @@
 import { Router, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
-import { prisma } from '../db.js';
+import { db } from '../db.js';
 import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 import { createRateLimiter } from '../middleware/rateLimiter.js';
 import { getFirebaseStatus } from '../services/firebaseEmergency.js';
@@ -50,7 +50,7 @@ router.get('/nearby', async (req: Request, res: Response): Promise<void> => {
 
     const [sortedHospitals, ambulances] = await Promise.all([
       selectClinicallySuitableHospitals(lat, lng, emergencyType),
-      prisma.ambulance.findMany({
+      db.ambulance.findMany({
         where: { status: 'AVAILABLE', isOnline: true },
         include: { provider: true, driver: true },
       }),
@@ -167,7 +167,7 @@ router.post('/sos/:sosRef/cancel', async (req: Request, res: Response): Promise<
 // GET /api/emergency/track/:sosRef - Real-time emergency status & active ambulance telemetry
 router.get('/track/:sosRef', async (req: Request, res: Response): Promise<void> => {
   try {
-    const request = await prisma.emergencyRequest.findFirst({
+    const request = await db.emergencyRequest.findFirst({
       where: { OR: [{ sosRef: req.params.sosRef }, { id: req.params.sosRef }] },
       include: {
         ambulance: {
@@ -196,7 +196,7 @@ router.get('/track/:sosRef', async (req: Request, res: Response): Promise<void> 
 
     let latestLocation: any = null;
     if (isSharingActive && request.ambulanceId) {
-      latestLocation = await prisma.ambulanceLocation.findFirst({
+      latestLocation = await db.ambulanceLocation.findFirst({
         where: { ambulanceId: request.ambulanceId, trackingActive: true },
         orderBy: { recordedAt: 'desc' },
       });
@@ -241,7 +241,7 @@ router.get('/track/:sosRef', async (req: Request, res: Response): Promise<void> 
 // GET /api/emergency/share/:token - Expiring minimal-PHI emergency contact share view
 router.get('/share/:token', async (req: Request, res: Response): Promise<void> => {
   try {
-    const request = await prisma.emergencyRequest.findUnique({
+    const request = await db.emergencyRequest.findUnique({
       where: { trackingToken: req.params.token },
       include: { ambulance: true, trip: true },
     });
@@ -312,7 +312,7 @@ router.get('/stream', (req: Request, res: Response): void => {
 // EMERGENCY CONTACTS CRUD (Authenticated Users)
 // ==========================================
 router.get('/contacts', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  const contacts = await prisma.emergencyContact.findMany({
+  const contacts = await db.emergencyContact.findMany({
     where: { userId: req.user!.id },
     orderBy: { createdAt: 'asc' },
   });
@@ -326,7 +326,7 @@ router.post('/contacts', authenticateToken, async (req: AuthenticatedRequest, re
       res.status(400).json({ success: false, message: 'Contact name and phone number are required.' });
       return;
     }
-    const contact = await prisma.emergencyContact.create({
+    const contact = await db.emergencyContact.create({
       data: {
         userId: req.user!.id,
         name: String(name).trim(),
@@ -343,7 +343,7 @@ router.post('/contacts', authenticateToken, async (req: AuthenticatedRequest, re
 });
 
 router.delete('/contacts/:id', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  await prisma.emergencyContact.deleteMany({
+  await db.emergencyContact.deleteMany({
     where: { id: req.params.id, userId: req.user!.id },
   });
   res.json({ success: true });
@@ -358,16 +358,16 @@ router.get(
   requireRole(['AMBULANCE_OPERATOR', 'HOSPITAL_ADMIN', 'CENTRAL_ADMIN', 'HOSPITAL_RECEPTIONIST']),
   async (_req, res): Promise<void> => {
     const [ambulances, requests, pendingAttempts, hospitalUnits] = await Promise.all([
-      prisma.ambulance.findMany({
+      db.ambulance.findMany({
         include: { provider: true, driver: true },
         orderBy: { vehicleNumber: 'asc' },
       }),
-      prisma.emergencyRequest.findMany({
+      db.emergencyRequest.findMany({
         include: { ambulance: { include: { provider: true } }, trip: true, dispatchAttempts: true },
         orderBy: { createdAt: 'desc' },
         take: 50,
       }),
-      prisma.dispatchAttempt.findMany({
+      db.dispatchAttempt.findMany({
         where: { status: 'ALERTED' },
         include: {
           ambulance: true,
@@ -390,7 +390,7 @@ router.get(
         },
         orderBy: { alertedAt: 'desc' },
       }),
-      prisma.hospitalEmergencyUnit.findMany({ orderBy: { hospitalName: 'asc' } }),
+      db.hospitalEmergencyUnit.findMany({ orderBy: { hospitalName: 'asc' } }),
     ]);
 
     res.json({
@@ -412,7 +412,7 @@ router.patch(
     try {
       const { id } = req.params;
       const { status, isOnline, lat, lng, gpsAccuracyM } = req.body || {};
-      const updated = await prisma.ambulance.update({
+      const updated = await db.ambulance.update({
         where: { id },
         data: {
           ...(status ? { status } : {}),
@@ -560,7 +560,7 @@ router.patch(
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     try {
       const ackStatus = String(req.body?.status || 'ACKNOWLEDGED').toUpperCase();
-      const updated = await prisma.emergencyRequest.update({
+      const updated = await db.emergencyRequest.update({
         where: { id: req.params.requestId },
         data: {
           hospitalAckStatus: ackStatus,
@@ -589,7 +589,7 @@ router.get(
   async (_req, res): Promise<void> => {
     try {
       const [requests, ambulances, providers, hospitalUnits, recentAudits] = await Promise.all([
-        prisma.emergencyRequest.findMany({
+        db.emergencyRequest.findMany({
           include: {
             ambulance: { include: { provider: true, driver: true } },
             dispatchAttempts: { include: { ambulance: true }, orderBy: { attemptRank: 'asc' } },
@@ -599,10 +599,10 @@ router.get(
           orderBy: { createdAt: 'desc' },
           take: 60,
         }),
-        prisma.ambulance.findMany({ include: { provider: true, driver: true }, orderBy: { vehicleNumber: 'asc' } }),
-        prisma.ambulanceProvider.findMany(),
-        prisma.hospitalEmergencyUnit.findMany({ orderBy: { hospitalName: 'asc' } }),
-        prisma.emergencyAuditLog.findMany({ orderBy: { createdAt: 'desc' }, take: 40 }),
+        db.ambulance.findMany({ include: { provider: true, driver: true }, orderBy: { vehicleNumber: 'asc' } }),
+        db.ambulanceProvider.findMany(),
+        db.hospitalEmergencyUnit.findMany({ orderBy: { hospitalName: 'asc' } }),
+        db.emergencyAuditLog.findMany({ orderBy: { createdAt: 'desc' }, take: 40 }),
       ]);
 
       const activeStates = new Set([

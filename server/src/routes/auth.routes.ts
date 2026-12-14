@@ -2,8 +2,9 @@ import { Router, Response } from 'express';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import { prisma } from '../db.js';
+import { db } from '../db.js';
 import { authenticateToken, AuthenticatedRequest } from '../middleware/auth.js';
+import { getFirebaseAuth, isFirebaseAdminConfigured } from '../services/firebaseAdmin.js';
 import {
   getPermissionsForRole,
   getRedirectUrlForRole,
@@ -25,7 +26,7 @@ router.post('/login', async (req, res): Promise<void> => {
   }
 
   try {
-    const user = await prisma.user.findFirst({
+    const user = await db.user.findFirst({
       where: {
         OR: [
           { email: identifier.trim().toLowerCase() },
@@ -50,7 +51,7 @@ router.post('/login', async (req, res): Promise<void> => {
 
     const isMatch = await bcrypt.compare(password, user.passwordHash);
     if (!isMatch) {
-      await prisma.auditLog.create({
+      await db.auditLog.create({
         data: {
           userId: user.id,
           userRole: user.role,
@@ -83,7 +84,7 @@ router.post('/login', async (req, res): Promise<void> => {
     const ttlDays = rememberMe ? 30 : 7;
     const expiresAt = new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000);
 
-    await prisma.userSession.create({
+    await db.userSession.create({
       data: {
         userId: user.id,
         tokenId,
@@ -93,7 +94,7 @@ router.post('/login', async (req, res): Promise<void> => {
       }
     });
 
-    await prisma.user.update({
+    await db.user.update({
       where: { id: user.id },
       data: { lastLoginAt: new Date() }
     });
@@ -106,7 +107,7 @@ router.post('/login', async (req, res): Promise<void> => {
     );
 
     // Audit Log
-    await prisma.auditLog.create({
+    await db.auditLog.create({
       data: {
         userId: user.id,
         userRole: user.role,
@@ -151,13 +152,154 @@ router.post('/login', async (req, res): Promise<void> => {
     });
   } catch (error) {
     console.error('Login error:', error);
-    const isDbMissing = !process.env.DATABASE_URL && process.env.VERCEL === '1';
-    res.status(isDbMissing ? 503 : 500).json({
+    const isFbMissing = !isFirebaseAdminConfigured() && process.env.VERCEL === '1';
+    res.status(isFbMissing ? 503 : 500).json({
       success: false,
-      message: isDbMissing
-        ? 'Backend database not configured on Vercel yet. Add DATABASE_URL (PostgreSQL) in Vercel Project Environment Variables and redeploy.'
+      message: isFbMissing
+        ? 'Firebase Firestore is not configured on Vercel yet. Add FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, and FIREBASE_PRIVATE_KEY in Vercel Environment Variables and redeploy.'
         : 'Internal server error during login.',
     });
+  }
+});
+
+// POST /api/auth/firebase-session - Exchange Firebase ID Token (Email/Password or Google Sign-In) for verified session
+router.post('/firebase-session', async (req, res): Promise<void> => {
+  const { idToken } = req.body || {};
+  if (!idToken || typeof idToken !== 'string') {
+    res.status(400).json({ success: false, message: 'Firebase idToken is required.' });
+    return;
+  }
+
+  const fbAuth = getFirebaseAuth();
+  if (!fbAuth) {
+    res.status(503).json({
+      success: false,
+      message: 'Firebase Authentication Admin SDK is not configured. Set FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, and FIREBASE_PRIVATE_KEY.',
+    });
+    return;
+  }
+
+  try {
+    const decoded = await fbAuth.verifyIdToken(idToken, true);
+    const emailClean = (decoded.email || '').trim().toLowerCase();
+
+    let user = await db.user.findUnique({
+      where: { id: decoded.uid },
+      include: {
+        organization: true,
+        patientProfile: true,
+        doctorProfile: true,
+        hospitalStaff: true,
+        pharmacistProfile: true,
+        labStaff: true,
+        supplier: true,
+      },
+    });
+
+    if (!user && emailClean) {
+      user = await db.user.findUnique({
+        where: { email: emailClean },
+        include: {
+          organization: true,
+          patientProfile: true,
+          doctorProfile: true,
+          hospitalStaff: true,
+          pharmacistProfile: true,
+          labStaff: true,
+          supplier: true,
+        },
+      });
+    }
+
+    // Auto-provision Google / Email-verified Firebase user strictly as PATIENT (prevent self-elevation)
+    if (!user) {
+      if (!emailClean) {
+        res.status(400).json({ success: false, message: 'Verified email is required to provision user profile.' });
+        return;
+      }
+      user = await db.user.create({
+        data: {
+          id: decoded.uid,
+          email: emailClean,
+          fullName: decoded.name || emailClean.split('@')[0],
+          passwordHash: 'FIREBASE_AUTH_MANAGED',
+          role: 'PATIENT',
+          status: 'ACTIVE',
+          avatarUrl: decoded.picture || null,
+          abhaId: `ABHA-${Math.floor(1000 + Math.random() * 9000)}-${Math.floor(1000 + Math.random() * 9000)}`,
+          patientProfile: {
+            create: {
+              preferredLanguage: 'en',
+            },
+          },
+        },
+        include: {
+          organization: true,
+          patientProfile: true,
+          doctorProfile: true,
+          hospitalStaff: true,
+          pharmacistProfile: true,
+          labStaff: true,
+          supplier: true,
+        },
+      });
+    }
+
+    if (user.status === 'PENDING_VERIFICATION') {
+      res.status(403).json({
+        success: false,
+        message: 'Provider account is pending verification by the Central Administrator.',
+      });
+      return;
+    }
+    if (user.status === 'SUSPENDED' || user.status === 'DEACTIVATED') {
+      res.status(403).json({ success: false, message: 'Account suspended or deactivated.' });
+      return;
+    }
+
+    await db.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
+    await db.auditLog.create({
+      data: {
+        userId: user.id,
+        userRole: user.role,
+        action: 'FIREBASE_LOGIN',
+        resource: 'User',
+        resourceId: user.id,
+        ipAddress: req.ip,
+        details: JSON.stringify({ provider: decoded.firebase?.sign_in_provider || 'firebase', uid: decoded.uid }),
+      },
+    });
+
+    const hospitalId = user.hospitalStaff?.hospitalId || user.doctorProfile?.hospitalId || user.organization?.hospitalId || null;
+    const pharmacyId = user.pharmacistProfile?.pharmacyId || user.organization?.pharmacyId || null;
+    const laboratoryId = user.labStaff?.laboratoryId || user.organization?.laboratoryId || null;
+    const supplierId = user.supplier?.id || user.organization?.supplierId || null;
+
+    res.json({
+      success: true,
+      token: idToken,
+      redirectUrl: getRedirectUrlForRole(user.role),
+      permissions: getPermissionsForRole(user.role),
+      user: {
+        id: user.id,
+        fullName: user.fullName,
+        email: user.email,
+        phone: user.phone,
+        role: user.role,
+        city: user.city,
+        state: user.state,
+        abhaId: user.abhaId,
+        avatarUrl: user.avatarUrl,
+        organizationId: user.organizationId,
+        hospitalId,
+        pharmacyId,
+        laboratoryId,
+        supplierId,
+      },
+    });
+  } catch (error) {
+    console.error('Firebase session error:', error);
+    res.status(401).json({ success: false, message: 'Invalid or expired Firebase ID token.' });
   }
 });
 
@@ -198,7 +340,7 @@ router.post('/register', async (req, res): Promise<void> => {
   }
 
   try {
-    const existing = await prisma.user.findFirst({
+    const existing = await db.user.findFirst({
       where: {
         OR: [
           { email: email.trim().toLowerCase() },
@@ -212,7 +354,22 @@ router.post('/register', async (req, res): Promise<void> => {
       return;
     }
 
-    const passwordHash = await bcrypt.hash(password, 10);
+    const fbAuth = getFirebaseAuth();
+    let firebaseUid: string | undefined;
+    if (fbAuth) {
+      try {
+        const fbRecord = await fbAuth.createUser({
+          email: email.trim().toLowerCase(),
+          password,
+          displayName: fullName,
+        });
+        firebaseUid = fbRecord.uid;
+      } catch {
+        // Fallback if Firebase Auth already has email or emulator unavailable
+      }
+    }
+
+    const passwordHash = firebaseUid ? 'FIREBASE_AUTH_MANAGED' : await bcrypt.hash(password, 10);
 
     if (accountType === 'provider') {
       const mappedRole = REGISTERABLE_PROVIDER_MAP[providerType];
@@ -244,7 +401,7 @@ router.post('/register', async (req, res): Promise<void> => {
         INSURANCE_ADMIN: 'INSURANCE_PROVIDER'
       };
 
-      const org = await prisma.organization.create({
+      const org = await db.organization.create({
         data: {
           name: organizationName,
           type: orgTypeMap[mappedRole] || 'HOSPITAL',
@@ -260,8 +417,9 @@ router.post('/register', async (req, res): Promise<void> => {
         }
       });
 
-      const newUser = await prisma.user.create({
+      const newUser = await db.user.create({
         data: {
+          ...(firebaseUid ? { id: firebaseUid } : {}),
           fullName,
           email: email.trim().toLowerCase(),
           phone: phone?.trim(),
@@ -274,7 +432,7 @@ router.post('/register', async (req, res): Promise<void> => {
         }
       });
 
-      await prisma.auditLog.create({
+      await db.auditLog.create({
         data: {
           userId: newUser.id,
           userRole: newUser.role,
@@ -294,8 +452,9 @@ router.post('/register', async (req, res): Promise<void> => {
     }
 
     // Patient Registration (Always forced to role PATIENT, immediately active)
-    const newUser = await prisma.user.create({
+    const newUser = await db.user.create({
       data: {
+        ...(firebaseUid ? { id: firebaseUid } : {}),
         fullName,
         email: email.trim().toLowerCase(),
         phone: phone?.trim(),
@@ -315,7 +474,7 @@ router.post('/register', async (req, res): Promise<void> => {
     });
 
     const tokenId = crypto.randomUUID();
-    await prisma.userSession.create({
+    await db.userSession.create({
       data: {
         userId: newUser.id,
         tokenId,
@@ -356,7 +515,7 @@ router.post('/register', async (req, res): Promise<void> => {
 // GET /api/auth/me
 router.get('/me', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const user = await prisma.user.findUnique({
+    const user = await db.user.findUnique({
       where: { id: req.user!.id },
       select: {
         id: true,
@@ -421,12 +580,20 @@ router.get('/roles', (_req, res: Response) => {
 router.post('/logout', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     if (req.user?.sessionId) {
-      await prisma.userSession.updateMany({
+      await db.userSession.updateMany({
         where: { tokenId: req.user.sessionId, userId: req.user.id },
         data: { isRevoked: true }
       });
     }
-    await prisma.auditLog.create({
+    const fbAuth = getFirebaseAuth();
+    if (fbAuth && req.user?.id) {
+      try {
+        await fbAuth.revokeRefreshTokens(req.user.id);
+      } catch {
+        // Ignore if session wasn't a Firebase UID user
+      }
+    }
+    await db.auditLog.create({
       data: {
         userId: req.user!.id,
         userRole: req.user!.role,
@@ -444,7 +611,7 @@ router.post('/logout', authenticateToken, async (req: AuthenticatedRequest, res:
 // GET /api/auth/sessions - List active sessions for authenticated user
 router.get('/sessions', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const sessions = await prisma.userSession.findMany({
+    const sessions = await db.userSession.findMany({
       where: { userId: req.user!.id, isRevoked: false, expiresAt: { gt: new Date() } },
       orderBy: { createdAt: 'desc' },
       select: { id: true, tokenId: true, ipAddress: true, userAgent: true, expiresAt: true, createdAt: true }
@@ -458,7 +625,7 @@ router.get('/sessions', authenticateToken, async (req: AuthenticatedRequest, res
 // POST /api/auth/sessions/revoke-all - Revoke all active sessions for user
 router.post('/sessions/revoke-all', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    await prisma.userSession.updateMany({
+    await db.userSession.updateMany({
       where: { userId: req.user!.id },
       data: { isRevoked: true }
     });
@@ -479,14 +646,14 @@ router.post('/forgot-password', async (req, res): Promise<void> => {
   }
 
   try {
-    const user = await prisma.user.findUnique({ where: { email: email.trim().toLowerCase() } });
+    const user = await db.user.findUnique({ where: { email: email.trim().toLowerCase() } });
     let demoResetToken: string | undefined;
 
     if (user) {
       const rawToken = crypto.randomBytes(24).toString('hex');
       const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
 
-      await prisma.passwordResetToken.create({
+      await db.passwordResetToken.create({
         data: {
           userId: user.id,
           tokenHash,
@@ -494,7 +661,7 @@ router.post('/forgot-password', async (req, res): Promise<void> => {
         }
       });
 
-      await prisma.auditLog.create({
+      await db.auditLog.create({
         data: {
           userId: user.id,
           userRole: user.role,
@@ -537,7 +704,7 @@ router.post('/reset-password', async (req, res): Promise<void> => {
 
   try {
     const tokenHash = crypto.createHash('sha256').update(token.trim()).digest('hex');
-    const resetRecord = await prisma.passwordResetToken.findUnique({
+    const resetRecord = await db.passwordResetToken.findUnique({
       where: { tokenHash }
     });
 
@@ -548,20 +715,20 @@ router.post('/reset-password', async (req, res): Promise<void> => {
 
     const passwordHash = await bcrypt.hash(newPassword, 10);
 
-    await prisma.$transaction([
-      prisma.user.update({
+    await db.$transaction([
+      db.user.update({
         where: { id: resetRecord.userId },
         data: { passwordHash }
       }),
-      prisma.passwordResetToken.update({
+      db.passwordResetToken.update({
         where: { id: resetRecord.id },
         data: { usedAt: new Date() }
       }),
-      prisma.userSession.updateMany({
+      db.userSession.updateMany({
         where: { userId: resetRecord.userId },
         data: { isRevoked: true }
       }),
-      prisma.auditLog.create({
+      db.auditLog.create({
         data: {
           userId: resetRecord.userId,
           action: 'PASSWORD_RESET_COMPLETED',

@@ -1,5 +1,5 @@
 import { Router, Response } from 'express';
-import { prisma } from '../db.js';
+import { db } from '../db.js';
 import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 
 const router = Router();
@@ -8,7 +8,7 @@ const router = Router();
 router.get('/inventory', async (req, res): Promise<void> => {
   try {
     const { bloodGroup, component, city } = req.query;
-    const items = await prisma.bloodInventory.findMany({
+    const items = await db.bloodInventory.findMany({
       where: {
         ...(bloodGroup && bloodGroup !== 'ALL' ? { bloodGroup: String(bloodGroup) } : {}),
         ...(component && component !== 'ALL' ? { component: String(component) } : {}),
@@ -25,7 +25,7 @@ router.get('/inventory', async (req, res): Promise<void> => {
       expiringSoon: it.expiryDate <= in14Days && it.expiryDate >= today,
     }));
 
-    const bloodBanks = await prisma.bloodBank.findMany();
+    const bloodBanks = await db.bloodBank.findMany();
     res.json({ success: true, inventory: enriched, bloodBanks });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Failed to load blood bank inventory.' });
@@ -37,7 +37,7 @@ router.patch('/inventory/:id', authenticateToken, requireRole(['BLOOD_BANK_ADMIN
   try {
     const { id } = req.params;
     const { unitsAvailable, expiryDate } = req.body;
-    const updated = await prisma.bloodInventory.update({
+    const updated = await db.bloodInventory.update({
       where: { id },
       data: {
         unitsAvailable: Math.max(0, parseInt(String(unitsAvailable), 10)),
@@ -53,7 +53,7 @@ router.patch('/inventory/:id', authenticateToken, requireRole(['BLOOD_BANK_ADMIN
 // GET /api/blood-bank/donors - Strictly anonymized donor directory (DPDP privacy protection)
 router.get('/donors', authenticateToken, requireRole(['BLOOD_BANK_ADMIN', 'CENTRAL_ADMIN']), async (_req, res): Promise<void> => {
   try {
-    const donors = await prisma.bloodDonor.findMany({
+    const donors = await db.bloodDonor.findMany({
       select: {
         id: true,
         anonymizedDonorCode: true,
@@ -86,7 +86,7 @@ router.post('/donations', authenticateToken, async (req: AuthenticatedRequest, r
     }
 
     const donorCode = `DNR-${Math.floor(100000 + Math.random() * 900000)}`;
-    const donation = await prisma.bloodDonation.create({
+    const donation = await db.bloodDonation.create({
       data: {
         bloodBankId,
         donorCode,
@@ -106,7 +106,7 @@ router.post('/donations', authenticateToken, async (req: AuthenticatedRequest, r
 
 // GET /api/blood-bank/requests
 router.get('/requests', authenticateToken, requireRole(['BLOOD_BANK_ADMIN', 'HOSPITAL_ADMIN', 'DOCTOR', 'CENTRAL_ADMIN']), async (_req, res): Promise<void> => {
-  const requests = await prisma.bloodRequest.findMany({
+  const requests = await db.bloodRequest.findMany({
     include: { bloodBank: { select: { name: true, city: true } } },
     orderBy: { createdAt: 'desc' },
   });
@@ -118,7 +118,7 @@ router.post('/requests', authenticateToken, async (req, res): Promise<void> => {
   try {
     const { bloodBankId, requesterName, hospitalName, patientCondition, bloodGroup, component, unitsRequested, urgency } = req.body;
     const requestRef = `BLD-REQ-${Date.now().toString().slice(-6)}`;
-    const created = await prisma.bloodRequest.create({
+    const created = await db.bloodRequest.create({
       data: {
         requestRef,
         bloodBankId,
@@ -143,13 +143,13 @@ router.patch('/requests/:id/status', authenticateToken, requireRole(['BLOOD_BANK
   try {
     const { id } = req.params;
     const { status } = req.body;
-    const request = await prisma.bloodRequest.findUnique({ where: { id } });
+    const request = await db.bloodRequest.findUnique({ where: { id } });
     if (!request) {
       res.status(404).json({ success: false, message: 'Blood request not found.' });
       return;
     }
 
-    const updated = await prisma.$transaction(async (tx) => {
+    const updated = await db.$transaction(async (tx) => {
       if (status === 'ISSUED' && request.status !== 'ISSUED') {
         const inv = await tx.bloodInventory.findUnique({
           where: {

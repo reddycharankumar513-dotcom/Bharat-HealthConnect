@@ -1,5 +1,5 @@
 import { Router, Response } from 'express';
-import { prisma } from '../db.js';
+import { db } from '../db.js';
 import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 
 const router = Router();
@@ -43,7 +43,7 @@ router.get('/display', async (req, res): Promise<void> => {
     const hospitalId = (req.query.hospitalId as string) || 'hosp-aims-hyd';
     const queueType = (req.query.queueType as string) || undefined;
 
-    const tokens = await prisma.queueToken.findMany({
+    const tokens = await db.queueToken.findMany({
       where: {
         hospitalId,
         ...(queueType && queueType !== 'ALL' ? { queueType } : {}),
@@ -90,7 +90,7 @@ router.get('/', authenticateToken, async (req: AuthenticatedRequest, res: Respon
       where.patientId = req.user!.id;
     }
 
-    const tokens = await prisma.queueToken.findMany({
+    const tokens = await db.queueToken.findMany({
       where,
       orderBy: [{ status: 'asc' }, { createdAt: 'asc' }]
     });
@@ -144,10 +144,10 @@ router.post('/generate', authenticateToken, async (req: AuthenticatedRequest, re
     }
 
     const prefix = QUEUE_PREFIX[queueType];
-    const existingCount = await prisma.queueToken.count({
+    const existingCount = await db.queueToken.count({
       where: { hospitalId, queueType }
     });
-    const waitingAhead = await prisma.queueToken.count({
+    const waitingAhead = await db.queueToken.count({
       where: { hospitalId, queueType, status: { in: ['WAITING', 'CALLED'] } }
     });
 
@@ -156,7 +156,7 @@ router.post('/generate', authenticateToken, async (req: AuthenticatedRequest, re
     const perPerson = AVG_SERVICE_MINS[queueType] ?? 10;
     const estimatedWaitMins = priority === 'EMERGENCY' ? 0 : waitingAhead * perPerson;
 
-    const token = await prisma.queueToken.create({
+    const token = await db.queueToken.create({
       data: {
         hospitalId,
         patientId: req.user!.role === 'PATIENT' ? req.user!.id : req.body.patientId || null,
@@ -193,13 +193,13 @@ router.patch('/:id/call', authenticateToken, requireRole(CLINICAL_TRIAGE_ROLES),
     const { id } = req.params;
     const { counterNumber } = req.body;
 
-    const existing = await prisma.queueToken.findUnique({ where: { id } });
+    const existing = await db.queueToken.findUnique({ where: { id } });
     if (!existing) {
       res.status(404).json({ success: false, message: 'Queue token not found.' });
       return;
     }
 
-    const updated = await prisma.$transaction(async (tx) => {
+    const updated = await db.$transaction(async (tx) => {
       const called = await tx.queueToken.update({
         where: { id },
         data: {
@@ -254,7 +254,7 @@ router.patch('/:id/status', authenticateToken, async (req: AuthenticatedRequest,
     const { id } = req.params;
     const { status, priority, triageLevel } = req.body;
 
-    const existing = await prisma.queueToken.findUnique({ where: { id } });
+    const existing = await db.queueToken.findUnique({ where: { id } });
     if (!existing) {
       res.status(404).json({ success: false, message: 'Queue token not found.' });
       return;
@@ -271,7 +271,7 @@ router.patch('/:id/status', authenticateToken, async (req: AuthenticatedRequest,
     }
 
     const nextStatus = status === 'REQUEUE' ? 'WAITING' : status;
-    const updated = await prisma.queueToken.update({
+    const updated = await db.queueToken.update({
       where: { id },
       data: {
         ...(nextStatus ? { status: nextStatus } : {}),
@@ -293,7 +293,7 @@ router.patch('/:id/status', authenticateToken, async (req: AuthenticatedRequest,
 router.get('/analytics', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const hospitalId = (req.query.hospitalId as string) || req.user?.hospitalId || 'hosp-aims-hyd';
-    const tokens = await prisma.queueToken.findMany({ where: { hospitalId } });
+    const tokens = await db.queueToken.findMany({ where: { hospitalId } });
 
     const byType: Record<string, { waiting: number; called: number; completed: number; missed: number }> = {};
     for (const type of Object.keys(QUEUE_PREFIX)) {

@@ -1,5 +1,5 @@
 import { Router, Response } from 'express';
-import { prisma } from '../db.js';
+import { db } from '../db.js';
 import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 
 const router = Router();
@@ -14,7 +14,7 @@ router.get('/', authenticateToken, async (req: AuthenticatedRequest, res: Respon
 
     // Patient filter: patients can only see their own invoices
     if (req.user?.role === 'PATIENT') {
-      const patient = await prisma.patientProfile.findUnique({ where: { userId: req.user.id } });
+      const patient = await db.patientProfile.findUnique({ where: { userId: req.user.id } });
       if (patient) {
         where.patientId = patient.id;
       }
@@ -35,7 +35,7 @@ router.get('/', authenticateToken, async (req: AuthenticatedRequest, res: Respon
       ];
     }
 
-    const invoices = await prisma.invoice.findMany({
+    const invoices = await db.invoice.findMany({
       where,
       include: {
         patient: {
@@ -74,7 +74,7 @@ router.get('/:id', authenticateToken, async (req: AuthenticatedRequest, res: Res
   try {
     const { id } = req.params;
 
-    const invoice = await prisma.invoice.findUnique({
+    const invoice = await db.invoice.findUnique({
       where: { id },
       include: {
         patient: {
@@ -106,7 +106,7 @@ router.get('/:id', authenticateToken, async (req: AuthenticatedRequest, res: Res
 
     // Role check: If patient, must be owner
     if (req.user?.role === 'PATIENT') {
-      const patient = await prisma.patientProfile.findUnique({ where: { userId: req.user.id } });
+      const patient = await db.patientProfile.findUnique({ where: { userId: req.user.id } });
       if (invoice.patientId !== patient?.id) {
         res.status(403).json({ success: false, message: 'Access denied to this invoice.' });
         return;
@@ -174,10 +174,10 @@ router.post('/', authenticateToken, requireRole(['CENTRAL_ADMIN', 'HOSPITAL_ADMI
     const totalAmount = Math.max(0, subTotal + taxAmount - discount);
     const outstandingBalance = totalAmount;
 
-    const invoiceCount = await prisma.invoice.count();
+    const invoiceCount = await db.invoice.count();
     const invoiceNumber = `INV-${new Date().getFullYear()}-${String(invoiceCount + 1).padStart(4, '0')}`;
 
-    const invoice = await prisma.invoice.create({
+    const invoice = await db.invoice.create({
       data: {
         invoiceNumber,
         patientId,
@@ -214,7 +214,7 @@ router.post('/', authenticateToken, requireRole(['CENTRAL_ADMIN', 'HOSPITAL_ADMI
     });
 
     // Audit Log
-    await prisma.paymentAuditLog.create({
+    await db.paymentAuditLog.create({
       data: {
         action: 'INVOICE_GENERATED',
         performedBy: req.user?.fullName || 'Hospital Staff',
@@ -253,7 +253,7 @@ router.post('/auto-generate', authenticateToken, async (req: AuthenticatedReques
     let notes = '';
 
     if (source === 'APPOINTMENT') {
-      const appt = await prisma.appointment.findUnique({
+      const appt = await db.appointment.findUnique({
         where: { id: sourceId },
         include: { doctor: { include: { user: true } } }
       });
@@ -274,7 +274,7 @@ router.post('/auto-generate', authenticateToken, async (req: AuthenticatedReques
       ];
       notes = `Automated billing for appointment on ${appt.date} at ${appt.timeSlot}`;
     } else if (source === 'PHARMACY') {
-      const order = await prisma.medicineOrder.findUnique({
+      const order = await db.medicineOrder.findUnique({
         where: { id: sourceId },
         include: { items: { include: { medicine: true } } }
       });
@@ -283,7 +283,7 @@ router.post('/auto-generate', authenticateToken, async (req: AuthenticatedReques
         return;
       }
       category = 'PHARMACY';
-      items = order.items.map(it => ({
+      items = order.items.map((it: any) => ({
         serviceCategory: 'MEDICINE',
         description: `${it.medicine.name} (${it.medicine.strength || ''})`,
         quantity: it.quantity,
@@ -293,7 +293,7 @@ router.post('/auto-generate', authenticateToken, async (req: AuthenticatedReques
       }));
       notes = `Prescription medication fulfillment order #${order.orderNumber}`;
     } else if (source === 'LAB') {
-      const booking = await prisma.testBooking.findUnique({
+      const booking = await db.testBooking.findUnique({
         where: { id: sourceId },
         include: { test: true }
       });
@@ -314,7 +314,7 @@ router.post('/auto-generate', authenticateToken, async (req: AuthenticatedReques
       ];
       notes = `Diagnostic test booking #${booking.bookingRef}`;
     } else if (source === 'ADMISSION') {
-      const adm = await prisma.admission.findUnique({
+      const adm = await db.admission.findUnique({
         where: { id: sourceId },
         include: { bed: { include: { ward: true } } }
       });
@@ -348,10 +348,10 @@ router.post('/auto-generate', authenticateToken, async (req: AuthenticatedReques
     const taxAmount = items.reduce((acc, it) => acc + (it.totalPrice * it.taxRate) / 100, 0);
     const totalAmount = subTotal + taxAmount;
 
-    const count = await prisma.invoice.count();
+    const count = await db.invoice.count();
     const invoiceNumber = `INV-${new Date().getFullYear()}-${String(count + 1).padStart(4, '0')}`;
 
-    const invoice = await prisma.invoice.create({
+    const invoice = await db.invoice.create({
       data: {
         invoiceNumber,
         patientId,
@@ -388,7 +388,7 @@ router.get('/:id/pdf', authenticateToken, async (req: AuthenticatedRequest, res:
   try {
     const { id } = req.params;
 
-    const invoice = await prisma.invoice.findUnique({
+    const invoice = await db.invoice.findUnique({
       where: { id },
       include: {
         patient: { include: { user: true } },
@@ -473,7 +473,7 @@ router.get('/:id/pdf', authenticateToken, async (req: AuthenticatedRequest, res:
             </tr>
           </thead>
           <tbody>
-            ${invoice.items.map((it, idx) => `
+            ${invoice.items.map((it: any, idx: number) => `
               <tr>
                 <td>${idx + 1}</td>
                 <td><strong>${it.description}</strong></td>

@@ -1,5 +1,5 @@
 import { Router, Response } from 'express';
-import { prisma } from '../db.js';
+import { db } from '../db.js';
 import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 
 const router = Router();
@@ -7,7 +7,7 @@ const router = Router();
 // GET /api/pharmacy/inventory - Get all inventory with batches and threshold status
 router.get('/inventory', async (req, res): Promise<void> => {
   try {
-    const medicines = await prisma.medicine.findMany({
+    const medicines = await db.medicine.findMany({
       include: {
         inventories: {
           include: {
@@ -40,7 +40,7 @@ router.get('/qr/lookup', async (req, res): Promise<void> => {
 
   try {
     // 1. First search by exact QR code value
-    let batch = await prisma.medicineBatch.findUnique({
+    let batch = await db.medicineBatch.findUnique({
       where: { qrCodeValue: cleanCode },
       include: {
         medicine: true,
@@ -50,7 +50,7 @@ router.get('/qr/lookup', async (req, res): Promise<void> => {
 
     // 2. Fallback to SKU or Batch Number search
     if (!batch) {
-      batch = await prisma.medicineBatch.findFirst({
+      batch = await db.medicineBatch.findFirst({
         where: {
           OR: [
             { batchNumber: cleanCode },
@@ -117,7 +117,7 @@ router.post('/sale', authenticateToken, requireRole(['PHARMACIST', 'PHARMACY_ADM
 
   try {
     // Run atomic concurrency-safe transaction
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await db.$transaction(async (tx) => {
       // 1. Fetch batch with lock/fresh state
       const batch = await tx.medicineBatch.findUnique({
         where: { id: batchId },
@@ -259,7 +259,7 @@ router.get('/transactions', async (req, res): Promise<void> => {
   const { searchTerm, source } = req.query;
 
   try {
-    const transactions = await prisma.inventoryTransaction.findMany({
+    const transactions = await db.inventoryTransaction.findMany({
       where: {
         ...(source && typeof source === 'string' && source !== 'All' ? { source } : {}),
         ...(searchTerm && typeof searchTerm === 'string' ? {
@@ -290,22 +290,22 @@ router.post('/purchase-orders', authenticateToken, requireRole(['PHARMACIST', 'P
   }
 
   try {
-    const medicine = await prisma.medicine.findUnique({ where: { id: medicineId } });
+    const medicine = await db.medicine.findUnique({ where: { id: medicineId } });
     if (!medicine) {
       res.status(404).json({ success: false, message: 'Medicine not found.' });
       return;
     }
 
     const defaultSupplier = supplierId 
-      ? await prisma.supplier.findUnique({ where: { id: supplierId } })
-      : await prisma.supplier.findFirst();
+      ? await db.supplier.findUnique({ where: { id: supplierId } })
+      : await db.supplier.findFirst();
 
     if (!defaultSupplier) {
       res.status(400).json({ success: false, message: 'No registered medical supplier found.' });
       return;
     }
 
-    const pharmacy = await prisma.pharmacy.findFirst();
+    const pharmacy = await db.pharmacy.findFirst();
     if (!pharmacy) {
       res.status(400).json({ success: false, message: 'No registered pharmacy found.' });
       return;
@@ -314,7 +314,7 @@ router.post('/purchase-orders', authenticateToken, requireRole(['PHARMACIST', 'P
     const poNumber = `PO-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
     const totalAmount = quantity * (medicine.unitPrice * 0.78); // Wholesale discount
 
-    const po = await prisma.purchaseOrder.create({
+    const po = await db.purchaseOrder.create({
       data: {
         poNumber,
         pharmacyId: pharmacy.id,
@@ -350,7 +350,7 @@ router.put('/purchase-orders/:id/receive', authenticateToken, requireRole(['PHAR
   const { id } = req.params;
 
   try {
-    const po = await prisma.purchaseOrder.findUnique({
+    const po = await db.purchaseOrder.findUnique({
       where: { id },
       include: { medicine: true, pharmacy: true }
     });
@@ -369,7 +369,7 @@ router.put('/purchase-orders/:id/receive', authenticateToken, requireRole(['PHAR
     const receivedBatchNum = `REC-B${Date.now().toString().slice(-4)}`;
     const qrCode = `BHC-QR-${po.medicine.name.slice(0, 3).toUpperCase()}-${receivedBatchNum}`;
 
-    await prisma.$transaction(async (tx) => {
+    await db.$transaction(async (tx) => {
       // 1. Mark PO received
       await tx.purchaseOrder.update({
         where: { id: po.id },
@@ -449,7 +449,7 @@ router.get('/purchase-orders', authenticateToken, requireRole(['PHARMACIST', 'PH
       if (req.user?.pharmacyId) where.pharmacyId = req.user.pharmacyId;
       if (req.user?.supplierId) where.supplierId = req.user.supplierId;
     }
-    const orders = await prisma.purchaseOrder.findMany({
+    const orders = await db.purchaseOrder.findMany({
       where,
       include: {
         pharmacy: { select: { id: true, name: true, city: true } },

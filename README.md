@@ -52,9 +52,9 @@ Bharat HealthConnect is a centralized digital healthcare platform that unifies p
 |---|---|
 | **Frontend** | React 19, TypeScript, Vite, Tailwind CSS, Lucide React, Recharts |
 | **Backend API** | Node.js, Express.js, TypeScript |
-| **Database & ORM** | PostgreSQL compatible / SQLite for zero-config local execution with Prisma ORM |
-| **Authentication** | JWT with Argon2id/Bcrypt password hashing and Role-Based Access Control (RBAC) |
-| **Storage** | Private object storage with randomized keys for diagnostic PDF reports |
+| **Database** | Google Cloud Firestore (Firebase Admin SDK + Atomic Transactions) |
+| **Authentication** | Firebase Authentication (Email/Password & Google Sign-In) + Session JWT & Role-Based Access Control (RBAC) |
+| **Storage** | Private Firebase Cloud Storage (deny-by-default rules, authenticated streaming) |
 | **Testing** | Node.js Test Runner (`node:test`, `node:assert`) with automated integration suite |
 
 ---
@@ -97,12 +97,15 @@ npm install
 cd server && npm install && cd ..
 ```
 
-### 2. Database Migration & Seeding
+### 2. Firebase Firestore Setup & Seeding
 
-The backend uses Prisma ORM with SQLite for zero-config immediate execution (or PostgreSQL via `DATABASE_URL` in `server/.env`).
+The backend uses **Google Cloud Firestore** directly via the Firebase Admin SDK — no PostgreSQL or `DATABASE_URL` is required.
+
+- For **Vercel / Production**: configure `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`, `FIREBASE_STORAGE_BUCKET`, `DATABASE_PROVIDER=FIREBASE_FIRESTORE`, and `VITE_FIREBASE_*` environment variables (see `.env.example`).
+- For **Local Development**: point to a Firebase project, run the Firebase Emulator Suite (`firebase emulators:start --only firestore,auth,storage`), or run directly with the automatic in-memory store fallback when unconfigured locally.
 
 ```bash
-# Generate Prisma Client and create local database with seed data
+# Seed Firestore collections with synthetic demo accounts, hospitals, beds, pharmacies, labs, and AI agents
 npm run seed
 ```
 
@@ -168,18 +171,21 @@ See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for the complete 28-das
 │   ├── App.tsx                 # Route declarations & portal layout scaffolding
 │   └── main.tsx                # Application entry point
 ├── server/                     # Node.js + Express Backend
-│   ├── prisma/
-│   │   ├── schema.prisma       # 30+ relational healthcare database models
-│   │   ├── seed.ts             # Seeding 9 roles, hospitals, pharmacies, batches, labs, tests
-│   │   └── dev.db              # SQLite database file
 │   ├── src/
-│   │   ├── routes/             # auth, pharmacy, marketplace, lab, admin, supplier routes
-│   │   ├── middleware/         # JWT authentication & Role-Based Access Control (RBAC)
-│   │   ├── tests/              # integration.test.ts (Clinical test suite)
-│   │   ├── db.ts               # Prisma Client singleton
+│   │   ├── routes/             # auth, pharmacy, marketplace, lab, admin, supplier, emergency, bed, ai routes
+│   │   ├── services/           # firebaseAdmin, firebaseEmergency, emergencyDispatch, privateStorage
+│   │   ├── middleware/         # Firebase ID token & JWT authentication + RBAC
+│   │   ├── tests/              # integration.test.ts (36-test clinical & Firestore suite)
+│   │   ├── firestoreSchemaMeta.ts # 131 Firestore collection & relation definitions
+│   │   ├── db.ts               # Pure Cloud Firestore Repository & Transaction Engine
+│   │   ├── seedFirestore.ts    # Idempotent Cloud Firestore demo data seeder
 │   │   └── index.ts            # Express server entry point
-│   ├── .env                    # Environment configuration
+│   ├── .env.example            # Backend Firebase environment template
 │   └── package.json            # Backend dependencies
+├── firebase.json               # Firebase Emulator & rules configuration
+├── firestore.rules             # Deny-by-default Cloud Firestore Security Rules
+├── firestore.indexes.json      # Composite indexes for Firestore queries
+├── storage.rules               # Private Firebase Cloud Storage Security Rules
 └── README.md
 ```
 
@@ -189,7 +195,7 @@ See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for the complete 28-das
 
 - **Least-Privilege Authorization**: Server-side RBAC enforces permissions on every endpoint.
 - **Secure File Storage**: Diagnostic reports are stored with randomized UUID keys and accessed only through authenticated streaming endpoints with patient consent checks.
-- **Concurrency-Safe Stock Updates**: All pharmacy sales, stock reservations, and goods-received restocking execute inside atomic database transactions (`prisma.$transaction`).
+- **Concurrency-Safe Stock Updates**: All pharmacy sales, stock reservations, bed allocations, and emergency ambulance assignments execute inside atomic Firestore transactions (`db.$transaction` / `firestore.runTransaction`).
 - **Audit Logging**: Every authentication event, QR sale, report upload/download, and provider verification is recorded in the immutable `AuditLog` ledger.
 
 ---

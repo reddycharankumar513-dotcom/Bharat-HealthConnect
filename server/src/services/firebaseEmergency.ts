@@ -1,63 +1,21 @@
-import { cert, getApps, initializeApp } from 'firebase-admin/app';
-import { FieldValue, Firestore, getFirestore, Transaction } from 'firebase-admin/firestore';
+import { FieldValue, Transaction } from 'firebase-admin/firestore';
+import { getFirebaseDiagnostics, getFirestoreDb } from './firebaseAdmin.js';
 
 /**
- * Firebase Admin Firestore bridge for real-time Emergency SOS dispatch & tracking.
- * Lazily initializes ONLY when credentials are supplied via environment variables:
- *   - FIREBASE_SERVICE_ACCOUNT_JSON (JSON string of service account credentials)
- *   - OR FIREBASE_PROJECT_ID + Google Application Default Credentials
- * Critical dispatch in Bharat HealthConnect operates through transactional PostgreSQL/SQLite
- * independently of Firebase availability, and mirrors atomically to Firestore when configured.
+ * Firebase Admin Firestore bridge for real-time Emergency SOS telemetry & dispatch.
+ * Reuses the singleton Firebase Admin SDK initialized in firebaseAdmin.ts.
  */
-
-let firestoreInstance: Firestore | null = null;
-let firebaseInitAttempted = false;
-let firebaseInitError: string | null = null;
-
-export function getFirebaseAdminFirestore(): Firestore | null {
-  if (firestoreInstance) return firestoreInstance;
-  if (firebaseInitAttempted) return null;
-  firebaseInitAttempted = true;
-
-  try {
-    const rawJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim();
-    const projectId = process.env.FIREBASE_PROJECT_ID?.trim();
-
-    if (!rawJson && !projectId) {
-      firebaseInitError = 'Firebase credentials not configured (FIREBASE_SERVICE_ACCOUNT_JSON / FIREBASE_PROJECT_ID unset).';
-      return null;
-    }
-
-    if (getApps().length === 0) {
-      if (rawJson) {
-        const parsed = JSON.parse(rawJson);
-        initializeApp({
-          credential: cert(parsed),
-          projectId: parsed.project_id || projectId,
-        });
-      } else if (projectId) {
-        initializeApp({
-          projectId,
-        });
-      }
-    }
-
-    firestoreInstance = getFirestore();
-    return firestoreInstance;
-  } catch (err: any) {
-    firebaseInitError = err?.message || 'Failed to initialize Firebase Admin SDK.';
-    console.warn('[FirebaseEmergency] Fallback to primary database:', firebaseInitError);
-    return null;
-  }
+export function getFirebaseAdminFirestore() {
+  return getFirestoreDb();
 }
 
 export function getFirebaseStatus(): {
   configured: boolean;
   collections: string[];
-  mode: 'FIRESTORE_MIRROR_ACTIVE' | 'DATABASE_PRIMARY_ONLY';
+  mode: string;
   notice: string;
 } {
-  const db = getFirebaseAdminFirestore();
+  const diag = getFirebaseDiagnostics();
   const collections = [
     'emergencyRequests',
     'ambulanceProviders',
@@ -73,12 +31,12 @@ export function getFirebaseStatus(): {
     'emergencyAuditLogs',
   ];
   return {
-    configured: Boolean(db),
+    configured: diag.configured,
     collections,
-    mode: db ? 'FIRESTORE_MIRROR_ACTIVE' : 'DATABASE_PRIMARY_ONLY',
-    notice: db
-      ? 'Firebase Admin Firestore mirror active for real-time emergency collections.'
-      : firebaseInitError || 'Firebase Admin credentials unset; running transactional DB + SSE stream.',
+    mode: diag.mode,
+    notice: diag.configured
+      ? `Firebase Cloud Firestore active (${diag.mode}) for all emergency & operational collections.`
+      : diag.initError || 'Firebase Admin running in offline memory dev fallback.',
   };
 }
 
@@ -87,10 +45,10 @@ export async function syncEmergencyDoc(
   docId: string,
   payload: Record<string, any>
 ): Promise<boolean> {
-  const db = getFirebaseAdminFirestore();
-  if (!db) return false;
+  const fsDb = getFirestoreDb();
+  if (!fsDb) return false;
   try {
-    await db
+    await fsDb
       .collection(collectionName)
       .doc(docId)
       .set(
@@ -117,14 +75,14 @@ export async function runFirestoreAtomicDispatchTransaction(params: {
   providerId?: string | null;
   etaMinutes?: number | null;
 }): Promise<{ ok: boolean; reason?: string; skipped?: boolean }> {
-  const db = getFirebaseAdminFirestore();
-  if (!db) return { ok: true, skipped: true };
+  const fsDb = getFirestoreDb();
+  if (!fsDb) return { ok: true, skipped: true };
 
   try {
-    const result = await db.runTransaction(async (tx: Transaction) => {
-      const reqRef = db.collection('emergencyRequests').doc(params.requestId);
-      const ambRef = db.collection('ambulances').doc(params.ambulanceId);
-      const attemptRef = db.collection('dispatchAttempts').doc(params.attemptId);
+    const result = await fsDb.runTransaction(async (tx: Transaction) => {
+      const reqRef = fsDb.collection('emergencyRequests').doc(params.requestId);
+      const ambRef = fsDb.collection('ambulances').doc(params.ambulanceId);
+      const attemptRef = fsDb.collection('dispatchAttempts').doc(params.attemptId);
 
       const [reqSnap, ambSnap] = await Promise.all([tx.get(reqRef), tx.get(ambRef)]);
       if (reqSnap.exists && reqSnap.data()?.assignedAmbulanceId) {
@@ -147,7 +105,7 @@ export async function runFirestoreAtomicDispatchTransaction(params: {
       );
       tx.set(ambRef, { status: 'DISPATCHED', updatedAt: now }, { merge: true });
       tx.set(attemptRef, { status: 'ACCEPTED', respondedAt: now }, { merge: true });
-      tx.set(db.collection('ambulanceAssignments').doc(params.assignmentId), {
+      tx.set(fsDb.collection('ambulanceAssignments').doc(params.assignmentId), {
         requestId: params.requestId,
         ambulanceId: params.ambulanceId,
         providerId: params.providerId || null,
@@ -155,7 +113,7 @@ export async function runFirestoreAtomicDispatchTransaction(params: {
         etaMinutes: params.etaMinutes ?? null,
         assignedAt: now,
       });
-      tx.set(db.collection('ambulanceTrips').doc(params.tripId), {
+      tx.set(fsDb.collection('ambulanceTrips').doc(params.tripId), {
         requestId: params.requestId,
         ambulanceId: params.ambulanceId,
         stage: 'AMBULANCE_ASSIGNED',
@@ -172,10 +130,10 @@ export async function runFirestoreAtomicDispatchTransaction(params: {
 }
 
 export async function clearFirestoreLiveLocation(ambulanceId: string): Promise<void> {
-  const db = getFirebaseAdminFirestore();
-  if (!db) return;
+  const fsDb = getFirestoreDb();
+  if (!fsDb) return;
   try {
-    await db
+    await fsDb
       .collection('ambulanceLocations')
       .doc(ambulanceId)
       .set(

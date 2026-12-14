@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { api } from '../../services/api';
 import { BACKEND_TO_FRONTEND_ROLE } from '../../types';
+import { isClientFirebaseConfigured, signInWithFirebaseGoogle } from '../../services/firebase';
 import { 
   Heart, 
   Lock, 
@@ -85,6 +86,33 @@ export const LoginPage: React.FC = () => {
       }
     } catch (err: any) {
       setErrorMessage(err.message || 'Unable to reach authentication server.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleGoogleLogin = async () => {
+    setErrorMessage('');
+    if (!isClientFirebaseConfigured()) {
+      setErrorMessage('Google Sign-In requires VITE_FIREBASE_API_KEY & VITE_FIREBASE_PROJECT_ID to be configured.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const fbCred = await signInWithFirebaseGoogle();
+      if (!fbCred?.idToken) throw new Error('Google sign-in did not return an ID token.');
+      const response = await api.post('/auth/firebase-session', { idToken: fbCred.idToken });
+      if (response.success && response.token) {
+        localStorage.setItem('bhc_auth_token', response.token);
+        setAuthSession(response.user, response.permissions || []);
+        const mappedRole = BACKEND_TO_FRONTEND_ROLE[response.user.role] || 'patient';
+        showToast(`Signed in via Google as ${response.user.fullName}`, 'success');
+        navigate(response.redirectUrl || `/${mappedRole}`);
+      } else {
+        setErrorMessage(response.message || 'Google session verification failed.');
+      }
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Google authentication failed.');
     } finally {
       setLoading(false);
     }
@@ -205,6 +233,16 @@ export const LoginPage: React.FC = () => {
                   <ArrowRight className="w-4 h-4" />
                 </>
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleGoogleLogin}
+              disabled={loading}
+              className="w-full py-2.5 px-4 bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 font-bold text-xs sm:text-sm rounded-xl flex items-center justify-center gap-2 transition-all disabled:opacity-50"
+            >
+              <span className="w-4 h-4 rounded-full bg-[#2563EB] text-white text-[10px] font-black flex items-center justify-center">G</span>
+              <span>Continue with Google (Firebase Auth)</span>
             </button>
           </form>
 

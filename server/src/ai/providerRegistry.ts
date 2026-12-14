@@ -59,7 +59,7 @@ export function getModelConfigurations(): ProviderCapabilityStatus[] {
     },
     {
       capability: 'EMBEDDINGS_RAG',
-      providerName: embedSet ? 'Vector Embeddings Provider' : 'Prisma Knowledge Source Filter',
+      providerName: embedSet ? 'Vector Embeddings Provider' : 'Firestore Knowledge Source Filter',
       modelId: process.env.AI_EMBEDDINGS_MODEL || 'bhc-knowledge-lookup-v1',
       envKeyName: 'EMBEDDINGS_API_KEY',
       isConfigured: embedSet,

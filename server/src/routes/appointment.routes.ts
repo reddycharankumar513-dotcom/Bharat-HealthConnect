@@ -1,5 +1,5 @@
 import { Router, Response } from 'express';
-import { prisma } from '../db.js';
+import { db } from '../db.js';
 import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 
 const router = Router();
@@ -10,7 +10,7 @@ const router = Router();
 router.get('/doctors', async (req, res): Promise<void> => {
   try {
     const { search, specialty, language, maxFee, symptom } = req.query;
-    const doctors = await prisma.doctorProfile.findMany({
+    const doctors = await db.doctorProfile.findMany({
       where: { verified: true },
       include: {
         user: { select: { id: true, fullName: true, city: true, state: true, avatarUrl: true } },
@@ -53,7 +53,7 @@ router.get('/doctors', async (req, res): Promise<void> => {
 // Doctor fetches own profile & availability
 router.get('/doctors/me', authenticateToken, requireRole(['DOCTOR']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const doctor = await prisma.doctorProfile.findUnique({
+    const doctor = await db.doctorProfile.findUnique({
       where: { userId: req.user!.id },
       include: { user: { select: { fullName: true, email: true, phone: true } }, hospital: true }
     });
@@ -71,7 +71,7 @@ router.get('/doctors/me', authenticateToken, requireRole(['DOCTOR']), async (req
 router.patch('/doctors/availability', authenticateToken, requireRole(['DOCTOR']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { availableDays, availableSlots } = req.body;
-    const doctor = await prisma.doctorProfile.update({
+    const doctor = await db.doctorProfile.update({
       where: { userId: req.user!.id },
       data: {
         ...(availableDays ? { availableDays: Array.isArray(availableDays) ? availableDays.join(', ') : String(availableDays) } : {}),
@@ -92,14 +92,14 @@ router.get('/', authenticateToken, async (req: AuthenticatedRequest, res: Respon
     const where: any = {};
 
     if (req.user!.role === 'PATIENT') {
-      const patient = await prisma.patientProfile.findUnique({ where: { userId: req.user!.id } });
+      const patient = await db.patientProfile.findUnique({ where: { userId: req.user!.id } });
       if (!patient) {
         res.json({ success: true, appointments: [] });
         return;
       }
       where.patientId = patient.id;
     } else if (req.user!.role === 'DOCTOR') {
-      const doctor = await prisma.doctorProfile.findUnique({ where: { userId: req.user!.id } });
+      const doctor = await db.doctorProfile.findUnique({ where: { userId: req.user!.id } });
       if (!doctor) {
         res.json({ success: true, appointments: [] });
         return;
@@ -109,7 +109,7 @@ router.get('/', authenticateToken, async (req: AuthenticatedRequest, res: Respon
       where.hospitalId = req.user!.hospitalId;
     }
 
-    const appointments = await prisma.appointment.findMany({
+    const appointments = await db.appointment.findMany({
       where,
       include: {
         patient: { include: { user: { select: { id: true, fullName: true, phone: true, email: true, abhaId: true } } } },
@@ -140,9 +140,9 @@ router.post('/', authenticateToken, async (req: AuthenticatedRequest, res: Respo
 
     let patient = null;
     if (req.user!.role === 'PATIENT') {
-      patient = await prisma.patientProfile.findUnique({ where: { userId: req.user!.id }, include: { user: true } });
+      patient = await db.patientProfile.findUnique({ where: { userId: req.user!.id }, include: { user: true } });
     } else if (explicitPatientId) {
-      patient = await prisma.patientProfile.findUnique({ where: { id: explicitPatientId }, include: { user: true } });
+      patient = await db.patientProfile.findUnique({ where: { id: explicitPatientId }, include: { user: true } });
     }
 
     if (!patient) {
@@ -150,7 +150,7 @@ router.post('/', authenticateToken, async (req: AuthenticatedRequest, res: Respo
       return;
     }
 
-    const doctor = await prisma.doctorProfile.findUnique({
+    const doctor = await db.doctorProfile.findUnique({
       where: { id: doctorId },
       include: { user: true }
     });
@@ -159,7 +159,7 @@ router.post('/', authenticateToken, async (req: AuthenticatedRequest, res: Respo
       return;
     }
 
-    const existing = await prisma.appointment.findFirst({
+    const existing = await db.appointment.findFirst({
       where: { doctorId, date, timeSlot, status: { not: 'Cancelled' } }
     });
     if (existing) {
@@ -169,7 +169,7 @@ router.post('/', authenticateToken, async (req: AuthenticatedRequest, res: Respo
 
     const targetHospitalId = hospitalId || doctor.hospitalId || 'hosp-aims-hyd';
 
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await db.$transaction(async (tx) => {
       const appointment = await tx.appointment.create({
         data: {
           patientId: patient!.id,
@@ -255,19 +255,19 @@ router.patch('/:id/reschedule', authenticateToken, async (req: AuthenticatedRequ
   try {
     const { id } = req.params;
     const { date, timeSlot } = req.body;
-    const existing = await prisma.appointment.findUnique({ where: { id } });
+    const existing = await db.appointment.findUnique({ where: { id } });
     if (!existing) {
       res.status(404).json({ success: false, message: 'Appointment not found.' });
       return;
     }
-    const conflict = await prisma.appointment.findFirst({
+    const conflict = await db.appointment.findFirst({
       where: { doctorId: existing.doctorId, date, timeSlot, status: { not: 'Cancelled' }, NOT: { id } }
     });
     if (conflict) {
       res.status(409).json({ success: false, message: 'New slot is already taken.' });
       return;
     }
-    const updated = await prisma.appointment.update({
+    const updated = await db.appointment.update({
       where: { id },
       data: { date, timeSlot, status: 'Rescheduled' }
     });
@@ -279,7 +279,7 @@ router.patch('/:id/reschedule', authenticateToken, async (req: AuthenticatedRequ
 
 router.patch('/:id/cancel', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const updated = await prisma.appointment.update({
+    const updated = await db.appointment.update({
       where: { id: req.params.id },
       data: { status: 'Cancelled' }
     });
@@ -297,7 +297,7 @@ router.patch('/:id/status', authenticateToken, requireRole(['DOCTOR', 'HOSPITAL_
     const { id } = req.params;
     const { status, clinicalNotes, diagnosis, prescriptions, labReferrals, followUpDate } = req.body;
 
-    const existing = await prisma.appointment.findUnique({
+    const existing = await db.appointment.findUnique({
       where: { id },
       include: {
         patient: { include: { user: true } },
@@ -310,7 +310,7 @@ router.patch('/:id/status', authenticateToken, requireRole(['DOCTOR', 'HOSPITAL_
       return;
     }
 
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await db.$transaction(async (tx) => {
       const updatedAppt = await tx.appointment.update({
         where: { id },
         data: {

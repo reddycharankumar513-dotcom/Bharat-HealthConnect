@@ -1,5 +1,5 @@
 import { Router, Response } from 'express';
-import { prisma } from '../db.js';
+import { db } from '../db.js';
 import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 
 const router = Router();
@@ -13,13 +13,13 @@ router.get('/policies', authenticateToken, async (req: AuthenticatedRequest, res
     const where: any = {};
 
     if (req.user?.role === 'PATIENT') {
-      const patient = await prisma.patientProfile.findUnique({ where: { userId: req.user.id } });
+      const patient = await db.patientProfile.findUnique({ where: { userId: req.user.id } });
       if (patient) where.patientId = patient.id;
     } else if (patientId) {
       where.patientId = patientId as string;
     }
 
-    const policies = await prisma.insurancePolicy.findMany({
+    const policies = await db.insurancePolicy.findMany({
       where,
       include: {
         patient: {
@@ -59,7 +59,7 @@ router.post('/policies', authenticateToken, async (req: AuthenticatedRequest, re
 
     let targetPatientId = patientId;
     if (req.user?.role === 'PATIENT') {
-      const patient = await prisma.patientProfile.findUnique({ where: { userId: req.user.id } });
+      const patient = await db.patientProfile.findUnique({ where: { userId: req.user.id } });
       if (patient) targetPatientId = patient.id;
     }
 
@@ -71,7 +71,7 @@ router.post('/policies', authenticateToken, async (req: AuthenticatedRequest, re
       return;
     }
 
-    const policy = await prisma.insurancePolicy.create({
+    const policy = await db.insurancePolicy.create({
       data: {
         patientId: targetPatientId,
         providerName,
@@ -108,7 +108,7 @@ router.get('/claims', authenticateToken, async (req: AuthenticatedRequest, res: 
     const where: any = {};
 
     if (req.user?.role === 'PATIENT') {
-      const patient = await prisma.patientProfile.findUnique({ where: { userId: req.user.id } });
+      const patient = await db.patientProfile.findUnique({ where: { userId: req.user.id } });
       if (patient) where.patientId = patient.id;
     } else if (patientId) {
       where.patientId = patientId as string;
@@ -117,7 +117,7 @@ router.get('/claims', authenticateToken, async (req: AuthenticatedRequest, res: 
     if (hospitalId) where.hospitalId = hospitalId as string;
     if (status && status !== 'ALL') where.status = status as string;
 
-    const claims = await prisma.insuranceClaim.findMany({
+    const claims = await db.insuranceClaim.findMany({
       where,
       include: {
         policy: true,
@@ -154,13 +154,13 @@ router.post('/claims', authenticateToken, async (req: AuthenticatedRequest, res:
       return;
     }
 
-    const invoice = await prisma.invoice.findUnique({ where: { id: invoiceId } });
+    const invoice = await db.invoice.findUnique({ where: { id: invoiceId } });
     if (!invoice) {
       res.status(404).json({ success: false, message: 'Invoice not found.' });
       return;
     }
 
-    const policy = await prisma.insurancePolicy.findUnique({ where: { id: policyId } });
+    const policy = await db.insurancePolicy.findUnique({ where: { id: policyId } });
     if (!policy) {
       res.status(404).json({ success: false, message: 'Insurance policy not found.' });
       return;
@@ -175,10 +175,10 @@ router.post('/claims', authenticateToken, async (req: AuthenticatedRequest, res:
       return;
     }
 
-    const claimCount = await prisma.insuranceClaim.count();
+    const claimCount = await db.insuranceClaim.count();
     const claimNumber = `CLM-${new Date().getFullYear()}-${String(claimCount + 1).padStart(4, '0')}`;
 
-    const claim = await prisma.insuranceClaim.create({
+    const claim = await db.insuranceClaim.create({
       data: {
         claimNumber,
         policyId,
@@ -197,7 +197,7 @@ router.post('/claims', authenticateToken, async (req: AuthenticatedRequest, res:
     });
 
     // Audit log
-    await prisma.paymentAuditLog.create({
+    await db.paymentAuditLog.create({
       data: {
         action: 'CLAIM_SUBMITTED',
         performedBy: req.user?.fullName || 'User',
@@ -229,7 +229,7 @@ router.patch('/claims/:id/status', authenticateToken, requireRole(['CENTRAL_ADMI
       return;
     }
 
-    const claim = await prisma.insuranceClaim.findUnique({
+    const claim = await db.insuranceClaim.findUnique({
       where: { id },
       include: { invoice: true, policy: true }
     });
@@ -244,7 +244,7 @@ router.patch('/claims/:id/status', authenticateToken, requireRole(['CENTRAL_ADMI
       const approved = approvedAmount !== undefined ? Number(approvedAmount) : claim.claimAmount;
       const rejected = rejectedAmount !== undefined ? Number(rejectedAmount) : (claim.claimAmount - approved);
 
-      const result = await prisma.$transaction(async (tx) => {
+      const result = await db.$transaction(async (tx) => {
         // 1. Update Claim
         const updatedClaim = await tx.insuranceClaim.update({
           where: { id },
@@ -319,7 +319,7 @@ router.patch('/claims/:id/status', authenticateToken, requireRole(['CENTRAL_ADMI
     }
 
     // Normal non-settlement status update
-    const updated = await prisma.insuranceClaim.update({
+    const updated = await db.insuranceClaim.update({
       where: { id },
       data: {
         status,
@@ -340,7 +340,7 @@ router.patch('/claims/:id/status', authenticateToken, requireRole(['CENTRAL_ADMI
 // ==========================================
 router.get('/providers', authenticateToken, async (_req, res): Promise<void> => {
   try {
-    const providers = await prisma.insuranceProvider.findMany({ orderBy: { name: 'asc' } });
+    const providers = await db.insuranceProvider.findMany({ orderBy: { name: 'asc' } });
     res.json({
       success: true,
       integrationStatus: process.env.NHCX_API_KEY ? 'LIVE_NHCX_CONFIGURED' : 'INTERNAL_WORKFLOW_AWAITING_INSURER_API',
@@ -354,12 +354,12 @@ router.get('/providers', authenticateToken, async (_req, res): Promise<void> => 
 router.post('/policies/:id/verify', authenticateToken, requireRole(['INSURANCE_ADMIN', 'HOSPITAL_ADMIN', 'CENTRAL_ADMIN']), async (req, res): Promise<void> => {
   try {
     const { id } = req.params;
-    const policy = await prisma.insurancePolicy.findUnique({ where: { id } });
+    const policy = await db.insurancePolicy.findUnique({ where: { id } });
     if (!policy) {
       res.status(404).json({ success: false, message: 'Insurance policy not found.' });
       return;
     }
-    const updated = await prisma.insurancePolicy.update({
+    const updated = await db.insurancePolicy.update({
       where: { id },
       data: { status: 'ACTIVE' },
     });

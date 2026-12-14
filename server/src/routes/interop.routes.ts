@@ -1,5 +1,5 @@
 import { Router, Response } from 'express';
-import { prisma } from '../db.js';
+import { db } from '../db.js';
 import { authenticateToken, AuthenticatedRequest } from '../middleware/auth.js';
 
 const router = Router();
@@ -22,7 +22,7 @@ router.get('/abdm/status', authenticateToken, (_req: AuthenticatedRequest, res: 
 router.get('/fhir/patient/:id', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
-    const patient = await prisma.patientProfile.findUnique({
+    const patient = await db.patientProfile.findUnique({
       where: { id },
       include: { user: true },
     });
@@ -38,7 +38,7 @@ router.get('/fhir/patient/:id', authenticateToken, async (req: AuthenticatedRequ
       return;
     }
     if (req.user!.role === 'DOCTOR') {
-      const consent = await prisma.consentRecord.findFirst({
+      const consent = await db.consentRecord.findFirst({
         where: { patientId: patient.userId, doctorId: req.user!.id, status: 'ACTIVE' },
       });
       if (!consent) {
@@ -48,10 +48,10 @@ router.get('/fhir/patient/:id', authenticateToken, async (req: AuthenticatedRequ
     }
 
     const [consultations, prescriptions, reports, vaccinations] = await Promise.all([
-      prisma.consultation.findMany({ where: { patientId: patient.id }, take: 20 }),
-      prisma.prescription.findMany({ where: { patientId: patient.id }, include: { items: true }, take: 20 }),
-      prisma.diagnosticReport.findMany({ where: { patientId: patient.id }, include: { results: true }, take: 20 }),
-      prisma.vaccinationRecord.findMany({ where: { userId: patient.userId }, take: 20 }),
+      db.consultation.findMany({ where: { patientId: patient.id }, take: 20 }),
+      db.prescription.findMany({ where: { patientId: patient.id }, include: { items: true }, take: 20 }),
+      db.diagnosticReport.findMany({ where: { patientId: patient.id }, include: { results: true }, take: 20 }),
+      db.vaccinationRecord.findMany({ where: { userId: patient.userId }, take: 20 }),
     ]);
 
     const entries: any[] = [
@@ -78,7 +78,7 @@ router.get('/fhir/patient/:id', authenticateToken, async (req: AuthenticatedRequ
         },
       })),
       ...prescriptions.flatMap((rx) =>
-        rx.items.map((item) => ({
+        rx.items.map((item: any) => ({
           resource: {
             resourceType: 'MedicationRequest',
             id: item.id,

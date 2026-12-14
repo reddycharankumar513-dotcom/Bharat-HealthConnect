@@ -3,7 +3,7 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import { v4 as uuidv4 } from 'uuid';
-import { prisma } from '../db.js';
+import { db } from '../db.js';
 import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 import { SPECIALIST_AGENTS } from '../ai/agentRegistry.js';
 import { getModelConfigurations } from '../ai/providerRegistry.js';
@@ -69,7 +69,7 @@ const SUPPORTED_DISCLAIMER =
 
 router.get('/assistant/sessions', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const sessions = await prisma.aIHealthSession.findMany({
+    const sessions = await db.aIHealthSession.findMany({
       where: { userId: req.user!.id },
       include: { messages: { orderBy: { createdAt: 'asc' } } },
       orderBy: { updatedAt: 'desc' },
@@ -85,9 +85,9 @@ router.get('/assistant/sessions', authenticateToken, async (req: AuthenticatedRe
 router.post('/assistant/session', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { language, consentHistoryUsed, ageYears, symptomDuration, severity } = req.body;
-    const patient = await prisma.patientProfile.findUnique({ where: { userId: req.user!.id } });
+    const patient = await db.patientProfile.findUnique({ where: { userId: req.user!.id } });
 
-    const session = await prisma.aIHealthSession.create({
+    const session = await db.aIHealthSession.create({
       data: {
         userId: req.user!.id,
         patientId: consentHistoryUsed && patient ? patient.id : null,
@@ -116,14 +116,14 @@ router.post('/assistant/message', authenticateToken, async (req: AuthenticatedRe
       return;
     }
 
-    const patient = await prisma.patientProfile.findUnique({ where: { userId: req.user!.id } });
+    const patient = await db.patientProfile.findUnique({ where: { userId: req.user!.id } });
 
     let session = sessionId
-      ? await prisma.aIHealthSession.findUnique({ where: { id: sessionId } })
+      ? await db.aIHealthSession.findUnique({ where: { id: sessionId } })
       : null;
 
     if (!session || session.userId !== req.user!.id) {
-      session = await prisma.aIHealthSession.create({
+      session = await db.aIHealthSession.create({
         data: {
           userId: req.user!.id,
           patientId: consentHistoryUsed && patient ? patient.id : null,
@@ -137,7 +137,7 @@ router.post('/assistant/message', authenticateToken, async (req: AuthenticatedRe
     }
 
     // Store user message
-    await prisma.aIMessage.create({
+    await db.aIMessage.create({
       data: {
         sessionId: session.id,
         sender: 'USER',
@@ -157,12 +157,12 @@ router.post('/assistant/message', authenticateToken, async (req: AuthenticatedRe
         { label: 'Find Nearest 24x7 Trauma Hospital', path: '/hospitals' },
       ];
 
-      await prisma.aIHealthSession.update({
+      await db.aIHealthSession.update({
         where: { id: session.id },
         data: { isEmergencyFlagged: true, status: 'ESCALATED' },
       });
 
-      const assistantMsg = await prisma.aIMessage.create({
+      const assistantMsg = await db.aIMessage.create({
         data: {
           sessionId: session.id,
           sender: 'ASSISTANT',
@@ -187,7 +187,7 @@ router.post('/assistant/message', authenticateToken, async (req: AuthenticatedRe
     // 2. Consent-gated history lookup
     let historySummary = '';
     if (session.consentHistoryUsed && patient) {
-      const recentRecords = await prisma.medicalRecord.findMany({
+      const recentRecords = await db.medicalRecord.findMany({
         where: { patientId: patient.id },
         orderBy: { createdAt: 'desc' },
         take: 3,
@@ -259,7 +259,7 @@ router.post('/assistant/message', authenticateToken, async (req: AuthenticatedRe
 
     const finalReply = `${replyText}\n\n_${SUPPORTED_DISCLAIMER}_`;
 
-    const assistantMsg = await prisma.aIMessage.create({
+    const assistantMsg = await db.aIMessage.create({
       data: {
         sessionId: session.id,
         sender: 'ASSISTANT',
@@ -301,12 +301,12 @@ router.post('/vision/upload', authenticateToken, visionUpload.single('medicalIma
   }
 
   try {
-    const patient = await prisma.patientProfile.findUnique({ where: { userId: req.user!.id } });
+    const patient = await db.patientProfile.findUnique({ where: { userId: req.user!.id } });
     const isTooSmall = file.size < 4096;
     const qualityStatus = isTooSmall ? 'LOW_RESOLUTION' : 'VALIDATED';
     const hasValidatedModel = Boolean(process.env.CLINICAL_VISION_MODEL_URL);
 
-    const created = await prisma.$transaction(async (tx) => {
+    const created = await db.$transaction(async (tx) => {
       const img = await tx.medicalImage.create({
         data: {
           userId: req.user!.id,
@@ -364,7 +364,7 @@ router.get('/vision/images', authenticateToken, async (req: AuthenticatedRequest
       where.userId = req.user!.id;
     }
 
-    const images = await prisma.medicalImage.findMany({
+    const images = await db.medicalImage.findMany({
       where,
       include: { analyses: { orderBy: { createdAt: 'desc' } } },
       orderBy: { createdAt: 'desc' },
@@ -379,13 +379,13 @@ router.put('/vision/:id/review', authenticateToken, requireRole(['DOCTOR', 'CENT
   try {
     const { id } = req.params;
     const { clinicalNotes } = req.body;
-    const doctor = await prisma.doctorProfile.findUnique({ where: { userId: req.user!.id } });
+    const doctor = await db.doctorProfile.findUnique({ where: { userId: req.user!.id } });
     if (!doctor) {
       res.status(403).json({ success: false, message: 'Only registered clinicians can review medical images.' });
       return;
     }
 
-    const updated = await prisma.medicalImage.update({
+    const updated = await db.medicalImage.update({
       where: { id },
       data: {
         status: 'CLINICIAN_REVIEWED',
@@ -408,14 +408,14 @@ router.put('/vision/:id/review', authenticateToken, requireRole(['DOCTOR', 'CENT
 router.post('/report-analyzer', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { reportId, rawText, reportTitle } = req.body;
-    const patient = await prisma.patientProfile.findUnique({ where: { userId: req.user!.id } });
+    const patient = await db.patientProfile.findUnique({ where: { userId: req.user!.id } });
 
     const flags: Array<{ parameter: string; observed: string; unit: string; referenceRange: string; explanation: string; status: string }> = [];
     let resolvedTitle = reportTitle || 'Uploaded Clinical Lab Panel';
     let unparsedWarning = '';
 
     if (reportId) {
-      const rep = await prisma.diagnosticReport.findUnique({
+      const rep = await db.diagnosticReport.findUnique({
         where: { id: reportId },
         include: { results: true },
       });
@@ -477,7 +477,7 @@ router.post('/report-analyzer', authenticateToken, async (req: AuthenticatedRequ
         ? `Analyzed ${flags.length} lab parameter(s) from "${resolvedTitle}" with verified units and reference ranges. ${flags.filter((f) => ['HIGH', 'LOW', 'CRITICAL'].includes(f.status)).length} parameter(s) flagged outside reference limits.`
         : unparsedWarning;
 
-    const record = await prisma.reportAnalysis.create({
+    const record = await db.reportAnalysis.create({
       data: {
         userId: req.user!.id,
         patientId: patient?.id || null,
@@ -534,7 +534,7 @@ router.get('/modules/:moduleKey', authenticateToken, async (req: AuthenticatedRe
 
     switch (moduleKey) {
       case 'doctor-recommendation': {
-        const doctors = await prisma.doctorProfile.findMany({
+        const doctors = await db.doctorProfile.findMany({
           where: { verified: true },
           include: { user: { select: { fullName: true } }, hospital: { select: { name: true, city: true } } },
           orderBy: { rating: 'desc' },
@@ -544,7 +544,7 @@ router.get('/modules/:moduleKey', authenticateToken, async (req: AuthenticatedRe
         return;
       }
       case 'medicine-info': {
-        const meds = await prisma.medicine.findMany({
+        const meds = await db.medicine.findMany({
           where: q && typeof q === 'string' ? { OR: [{ name: { contains: q } }, { genericName: { contains: q } }] } : {},
           select: { id: true, name: true, genericName: true, category: true, dosageForm: true, strength: true, storageCondition: true, requiresPrescription: true, description: true },
           take: 10,
@@ -553,7 +553,7 @@ router.get('/modules/:moduleKey', authenticateToken, async (req: AuthenticatedRe
         return;
       }
       case 'pharmacy-demand-forecast': {
-        const inventories = await prisma.inventory.findMany({
+        const inventories = await db.inventory.findMany({
           include: { medicine: { select: { name: true, suggestedReorderQty: true } }, pharmacy: { select: { name: true } } },
           take: 25,
         });
@@ -574,7 +574,7 @@ router.get('/modules/:moduleKey', authenticateToken, async (req: AuthenticatedRe
         return;
       }
       case 'bed-demand-prediction': {
-        const beds = await prisma.bed.findMany({ select: { status: true, bedCategory: true } });
+        const beds = await db.bed.findMany({ select: { status: true, bedCategory: true } });
         const byCat: Record<string, { total: number; occupied: number; available: number }> = {};
         for (const b of beds) {
           if (!byCat[b.bedCategory]) byCat[b.bedCategory] = { total: 0, occupied: 0, available: 0 };
@@ -596,8 +596,8 @@ router.get('/modules/:moduleKey', authenticateToken, async (req: AuthenticatedRe
       }
       case 'admission-forecast': {
         const [totalAdmissions, activeQueues] = await Promise.all([
-          prisma.admission.count({ where: { admissionStatus: 'ADMITTED' } }),
-          prisma.queueToken.count({ where: { status: { in: ['WAITING', 'IN_CONSULTATION'] } } }),
+          db.admission.count({ where: { admissionStatus: 'ADMITTED' } }),
+          db.queueToken.count({ where: { status: { in: ['WAITING', 'IN_CONSULTATION'] } } }),
         ]);
         res.json({
           success: true,
@@ -610,9 +610,9 @@ router.get('/modules/:moduleKey', authenticateToken, async (req: AuthenticatedRe
       }
       case 'resource-analytics': {
         const [surgeries, ots, attendance] = await Promise.all([
-          prisma.surgerySchedule.count(),
-          prisma.operationTheatre.count(),
-          prisma.staffAttendance.count({ where: { status: 'ON_DUTY' } }),
+          db.surgerySchedule.count(),
+          db.operationTheatre.count(),
+          db.staffAttendance.count({ where: { status: 'ON_DUTY' } }),
         ]);
         res.json({
           success: true,
@@ -625,7 +625,7 @@ router.get('/modules/:moduleKey', authenticateToken, async (req: AuthenticatedRe
       }
       case 'public-health-trends': {
         // Strictly de-identified aggregate counts (Zero PII)
-        const appointments = await prisma.appointment.findMany({ select: { symptoms: true }, take: 200 });
+        const appointments = await db.appointment.findMany({ select: { symptoms: true }, take: 200 });
         const buckets: Record<string, number> = {
           Respiratory_Fever: 0,
           Cardiac_Hypertension: 0,
@@ -674,7 +674,7 @@ router.get('/models', authenticateToken, async (_req, res: Response): Promise<vo
 });
 
 router.get('/conversations', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  const conversations = await prisma.aIConversation.findMany({
+  const conversations = await db.aIConversation.findMany({
     where: { userId: req.user!.id, status: { not: 'DELETED' } },
     include: { messages: { orderBy: { createdAt: 'asc' } } },
     orderBy: { updatedAt: 'desc' },
@@ -685,7 +685,7 @@ router.get('/conversations', authenticateToken, async (req: AuthenticatedRequest
 
 router.post('/conversations', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const { title, language } = req.body;
-  const conv = await prisma.aIConversation.create({
+  const conv = await db.aIConversation.create({
     data: {
       userId: req.user!.id,
       userRole: req.user!.role,
@@ -699,7 +699,7 @@ router.post('/conversations', authenticateToken, async (req: AuthenticatedReques
 });
 
 router.delete('/conversations/:id', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  await prisma.aIConversation.updateMany({
+  await db.aIConversation.updateMany({
     where: { id: req.params.id, userId: req.user!.id },
     data: { status: 'DELETED' },
   });
@@ -767,7 +767,7 @@ router.post('/orchestrator/stream', authenticateToken, async (req: Authenticated
 
 // Pending & Past Approvals
 router.get('/approvals', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  const approvals = await prisma.aIApproval.findMany({
+  const approvals = await db.aIApproval.findMany({
     where: { userId: req.user!.id },
     orderBy: { createdAt: 'desc' },
     take: 25,
@@ -779,7 +779,7 @@ router.post('/approvals/:id/decide', authenticateToken, async (req: Authenticate
   try {
     const { decision } = req.body;
     if (decision === 'REJECT') {
-      const rejected = await prisma.aIApproval.updateMany({
+      const rejected = await db.aIApproval.updateMany({
         where: { id: req.params.id, userId: req.user!.id, status: 'PENDING' },
         data: { status: 'REJECTED', decidedAt: new Date() },
       });
@@ -797,8 +797,8 @@ router.post('/approvals/:id/decide', authenticateToken, async (req: Authenticate
 // AI Consent & Privacy Settings
 router.get('/consents', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const scopes = ['SYMPTOM_HISTORY', 'MEDICAL_RECORDS', 'REPORT_ANALYSIS', 'EMERGENCY_SHARE', 'VOICE_TRANSCRIPTION'];
-  const existing = await prisma.aIConsentRecord.findMany({ where: { userId: req.user!.id } });
-  const map = new Map(existing.map((e) => [e.scope, e]));
+  const existing = await db.aIConsentRecord.findMany({ where: { userId: req.user!.id } });
+  const map = new Map<string, any>(existing.map((e: any) => [e.scope, e]));
   const consents = scopes.map((scope) => ({
     scope,
     granted: map.get(scope)?.granted ?? false,
@@ -809,7 +809,7 @@ router.get('/consents', authenticateToken, async (req: AuthenticatedRequest, res
 
 router.put('/consents', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const { scope, granted, retentionDays } = req.body;
-  const rec = await prisma.aIConsentRecord.upsert({
+  const rec = await db.aIConsentRecord.upsert({
     where: { userId_scope: { userId: req.user!.id, scope } },
     update: {
       granted: Boolean(granted),
@@ -830,7 +830,7 @@ router.put('/consents', authenticateToken, async (req: AuthenticatedRequest, res
 // Feedback Logging
 router.post('/feedback', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const { conversationId, messageId, rating, helpful, comment } = req.body;
-  const fb = await prisma.aIUserFeedback.create({
+  const fb = await db.aIUserFeedback.create({
     data: {
       conversationId,
       messageId: messageId || null,
@@ -846,14 +846,14 @@ router.post('/feedback', authenticateToken, async (req: AuthenticatedRequest, re
 // Monitoring & Clinical Evaluation Dashboard (Role-restricted to Admins & Hospital Ops)
 router.get('/monitoring', authenticateToken, requireRole(['CENTRAL_ADMIN', 'HOSPITAL_ADMIN']), async (_req, res: Response): Promise<void> => {
   const [totalWorkflows, totalExecutions, failedExecutions, escalations, toolCalls, usage, feedback, recentToolAudit] = await Promise.all([
-    prisma.aIWorkflowRun.count(),
-    prisma.aIAgentExecution.count(),
-    prisma.aIAgentExecution.count({ where: { status: { in: ['FAILED', 'TIMED_OUT'] } } }),
-    prisma.aIConversationMessage.count({ where: { redFlagTriggered: true } }),
-    prisma.aIAgentToolCall.count(),
-    prisma.aIUsageRecord.findMany({ take: 100, orderBy: { createdAt: 'desc' } }),
-    prisma.aIUserFeedback.findMany({ take: 50, orderBy: { createdAt: 'desc' } }),
-    prisma.aIAgentToolCall.findMany({ take: 15, orderBy: { createdAt: 'desc' } }),
+    db.aIWorkflowRun.count(),
+    db.aIAgentExecution.count(),
+    db.aIAgentExecution.count({ where: { status: { in: ['FAILED', 'TIMED_OUT'] } } }),
+    db.aIConversationMessage.count({ where: { redFlagTriggered: true } }),
+    db.aIAgentToolCall.count(),
+    db.aIUsageRecord.findMany({ take: 100, orderBy: { createdAt: 'desc' } }),
+    db.aIUserFeedback.findMany({ take: 50, orderBy: { createdAt: 'desc' } }),
+    db.aIAgentToolCall.findMany({ take: 15, orderBy: { createdAt: 'desc' } }),
   ]);
 
   const successRate = totalExecutions > 0 ? Math.round(((totalExecutions - failedExecutions) / totalExecutions) * 1000) / 10 : 100;
