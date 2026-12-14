@@ -2,6 +2,8 @@ import { db } from '../db.js';
 import { AuthUser } from '../middleware/auth.js';
 import { SecureTools } from './secureTools.js';
 import { AgentStepDefinition, runMultiAgentWorkflow, WorkflowStepOutcome } from './workflowEngine.js';
+import { generateUnifiedCompletion } from './llmGateway.js';
+import { searchMedicalEvidence } from './medicalSearch.js';
 
 const EMERGENCY_PATTERNS = [
   /chest pain/i,
@@ -488,17 +490,31 @@ export async function orchestrateUserRequest(req: OrchestratorRequest, onProgres
       });
     }
 
-    // Add RAG Knowledge & Multilingual framing step
+    // Add RAG Knowledge, SearchApi.io evidence & Multilingual framing step
     steps.push({
       agentId: 'AGENT_PATIENT_ASSISTANT',
       stepName: 'RAG_KNOWLEDGE_GROUNDING',
       capability: 'EMBEDDINGS_RAG',
       run: async (ctx) => {
         const res = await SecureTools.searchKnowledgeSources(ctx, msgText);
+        let webEvidence: any[] = [];
+        if (process.env.SEARCH_API_KEY && !process.env.NODE_TEST_CONTEXT && (isSymptomOrDoctorIntent || isReportIntent || isPharmacyIntent)) {
+          const sr = await searchMedicalEvidence(msgText, 3);
+          webEvidence = sr.results.map((r) => ({
+            id: r.url,
+            title: r.title,
+            category: r.isOfficialHealthSource ? 'Official Health Guideline' : 'Medical Reference',
+            publisher: r.sourceDomain,
+            url: r.url,
+            publishedDate: r.publishedDate,
+            summary: r.snippet,
+          }));
+        }
+        const combinedSources = [...(res.data || []), ...webEvidence];
         return {
           dataSource: 'GENERAL_CLINICAL_GUIDANCE',
-          summary: `Grounded with ${(res.data || []).length} clinical guideline source(s).`,
-          structuredOutput: { sources: res.data || [] },
+          summary: `Grounded with ${combinedSources.length} verified clinical guideline & reference source(s).`,
+          structuredOutput: { sources: combinedSources },
         };
       },
     });
@@ -530,7 +546,47 @@ export async function orchestrateUserRequest(req: OrchestratorRequest, onProgres
     .filter((o) => o.agentId !== 'AGENT_PATIENT_ASSISTANT' || outcomes.length === 1)
     .map((o) => `**[${o.agentName}]** (${o.dataSource.replace(/_/g, ' ')}):\n${o.summary}`);
 
-  const aggregatedContent = `${prefix}${bodyLines.join('\n\n')}\n\n_${SAFETY_FOOTER}_`;
+  let synthesizedNarrative = '';
+  let providerInfo: { providerUsed: string; modelUsed: string } | null = null;
+  const containsPhi = Boolean(req.reportId || req.rawReportText || req.imageId || dataSource === 'LIVE_PLATFORM_DATA');
+
+  // Enhance non-emergency responses using Gemini (Primary) or configured fallback providers without delaying emergency triage
+  if (!redFlag && !process.env.NODE_TEST_CONTEXT && (process.env.GEMINI_API_KEY || process.env.OPENAI_API_KEY || process.env.ANTHROPIC_API_KEY || process.env.GROQ_API_KEY)) {
+    const contextDigest = outcomes
+      .map((o) => `- ${o.agentName}: ${o.summary}`)
+      .join('\n')
+      .slice(0, 1800);
+    const llmOut = await generateUnifiedCompletion({
+      systemPrompt:
+        'You are Bharat HealthConnect Multi-Agent Clinical Assistant. Respond clearly and safely in the user requested language. Never provide definitive diagnoses, never prescribe or change medications, and clearly state limitations. Always advise consulting a licensed clinician for symptoms or lab findings.',
+      prompt: `Language code: ${language}\nRole: ${req.user.role}\nUser request summary: ${msgText.slice(0, 400)}\nVerified agent outputs:\n${contextDigest}`,
+      containsPhi,
+      maxTokens: 450,
+      onTokenChunk: onProgress ? (token) => onProgress({ type: 'token', token }) : undefined,
+    });
+    if (llmOut.ok && llmOut.text) {
+      synthesizedNarrative = `\n\n**AI Clinical Guidance (${llmOut.providerUsed.toUpperCase()} / ${llmOut.modelUsed})**:\n${llmOut.text}`;
+      providerInfo = { providerUsed: llmOut.providerUsed, modelUsed: llmOut.modelUsed };
+      await db.aIUsageRecord
+        .create({
+          data: {
+            workflowRunId,
+            userId: req.user.id,
+            userRole: req.user.role,
+            agentId: 'AGENT_PATIENT_ASSISTANT',
+            capability: containsPhi ? 'MEDICAL_REPORT' : 'GENERAL_CONVERSATION',
+            promptTokens: llmOut.promptTokens,
+            completionTokens: llmOut.completionTokens,
+            estimatedCostUsd: llmOut.estimatedCostUsd,
+            latencyMs: llmOut.latencyMs,
+            providerUsed: `${llmOut.providerUsed}:${llmOut.modelUsed}`,
+          },
+        })
+        .catch(() => {});
+    }
+  }
+
+  const aggregatedContent = `${prefix}${bodyLines.join('\n\n')}${synthesizedNarrative}\n\n_${SAFETY_FOOTER}_`;
 
   const assistantMessage = await db.aIConversationMessage.create({
     data: {
@@ -540,7 +596,11 @@ export async function orchestrateUserRequest(req: OrchestratorRequest, onProgres
       agentName: outcomes.map((o) => o.agentName).join(', '),
       dataSource,
       content: aggregatedContent,
-      cardsJson: JSON.stringify({ workflowRunId, agents: outcomes.map((o: WorkflowStepOutcome) => ({ id: o.agentId, name: o.agentName, status: o.status, durationMs: o.durationMs, dataSource: o.dataSource })) }),
+      cardsJson: JSON.stringify({
+        workflowRunId,
+        providerInfo,
+        agents: outcomes.map((o: WorkflowStepOutcome) => ({ id: o.agentId, name: o.agentName, status: o.status, durationMs: o.durationMs, dataSource: o.dataSource })),
+      }),
       sourcesJson: JSON.stringify(ragSources),
       redFlagTriggered: redFlag,
     },

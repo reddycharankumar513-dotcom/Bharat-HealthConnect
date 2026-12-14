@@ -52,8 +52,9 @@ Bharat HealthConnect is a centralized digital healthcare platform that unifies p
 |---|---|
 | **Frontend** | React 19, TypeScript, Vite, Tailwind CSS, Lucide React, Recharts |
 | **Backend API** | Node.js, Express.js, TypeScript |
-| **Database** | Google Cloud Firestore (Firebase Admin SDK + Atomic Transactions) |
+| **Database** | Google Cloud Firestore — Named DB (`FIREBASE_DATABASE_ID`) via Firebase Admin SDK + Atomic Transactions |
 | **Authentication** | Firebase Authentication (Email/Password & Google Sign-In) + Session JWT & Role-Based Access Control (RBAC) |
+| **AI & Search** | Multi-Provider Gateway (Google Gemini Primary + OpenAI, Anthropic Claude & Groq Fallbacks) + SearchApi.io Clinical Grounding |
 | **Storage** | Private Firebase Cloud Storage (deny-by-default rules, authenticated streaming) |
 | **Testing** | Node.js Test Runner (`node:test`, `node:assert`) with automated integration suite |
 

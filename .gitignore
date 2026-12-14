@@ -26,6 +26,10 @@ dist-ssr
 .vercel
 .env*
 datasets/
+*service-account*.json
+*firebase-adminsdk*.json
+firebase-credentials*.json
+firebase-debug*.log
 !.env.example
 
 .vercel

@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { Response } from 'express';
 import { db } from '../db.js';
+import { getServerMapsApiKey } from '../config/env.js';
 import {
   clearFirestoreLiveLocation,
   getFirebaseStatus,
@@ -87,7 +88,7 @@ export async function calculateEtaMinutes(
   const fallbackKm = haversineKm(originLat, originLng, destLat, destLng);
   const fallbackEta = Math.max(3, Math.ceil((fallbackKm / 32) * 60));
 
-  const apiKey = process.env.GOOGLE_MAPS_SERVER_API_KEY?.trim();
+  const apiKey = getServerMapsApiKey();
   if (!apiKey) {
     return { distanceKm: fallbackKm, etaMinutes: fallbackEta, etaSource: 'HAVERSINE_ESTIMATE' };
   }

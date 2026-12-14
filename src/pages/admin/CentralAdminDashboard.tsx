@@ -122,6 +122,10 @@ export const CentralAdminDashboard: React.FC = () => {
             <FileCheck2 className="w-4 h-4" />
             <span>Pending Verifications ({stats?.pendingProviders ?? 0})</span>
           </Link>
+          <Link to="/admin/integrations" className="px-4 py-2.5 bg-teal-600 hover:bg-teal-500 text-white font-bold text-xs rounded-xl flex items-center gap-1.5">
+            <Server className="w-4 h-4" />
+            <span>API &amp; Integrations</span>
+          </Link>
           <Link to="/admin/audit" className="px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white font-semibold text-xs rounded-xl flex items-center gap-1.5">
             <Lock className="w-4 h-4" />
             <span>Security Audits</span>

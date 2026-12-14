@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Hospital } from '../../types';
+import { api } from '../../services/api';
 import { 
   MapPin, 
   Navigation, 
@@ -35,6 +36,31 @@ export const GoogleMapPlaceholder: React.FC<GoogleMapPlaceholderProps> = ({
 
   const [viewMode, setViewMode] = useState<'map' | 'split'>('split');
   const [activeCity, setActiveCity] = useState<string>('All');
+  const [facilityType, setFacilityType] = useState<'HOSPITAL' | 'PHARMACY' | 'LAB' | 'BLOOD_BANK'>('HOSPITAL');
+  const [nearbyItems, setNearbyItems] = useState<any[]>([]);
+  const [gpsCoords, setGpsCoords] = useState<{ lat: number; lng: number } | null>(null);
+
+  useEffect(() => {
+    const query = new URLSearchParams({ type: facilityType });
+    if (activeCity !== 'All') query.set('city', activeCity);
+    if (gpsCoords) {
+      query.set('lat', String(gpsCoords.lat));
+      query.set('lng', String(gpsCoords.lng));
+    }
+    api.get(`/hospital/discover-nearby?${query.toString()}`).then((res: any) => {
+      if (res.success && Array.isArray(res.facilities)) {
+        setNearbyItems(res.facilities);
+      }
+    }).catch(() => {});
+  }, [facilityType, activeCity, gpsCoords]);
+
+  const requestGps = () => {
+    if (!navigator?.geolocation) return;
+    navigator.geolocation.getCurrentPosition(
+      (pos) => setGpsCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+      () => {}
+    );
+  };
 
   const filteredHospitals = activeCity === 'All' 
     ? hospitals 
@@ -76,6 +102,32 @@ export const GoogleMapPlaceholder: React.FC<GoogleMapPlaceholderProps> = ({
 
         {/* Controls */}
         <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={requestGps}
+            className="px-2.5 py-1 rounded-lg border border-teal-200 bg-teal-50 text-teal-700 text-xs font-semibold hover:bg-teal-100"
+          >
+            {gpsCoords ? 'GPS Active' : 'Use My GPS'}
+          </button>
+          <div className="flex items-center bg-white border border-slate-200 rounded-lg p-0.5 text-xs">
+            {([
+              { id: 'HOSPITAL', label: 'Hospitals' },
+              { id: 'PHARMACY', label: 'Pharmacies' },
+              { id: 'LAB', label: 'Labs' },
+              { id: 'BLOOD_BANK', label: 'Blood Banks' },
+            ] as const).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setFacilityType(t.id)}
+                className={`px-2 py-1 rounded-md transition-colors ${
+                  facilityType === t.id ? 'bg-slate-900 text-white font-semibold' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
           {/* City Selector */}
           <div className="flex items-center bg-white border border-slate-200 rounded-lg p-0.5 text-xs">
             {cities.slice(0, 5).map(c => (
@@ -147,13 +199,37 @@ export const GoogleMapPlaceholder: React.FC<GoogleMapPlaceholderProps> = ({
             </div>
           </div>
 
-          {import.meta.env.VITE_GOOGLE_MAPS_API_KEY && selected && (
+          {import.meta.env.VITE_GOOGLE_MAPS_API_KEY && (selected || nearbyItems[0]) && (
             <iframe
               title="Google Maps Facility View"
               className="relative z-10 w-full h-72 rounded-xl border border-slate-700 my-3"
               loading="lazy"
-              src={`https://www.google.com/maps/embed/v1/place?key=${import.meta.env.VITE_GOOGLE_MAPS_API_KEY}&q=${encodeURIComponent(selected.name + ', ' + selected.city)}`}
+              src={`https://www.google.com/maps/embed/v1/place?key=${import.meta.env.VITE_GOOGLE_MAPS_API_KEY}&q=${encodeURIComponent(
+                facilityType === 'HOSPITAL' && selected
+                  ? `${selected.name}, ${selected.city}`
+                  : `${nearbyItems[0]?.name || ''}, ${nearbyItems[0]?.city || ''}`
+              )}`}
             />
+          )}
+
+          {facilityType !== 'HOSPITAL' && nearbyItems.length > 0 && (
+            <div className="relative z-10 grid grid-cols-1 sm:grid-cols-2 gap-2.5 my-2">
+              {nearbyItems.slice(0, 4).map((f) => (
+                <a
+                  key={f.id}
+                  href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${f.name}, ${f.address || ''}, ${f.city}`)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="p-3 rounded-xl bg-slate-800/90 border border-slate-700 text-white hover:border-teal-400 transition-colors text-xs"
+                >
+                  <div className="font-bold flex items-center justify-between gap-2">
+                    <span className="truncate">{f.name}</span>
+                    {f.distanceKm != null && <span className="text-[10px] text-cyan-300 font-mono shrink-0">{f.distanceKm} km</span>}
+                  </div>
+                  <div className="text-[11px] text-slate-300 mt-0.5 truncate">{f.city} • {f.phone}</div>
+                </a>
+              ))}
+            </div>
           )}
 
           {/* Interactive Hospital Pins Distributed on Canvas */}

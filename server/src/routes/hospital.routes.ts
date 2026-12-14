@@ -1,6 +1,7 @@
 import { Router, Response } from 'express';
 import { db } from '../db.js';
 import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
+import { discoverNearbyFacilities } from '../services/mapsService.js';
 
 const router = Router();
 
@@ -42,6 +43,21 @@ router.get('/directory', async (req, res): Promise<void> => {
     res.json({ success: true, hospitals });
   } catch (error) {
     res.status(500).json({ success: false, message: 'Failed to load hospital directory.' });
+  }
+});
+
+// Unified Google Maps & Firestore nearby discovery across hospitals, pharmacies, diagnostic labs, and blood banks
+router.get('/discover-nearby', async (req, res): Promise<void> => {
+  try {
+    const lat = req.query.lat != null ? Number(req.query.lat) : undefined;
+    const lng = req.query.lng != null ? Number(req.query.lng) : undefined;
+    const type = (String(req.query.type || 'ALL').toUpperCase()) as 'ALL' | 'HOSPITAL' | 'PHARMACY' | 'LAB' | 'BLOOD_BANK';
+    const city = req.query.city ? String(req.query.city) : undefined;
+    const limit = req.query.limit != null ? Number(req.query.limit) : 24;
+    const result = await discoverNearbyFacilities({ lat, lng, type, city, limit });
+    res.json({ success: true, ...result });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Failed to discover nearby healthcare facilities.' });
   }
 });
 

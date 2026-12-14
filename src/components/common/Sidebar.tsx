@@ -28,7 +28,8 @@ import {
   Sparkles,
   Siren,
   Droplets,
-  ClipboardList
+  ClipboardList,
+  KeyRound
 } from 'lucide-react';
 
 interface NavItem {
@@ -176,6 +177,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ className = '' }) => {
       { label: 'Hospital Beds Network', path: '/hospital/beds', icon: <BedDouble className="w-4 h-4" /> },
       { label: 'Provider Verifications', path: '/admin/verifications', icon: <FileCheck2 className="w-4 h-4" />, count: pendingVerifs },
       { label: 'Audit & Security Logs', path: '/admin/audit', icon: <ShieldCheck className="w-4 h-4" /> },
+      { label: 'API & Integrations', path: '/admin/integrations', icon: <KeyRound className="w-4 h-4" /> },
       { label: 'AI Intelligence (9 Modules)', path: '/admin/ai-insights', icon: <Sparkles className="w-4 h-4" /> },
       { label: 'Predictive Analytics', path: '/analytics', icon: <HeartPulse className="w-4 h-4" /> },
       { label: 'Medical Computer Vision', path: '/vision', icon: <FlaskConical className="w-4 h-4" /> },

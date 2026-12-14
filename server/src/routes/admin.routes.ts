@@ -1,7 +1,19 @@
 import { Router, Response } from 'express';
+import { z } from 'zod';
 import { db } from '../db.js';
 import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 import { ROLE_MATRIX } from '../config/rbac.js';
+import { getEnvValidationStatus, maskSecret } from '../config/env.js';
+import {
+  AIProviderId,
+  fetchVerifiedProviderModels,
+  getBudgetUsageSummary,
+  getProviderTelemetrySanitized,
+  updateGatewaySettings,
+} from '../ai/llmGateway.js';
+import { getSearchTelemetrySanitized, testSearchConnection } from '../ai/medicalSearch.js';
+import { getMapsTelemetrySanitized, testMapsConnection } from '../services/mapsService.js';
+import { getFirebaseDiagnostics, getFirestoreDb } from '../services/firebaseAdmin.js';
 
 const router = Router();
 
@@ -280,6 +292,157 @@ router.get('/stats', authenticateToken, requireRole(['CENTRAL_ADMIN']), async (_
     });
   } catch (error) {
     res.status(500).json({ success: false, message: 'Failed to fetch platform metrics.' });
+  }
+});
+
+// ==========================================
+// API & INTEGRATION MANAGEMENT (SUPER ADMIN)
+// ==========================================
+
+router.get('/integrations', authenticateToken, requireRole(['CENTRAL_ADMIN']), async (_req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const [aiGateway, budget, firebaseDiag] = await Promise.all([
+      Promise.resolve(getProviderTelemetrySanitized()),
+      getBudgetUsageSummary(),
+      Promise.resolve(getFirebaseDiagnostics()),
+    ]);
+
+    const searchTelemetry = getSearchTelemetrySanitized();
+    const mapsTelemetry = getMapsTelemetrySanitized();
+    const firebaseProvider = {
+      id: 'firebase',
+      name: `Firebase Cloud Firestore (${firebaseDiag.databaseId})`,
+      envVar: 'FIREBASE_PROJECT_ID / FIREBASE_DATABASE_ID',
+      configured: firebaseDiag.configured,
+      maskedKey: firebaseDiag.projectId ? `${firebaseDiag.projectId}` : 'NOT_CONFIGURED',
+      connectionStatus: firebaseDiag.configured ? 'CONNECTED' : 'MEMORY_FALLBACK',
+      verifiedModels: [firebaseDiag.databaseId || '(default)'],
+      selectedModel: firebaseDiag.databaseId || '(default)',
+      requestCount: 0,
+      errorCount: firebaseDiag.initError ? 1 : 0,
+      totalTokens: 0,
+      estimatedCostUsd: 0,
+      avgLatencyMs: 0,
+      lastSuccessAt: firebaseDiag.configured ? new Date().toISOString() : null,
+      lastError: firebaseDiag.initError || null,
+    };
+
+    const abdmProvider = {
+      id: 'abdm',
+      name: 'ABDM / NHCX Interoperability Gateway',
+      envVar: 'ABDM_CLIENT_ID / NHCX_API_KEY',
+      configured: Boolean(process.env.ABDM_CLIENT_ID && process.env.NHCX_API_KEY),
+      maskedKey: maskSecret(process.env.ABDM_CLIENT_ID),
+      connectionStatus: process.env.ABDM_CLIENT_ID ? 'SANDBOX_CONFIGURED' : 'AWAITING_EXTERNAL_APPROVAL',
+      verifiedModels: ['HL7-FHIR-R4'],
+      selectedModel: 'HL7-FHIR-R4',
+      requestCount: 0,
+      errorCount: 0,
+      totalTokens: 0,
+      estimatedCostUsd: 0,
+      avgLatencyMs: 0,
+      lastSuccessAt: null,
+      lastError: null,
+    };
+
+    res.json({
+      success: true,
+      envValidation: getEnvValidationStatus(),
+      settings: aiGateway.settings,
+      budget,
+      providers: [...aiGateway.providers, searchTelemetry, mapsTelemetry, firebaseProvider, abdmProvider],
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err?.message || 'Failed to inspect API integrations.' });
+  }
+});
+
+const IntegrationConfigPatchSchema = z.object({
+  primaryProvider: z.enum(['gemini', 'openai', 'anthropic', 'groq']).optional(),
+  fallbackProviders: z.array(z.enum(['gemini', 'openai', 'anthropic', 'groq'])).optional(),
+  allowPhiFallbackTransfer: z.boolean().optional(),
+  dailyTokenBudget: z.number().int().min(1000).max(10_000_000).optional(),
+  monthlyTokenBudget: z.number().int().min(10_000).max(500_000_000).optional(),
+  modelOverrides: z.record(z.string(), z.string()).optional(),
+});
+
+router.put('/integrations/config', authenticateToken, requireRole(['CENTRAL_ADMIN']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const parsed = IntegrationConfigPatchSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ success: false, message: 'Invalid integration configuration', issues: parsed.error.issues });
+      return;
+    }
+
+    const updated = updateGatewaySettings(parsed.data as any);
+    await db.auditLog.create({
+      data: {
+        userId: req.user!.id,
+        userRole: req.user!.role,
+        action: 'UPDATE_AI_INTEGRATION_CONFIG',
+        resource: 'ApiIntegrations',
+        resourceId: updated.primaryProvider,
+        details: JSON.stringify({
+          primaryProvider: updated.primaryProvider,
+          fallbackProviders: updated.fallbackProviders,
+          allowPhiFallbackTransfer: updated.allowPhiFallbackTransfer,
+          dailyTokenBudget: updated.dailyTokenBudget,
+          monthlyTokenBudget: updated.monthlyTokenBudget,
+        }),
+      },
+    });
+
+    res.json({ success: true, settings: updated });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err?.message || 'Failed to update API integration config.' });
+  }
+});
+
+router.post('/integrations/:provider/test', authenticateToken, requireRole(['CENTRAL_ADMIN']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const provider = String(req.params.provider).toLowerCase();
+    let testResult: any;
+
+    if (provider === 'gemini' || provider === 'openai' || provider === 'anthropic' || provider === 'groq') {
+      testResult = await fetchVerifiedProviderModels(provider as AIProviderId, true);
+    } else if (provider === 'search') {
+      testResult = await testSearchConnection();
+    } else if (provider === 'google_maps') {
+      testResult = await testMapsConnection();
+    } else if (provider === 'firebase') {
+      const diag = getFirebaseDiagnostics();
+      const fsDb = getFirestoreDb();
+      let liveReadOk = false;
+      if (fsDb) {
+        await fsDb.collection('users').limit(1).get();
+        liveReadOk = true;
+      }
+      testResult = {
+        ok: diag.configured && liveReadOk,
+        provider: `Firebase Firestore (${diag.databaseId})`,
+        configured: diag.configured,
+        mode: diag.mode,
+        error: diag.initError || (liveReadOk ? undefined : 'Firestore live ping unavailable'),
+      };
+    } else {
+      res.status(404).json({ success: false, message: `Unknown integration provider: ${provider}` });
+      return;
+    }
+
+    await db.auditLog.create({
+      data: {
+        userId: req.user!.id,
+        userRole: req.user!.role,
+        action: 'TEST_API_INTEGRATION',
+        resource: 'ApiIntegrations',
+        resourceId: provider,
+        details: JSON.stringify({ ok: testResult.ok, latencyMs: testResult.latencyMs || 0 }),
+      },
+    });
+
+    res.json({ success: true, provider, testResult });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err?.message || 'Integration test failed.' });
   }
 });
 

@@ -21,57 +21,71 @@ export interface ProviderCapabilityStatus {
 export function getModelConfigurations(): ProviderCapabilityStatus[] {
   const geminiSet = Boolean(process.env.GEMINI_API_KEY);
   const openAiSet = Boolean(process.env.OPENAI_API_KEY);
-  const cvSet = Boolean(process.env.CLINICAL_VISION_MODEL_URL);
-  const speechSet = Boolean(process.env.SPEECH_API_KEY || process.env.GEMINI_API_KEY);
+  const anthropicSet = Boolean(process.env.ANTHROPIC_API_KEY);
+  const groqSet = Boolean(process.env.GROQ_API_KEY);
+  const searchSet = Boolean(process.env.SEARCH_API_KEY);
+  const cvSet = Boolean(process.env.CLINICAL_VISION_MODEL_URL || process.env.MEDICAL_VISION_API_URL);
+  const speechSet = Boolean(process.env.SPEECH_API_KEY || geminiSet || openAiSet || groqSet);
   const ttsSet = Boolean(process.env.TTS_API_KEY);
-  const embedSet = Boolean(process.env.EMBEDDINGS_API_KEY || geminiSet || openAiSet);
+  const embedSet = Boolean(process.env.EMBEDDINGS_API_KEY || geminiSet || openAiSet || searchSet);
+  const anyLlm = geminiSet || openAiSet || anthropicSet || groqSet;
+
+  const primaryName = geminiSet
+    ? 'Google Gemini API (Primary)'
+    : openAiSet
+      ? 'OpenAI API (Fallback)'
+      : anthropicSet
+        ? 'Anthropic Claude API (Fallback)'
+        : groqSet
+          ? 'Groq Inference API (Fallback)'
+          : 'Internal Deterministic Clinical Router';
 
   return [
     {
       capability: 'GENERAL_CONVERSATION',
-      providerName: geminiSet ? 'Google Gemini API' : openAiSet ? 'OpenAI API' : 'Internal Deterministic Clinical Router',
-      modelId: process.env.AI_CHAT_MODEL || (geminiSet ? 'gemini-2.5-flash' : 'bhc-clinical-router-v2'),
-      envKeyName: 'GEMINI_API_KEY / OPENAI_API_KEY',
-      isConfigured: geminiSet || openAiSet,
-      fallbackMode: 'Deterministic healthcare navigation & knowledge-grounded synthesis',
-      timeoutMs: Number(process.env.AI_CHAT_TIMEOUT_MS || 8000),
+      providerName: primaryName,
+      modelId: process.env.AI_GEMINI_MODEL || process.env.AI_CHAT_MODEL || (geminiSet ? 'gemini-2.5-flash' : 'bhc-clinical-router-v2'),
+      envKeyName: 'GEMINI_API_KEY -> OPENAI_API_KEY / ANTHROPIC_API_KEY / GROQ_API_KEY',
+      isConfigured: anyLlm,
+      fallbackMode: 'Multi-provider fallback chain (Gemini -> OpenAI -> Anthropic -> Groq) with deterministic clinical router',
+      timeoutMs: Number(process.env.AI_REQUEST_TIMEOUT_MS || process.env.AI_CHAT_TIMEOUT_MS || 10000),
       maxTokens: Number(process.env.AI_CHAT_MAX_TOKENS || 1024),
     },
     {
       capability: 'STRUCTURED_EXTRACTION',
-      providerName: geminiSet ? 'Google Gemini Structured JSON' : 'Schema-Validated Rule Extractor',
-      modelId: process.env.AI_EXTRACT_MODEL || 'bhc-intent-extractor-v2',
-      envKeyName: 'GEMINI_API_KEY / OPENAI_API_KEY',
-      isConfigured: geminiSet || openAiSet,
+      providerName: anyLlm ? `${primaryName} (Structured JSON)` : 'Schema-Validated Rule Extractor',
+      modelId: process.env.AI_EXTRACT_MODEL || (geminiSet ? 'gemini-2.5-flash' : 'bhc-intent-extractor-v2'),
+      envKeyName: 'GEMINI_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY / GROQ_API_KEY',
+      isConfigured: anyLlm,
       fallbackMode: 'Deterministic clinical regex + intent classifier',
-      timeoutMs: 5000,
+      timeoutMs: 6000,
       maxTokens: 512,
     },
     {
       capability: 'MEDICAL_REPORT',
-      providerName: geminiSet ? 'Medical Report LLM Assist' : 'Unit & Reference Range Verifier',
-      modelId: process.env.AI_REPORT_MODEL || 'bhc-lab-range-guard-v2',
-      envKeyName: 'GEMINI_API_KEY',
+      providerName: geminiSet ? 'Google Gemini Medical Report Assist' : 'Unit & Reference Range Verifier',
+      modelId: process.env.AI_REPORT_MODEL || (geminiSet ? 'gemini-2.5-flash' : 'bhc-lab-range-guard-v2'),
+      envKeyName: 'GEMINI_API_KEY (PHI kept on primary approved provider)',
       isConfigured: geminiSet,
-      fallbackMode: 'Strict analyte/unit/reference-interval parser (never extrapolates missing units)',
+      fallbackMode: 'Strict analyte/unit/reference-interval parser (never transfers PHI to unauthorized fallback providers)',
       timeoutMs: 8000,
       maxTokens: 1024,
     },
     {
       capability: 'EMBEDDINGS_RAG',
-      providerName: embedSet ? 'Vector Embeddings Provider' : 'Firestore Knowledge Source Filter',
-      modelId: process.env.AI_EMBEDDINGS_MODEL || 'bhc-knowledge-lookup-v1',
-      envKeyName: 'EMBEDDINGS_API_KEY',
+      providerName: searchSet ? 'SearchApi.io + Firestore Medical Knowledge' : embedSet ? 'Vector & Knowledge Retrieval' : 'Firestore Knowledge Source Filter',
+      modelId: searchSet ? 'searchapi.io/google+icmr+who' : (process.env.AI_EMBEDDINGS_MODEL || 'bhc-knowledge-lookup-v1'),
+      envKeyName: 'SEARCH_API_KEY / EMBEDDINGS_API_KEY',
       isConfigured: embedSet,
-      fallbackMode: 'Indexed category & keyword matching on curated AIKnowledgeSource records',
-      timeoutMs: 4000,
-      maxTokens: 256,
+      fallbackMode: 'Sanitized WHO/ICMR/MoHFW web search grounding + indexed AIKnowledgeSource records',
+      timeoutMs: 8000,
+      maxTokens: 512,
     },
     {
       capability: 'SPEECH_RECOGNITION',
-      providerName: speechSet ? 'Cloud Speech-to-Text' : 'Browser Web Speech API (Client-side)',
-      modelId: 'bhc-multilingual-stt-v1',
-      envKeyName: 'SPEECH_API_KEY',
+      providerName: speechSet ? 'Cloud Speech / Whisper / Gemini Audio' : 'Browser Web Speech API (Client-side)',
+      modelId: groqSet ? 'whisper-large-v3' : 'bhc-multilingual-stt-v1',
+      envKeyName: 'SPEECH_API_KEY / GROQ_API_KEY / GEMINI_API_KEY',
       isConfigured: speechSet,
       fallbackMode: 'Client-side SpeechRecognition transcript passed via secure API',
       timeoutMs: 6000,

@@ -9,6 +9,7 @@ import { SPECIALIST_AGENTS } from '../ai/agentRegistry.js';
 import { getModelConfigurations } from '../ai/providerRegistry.js';
 import { orchestrateUserRequest } from '../ai/orchestrator.js';
 import { executeApprovedAction } from '../ai/secureTools.js';
+import { searchMedicalEvidence } from '../ai/medicalSearch.js';
 
 const router = Router();
 
@@ -671,6 +672,21 @@ router.get('/agents', authenticateToken, async (_req, res: Response): Promise<vo
 
 router.get('/models', authenticateToken, async (_req, res: Response): Promise<void> => {
   res.json({ success: true, capabilities: getModelConfigurations() });
+});
+
+// Trusted Healthcare Web Grounding Search (WHO, ICMR, MoHFW, PubMed prioritized + injection-sanitized)
+router.get('/search-medical', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const q = String(req.query.q || '').trim();
+    if (!q) {
+      res.status(400).json({ success: false, message: 'Query parameter q is required.' });
+      return;
+    }
+    const out = await searchMedicalEvidence(q, Math.min(8, Math.max(1, Number(req.query.limit || 5))));
+    res.json({ success: true, ...out });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err?.message || 'Medical search failed.' });
+  }
 });
 
 router.get('/conversations', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {

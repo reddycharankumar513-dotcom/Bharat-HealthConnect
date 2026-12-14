@@ -3,11 +3,13 @@ import type { Auth } from 'firebase-admin/auth';
 import type { Firestore } from 'firebase-admin/firestore';
 import type { Messaging } from 'firebase-admin/messaging';
 import type { Storage } from 'firebase-admin/storage';
+import { getEnvConfig } from '../config/env.js';
 
 /**
  * Singleton Firebase Admin SDK initializer for Vercel Serverless & Express APIs.
  * Supports:
  *  - Split Vercel environment variables: FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, FIREBASE_PRIVATE_KEY (newline-normalized)
+ *  - Named Firestore Database ID via FIREBASE_DATABASE_ID (e.g. ai-studio-e558d172-4a1d-4adc-b601-616d44a2dcdb)
  *  - Or JSON credentials: FIREBASE_SERVICE_ACCOUNT_JSON
  *  - Or Local Firebase Emulator Suite: FIRESTORE_EMULATOR_HOST / FIREBASE_AUTH_EMULATOR_HOST
  *
@@ -100,21 +102,29 @@ export function ensureFirebaseAdminApp(): App | null {
   }
 }
 
+export function getFirestoreDatabaseId(): string {
+  return process.env.FIREBASE_DATABASE_ID?.trim() || getEnvConfig().FIREBASE_DATABASE_ID || '(default)';
+}
+
 export function getFirestoreDb(): Firestore | null {
   const app = ensureFirebaseAdminApp();
   if (!app) return null;
   if (!firestoreDb) {
+    const dbId = getFirestoreDatabaseId();
+    const settings = {
+      ignoreUndefinedProperties: true,
+      ...(process.env.FIRESTORE_EMULATOR_HOST ? {} : { preferRest: true }),
+    };
     try {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const { getFirestore } = require('firebase-admin/firestore') as typeof import('firebase-admin/firestore');
-      firestoreDb = getFirestore(app);
+      const { getFirestore, initializeFirestore } = require('firebase-admin/firestore') as typeof import('firebase-admin/firestore');
       try {
-        firestoreDb.settings({
-          ignoreUndefinedProperties: true,
-          ...(process.env.FIRESTORE_EMULATOR_HOST ? {} : { preferRest: true }),
-        });
+        firestoreDb =
+          dbId && dbId !== '(default)'
+            ? initializeFirestore(app, settings, dbId)
+            : initializeFirestore(app, settings);
       } catch {
-        // settings already applied cleanly on singleton reuse
+        firestoreDb = dbId && dbId !== '(default)' ? getFirestore(app, dbId) : getFirestore(app);
       }
     } catch (err: any) {
       initError = err?.message || 'Failed to load Firebase Firestore client.';
@@ -181,6 +191,7 @@ export function getFirebaseDiagnostics() {
     configured: Boolean(app),
     mode: isEmulator ? 'FIREBASE_EMULATOR_SUITE' : app ? 'CLOUD_FIRESTORE_LIVE' : 'MEMORY_DEV_FALLBACK',
     projectId: process.env.FIREBASE_PROJECT_ID || (isEmulator ? 'bharat-healthconnect-local' : null),
+    databaseId: getFirestoreDatabaseId(),
     storageBucketConfigured: Boolean(process.env.FIREBASE_STORAGE_BUCKET?.trim()),
     initError,
   };

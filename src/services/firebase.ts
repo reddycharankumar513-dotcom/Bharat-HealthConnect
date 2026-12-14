@@ -33,6 +33,10 @@ const firebaseConfig = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID,
 };
 
+const FIRESTORE_DATABASE_ID =
+  (import.meta.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID as string | undefined)?.trim() ||
+  'ai-studio-e558d172-4a1d-4adc-b601-616d44a2dcdb';
+
 let app: FirebaseApp | null = null;
 let firestore: Firestore | null = null;
 let auth: Auth | null = null;
@@ -69,7 +73,10 @@ export function getClientFirestore(): Firestore | null {
   const fbApp = getFirebaseClientApp();
   if (!fbApp) return null;
   if (!firestore) {
-    firestore = getFirestore(fbApp);
+    firestore =
+      FIRESTORE_DATABASE_ID && FIRESTORE_DATABASE_ID !== '(default)'
+        ? getFirestore(fbApp, FIRESTORE_DATABASE_ID)
+        : getFirestore(fbApp);
     if (import.meta.env.VITE_FIREBASE_USE_EMULATOR === 'true' && !emulatorsConnected) {
       connectFirestoreEmulator(firestore, '127.0.0.1', 8080);
     }

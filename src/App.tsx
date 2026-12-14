@@ -76,6 +76,7 @@ import { AdminProviderVerificationPage } from './pages/admin/AdminProviderVerifi
 import { AdminAuditLogsPage } from './pages/admin/AdminAuditLogsPage';
 import { AdminDisputesPage } from './pages/admin/AdminDisputesPage';
 import { FinancialManagementDashboard } from './pages/admin/FinancialManagementDashboard';
+import { ApiIntegrationsPage } from './pages/admin/ApiIntegrationsPage';
 
 // Notifications
 import { NotificationCenterPage } from './pages/notifications/NotificationCenterPage';
@@ -224,6 +225,7 @@ export const App: React.FC = () => {
             <Route path="/admin/verifications" element={<AdminProviderVerificationPage />} />
             <Route path="/admin/audit" element={<AdminAuditLogsPage />} />
             <Route path="/admin/disputes" element={<AdminDisputesPage />} />
+            <Route path="/admin/integrations" element={<ApiIntegrationsPage />} />
             <Route path="/admin/ai-insights" element={<AIInsightsHubPage />} />
             <Route path="/hospital/ai-insights" element={<AIInsightsHubPage />} />
 
