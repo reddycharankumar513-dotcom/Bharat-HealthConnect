@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { Firestore, Timestamp, Transaction } from 'firebase-admin/firestore';
+import type { Firestore, Transaction } from 'firebase-admin/firestore';
 import { FIRESTORE_SCHEMA_META, FirestoreModelMeta } from './firestoreSchemaMeta.js';
 import { getFirestoreDb, isFirebaseAdminConfigured } from './services/firebaseAdmin.js';
 
@@ -32,7 +32,6 @@ function getMemoryCollection(colName: string): Map<string, Record<string, any>> 
 
 function fromFirestoreValue(val: any): any {
   if (val == null) return val;
-  if (val instanceof Timestamp) return val.toDate();
   if (typeof val?.toDate === 'function') return val.toDate();
   if (Array.isArray(val)) return val.map(fromFirestoreValue);
   if (typeof val === 'object' && !(val instanceof Date)) {
@@ -453,6 +452,7 @@ async function checkUniqueConstraints(
   excludeDocId: string | null,
   txState?: TxOverlayState
 ): Promise<void> {
+  if (meta.uniqueFields.length === 0 && meta.compoundUniques.length === 0) return;
   const existingDocs = await loadAllCollectionDocs(meta, txState);
 
   for (const uField of meta.uniqueFields) {
@@ -514,6 +514,19 @@ function createModelDelegate(modelKey: string, txState?: TxOverlayState) {
   const delegate: any = {
     async findUnique(args: any) {
       if (!args?.where) return null;
+      // Fast single-document lookup by primary ID when not inside an overlay tx
+      if (!txState && typeof args.where.id === 'string' && Object.keys(args.where).length === 1) {
+        assertVercelFirebaseConfigured();
+        const fsDb = getFirestoreDb();
+        if (fsDb) {
+          const snap = await fsDb.collection(meta.collection).doc(args.where.id).get();
+          if (!snap.exists) return null;
+          const doc = fromFirestoreValue({ id: snap.id, ...snap.data() });
+          return hydrateDoc(modelKey, doc, args.include, args.select, txState);
+        }
+        const memDoc = getMemoryCollection(meta.collection).get(args.where.id);
+        return memDoc ? hydrateDoc(modelKey, cloneRecord(memDoc), args.include, args.select, txState) : null;
+      }
       const docs = await loadAllCollectionDocs(meta, txState);
       for (const d of docs) {
         if (await matchesWhere(modelKey, d, args.where, txState)) {
@@ -565,6 +578,15 @@ function createModelDelegate(modelKey: string, txState?: TxOverlayState) {
     },
 
     async count(args: any = {}) {
+      if (!args.where && !txState) {
+        assertVercelFirebaseConfigured();
+        const fsDb = getFirestoreDb();
+        if (fsDb) {
+          const agg = await fsDb.collection(meta.collection).count().get();
+          return agg.data().count;
+        }
+        return getMemoryCollection(meta.collection).size;
+      }
       const docs = await loadAllCollectionDocs(meta, txState);
       if (!args.where) return docs.length;
       let cnt = 0;

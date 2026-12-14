@@ -34,6 +34,14 @@ import { getFirebaseDiagnostics, isFirebaseAdminConfigured } from './services/fi
 
 dotenv.config();
 
+// Guard against fatal Node 24 termination if a background promise rejects in Express 4
+if (!(process as any).__bhcUnhandledHooked) {
+  (process as any).__bhcUnhandledHooked = true;
+  process.on('unhandledRejection', (reason) => {
+    console.error('[Server] Unhandled async rejection caught safely:', reason);
+  });
+}
+
 const app = express();
 const PORT = process.env.PORT || 5000;
 

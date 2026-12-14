@@ -106,11 +106,15 @@ router.post('/donations', authenticateToken, async (req: AuthenticatedRequest, r
 
 // GET /api/blood-bank/requests
 router.get('/requests', authenticateToken, requireRole(['BLOOD_BANK_ADMIN', 'HOSPITAL_ADMIN', 'DOCTOR', 'CENTRAL_ADMIN']), async (_req, res): Promise<void> => {
-  const requests = await db.bloodRequest.findMany({
-    include: { bloodBank: { select: { name: true, city: true } } },
-    orderBy: { createdAt: 'desc' },
-  });
-  res.json({ success: true, requests });
+  try {
+    const requests = await db.bloodRequest.findMany({
+      include: { bloodBank: { select: { name: true, city: true } } },
+      orderBy: { createdAt: 'desc' },
+    });
+    res.json({ success: true, requests });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err?.message || 'Failed to load blood requests.' });
+  }
 });
 
 // POST /api/blood-bank/requests - Hospital / Doctor Emergency Blood Request

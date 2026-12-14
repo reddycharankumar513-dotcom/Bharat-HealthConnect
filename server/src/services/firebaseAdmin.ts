@@ -1,8 +1,8 @@
-import { cert, getApps, initializeApp, App } from 'firebase-admin/app';
-import { Auth, getAuth } from 'firebase-admin/auth';
-import { Firestore, getFirestore } from 'firebase-admin/firestore';
-import { getMessaging, Messaging } from 'firebase-admin/messaging';
-import { getStorage, Storage } from 'firebase-admin/storage';
+import type { App } from 'firebase-admin/app';
+import type { Auth } from 'firebase-admin/auth';
+import type { Firestore } from 'firebase-admin/firestore';
+import type { Messaging } from 'firebase-admin/messaging';
+import type { Storage } from 'firebase-admin/storage';
 
 /**
  * Singleton Firebase Admin SDK initializer for Vercel Serverless & Express APIs.
@@ -10,6 +10,8 @@ import { getStorage, Storage } from 'firebase-admin/storage';
  *  - Split Vercel environment variables: FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, FIREBASE_PRIVATE_KEY (newline-normalized)
  *  - Or JSON credentials: FIREBASE_SERVICE_ACCOUNT_JSON
  *  - Or Local Firebase Emulator Suite: FIRESTORE_EMULATOR_HOST / FIREBASE_AUTH_EMULATOR_HOST
+ *
+ * Uses lazy `require(...)` inside try/catch so serverless cold starts never crash if a sub-SDK is unused or misconfigured.
  */
 
 let firebaseApp: App | null = null;
@@ -41,14 +43,18 @@ export function isFirebaseAdminConfigured(): boolean {
 
 export function ensureFirebaseAdminApp(): App | null {
   if (firebaseApp) return firebaseApp;
-  if (getApps().length > 0) {
-    firebaseApp = getApps()[0];
-    return firebaseApp;
-  }
   if (initAttempted) return null;
   initAttempted = true;
 
   try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { cert, getApps, initializeApp } = require('firebase-admin/app') as typeof import('firebase-admin/app');
+
+    if (getApps().length > 0) {
+      firebaseApp = getApps()[0];
+      return firebaseApp;
+    }
+
     const projectId = process.env.FIREBASE_PROJECT_ID?.trim();
     const clientEmail = process.env.FIREBASE_CLIENT_EMAIL?.trim();
     const privateKey = normalizePrivateKey(process.env.FIREBASE_PRIVATE_KEY);
@@ -82,7 +88,7 @@ export function ensureFirebaseAdminApp(): App | null {
       });
     } else {
       initError =
-        'Firebase credentials not configured. Set FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, FIREBASE_PRIVATE_KEY (or FIRESTORE_EMULATOR_HOST locally).';
+        'Firebase credentials not configured. Set FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, and FIREBASE_PRIVATE_KEY (or FIRESTORE_EMULATOR_HOST locally).';
       return null;
     }
 
@@ -98,11 +104,22 @@ export function getFirestoreDb(): Firestore | null {
   const app = ensureFirebaseAdminApp();
   if (!app) return null;
   if (!firestoreDb) {
-    firestoreDb = getFirestore(app);
     try {
-      firestoreDb.settings({ ignoreUndefinedProperties: true });
-    } catch {
-      // settings already applied cleanly on singleton reuse
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { getFirestore } = require('firebase-admin/firestore') as typeof import('firebase-admin/firestore');
+      firestoreDb = getFirestore(app);
+      try {
+        firestoreDb.settings({
+          ignoreUndefinedProperties: true,
+          ...(process.env.FIRESTORE_EMULATOR_HOST ? {} : { preferRest: true }),
+        });
+      } catch {
+        // settings already applied cleanly on singleton reuse
+      }
+    } catch (err: any) {
+      initError = err?.message || 'Failed to load Firebase Firestore client.';
+      console.error('[FirebaseAdmin] Firestore load failed:', initError);
+      return null;
     }
   }
   return firestoreDb;
@@ -111,21 +128,48 @@ export function getFirestoreDb(): Firestore | null {
 export function getFirebaseAuth(): Auth | null {
   const app = ensureFirebaseAdminApp();
   if (!app) return null;
-  if (!authInstance) authInstance = getAuth(app);
+  if (!authInstance) {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { getAuth } = require('firebase-admin/auth') as typeof import('firebase-admin/auth');
+      authInstance = getAuth(app);
+    } catch (err: any) {
+      console.error('[FirebaseAdmin] Auth load failed:', err?.message);
+      return null;
+    }
+  }
   return authInstance;
 }
 
 export function getFirebaseStorage(): Storage | null {
   const app = ensureFirebaseAdminApp();
   if (!app || !process.env.FIREBASE_STORAGE_BUCKET?.trim()) return null;
-  if (!storageInstance) storageInstance = getStorage(app);
+  if (!storageInstance) {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { getStorage } = require('firebase-admin/storage') as typeof import('firebase-admin/storage');
+      storageInstance = getStorage(app);
+    } catch (err: any) {
+      console.error('[FirebaseAdmin] Storage load failed:', err?.message);
+      return null;
+    }
+  }
   return storageInstance;
 }
 
 export function getFirebaseMessaging(): Messaging | null {
   const app = ensureFirebaseAdminApp();
   if (!app) return null;
-  if (!messagingInstance) messagingInstance = getMessaging(app);
+  if (!messagingInstance) {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { getMessaging } = require('firebase-admin/messaging') as typeof import('firebase-admin/messaging');
+      messagingInstance = getMessaging(app);
+    } catch (err: any) {
+      console.error('[FirebaseAdmin] Messaging load failed:', err?.message);
+      return null;
+    }
+  }
   return messagingInstance;
 }
 

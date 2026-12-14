@@ -1,4 +1,4 @@
-import { FieldValue, Transaction } from 'firebase-admin/firestore';
+import type { Transaction } from 'firebase-admin/firestore';
 import { getFirebaseDiagnostics, getFirestoreDb } from './firebaseAdmin.js';
 
 /**
@@ -40,6 +40,12 @@ export function getFirebaseStatus(): {
   };
 }
 
+function getServerTimestamp() {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { FieldValue } = require('firebase-admin/firestore') as typeof import('firebase-admin/firestore');
+  return FieldValue.serverTimestamp();
+}
+
 export async function syncEmergencyDoc(
   collectionName: string,
   docId: string,
@@ -54,7 +60,7 @@ export async function syncEmergencyDoc(
       .set(
         {
           ...payload,
-          syncedAt: FieldValue.serverTimestamp(),
+          syncedAt: getServerTimestamp(),
         },
         { merge: true }
       );
@@ -92,7 +98,7 @@ export async function runFirestoreAtomicDispatchTransaction(params: {
         return { ok: false, reason: 'Ambulance is no longer AVAILABLE in Firestore.' };
       }
 
-      const now = FieldValue.serverTimestamp();
+      const now = getServerTimestamp();
       tx.set(
         reqRef,
         {
@@ -140,7 +146,7 @@ export async function clearFirestoreLiveLocation(ambulanceId: string): Promise<v
         {
           trackingActive: false,
           authorizedPatientUid: null,
-          clearedAt: FieldValue.serverTimestamp(),
+          clearedAt: getServerTimestamp(),
         },
         { merge: true }
       );

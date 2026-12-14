@@ -312,11 +312,15 @@ router.get('/stream', (req: Request, res: Response): void => {
 // EMERGENCY CONTACTS CRUD (Authenticated Users)
 // ==========================================
 router.get('/contacts', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  const contacts = await db.emergencyContact.findMany({
-    where: { userId: req.user!.id },
-    orderBy: { createdAt: 'asc' },
-  });
-  res.json({ success: true, contacts });
+  try {
+    const contacts = await db.emergencyContact.findMany({
+      where: { userId: req.user!.id },
+      orderBy: { createdAt: 'asc' },
+    });
+    res.json({ success: true, contacts });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err?.message || 'Failed to fetch emergency contacts.' });
+  }
 });
 
 router.post('/contacts', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {

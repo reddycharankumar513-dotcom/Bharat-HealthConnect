@@ -9,6 +9,10 @@ const candidateDirs = [
   path.join(__dirname, 'node_modules'),
   path.resolve(__dirname, '..', 'server', 'node_modules'),
   path.resolve(__dirname, '..', 'node_modules'),
+  path.resolve(__dirname, '..', '..', 'server', 'node_modules'),
+  path.resolve(__dirname, '..', '..', 'node_modules'),
+  path.join(process.cwd(), 'server', 'node_modules'),
+  path.join(process.cwd(), 'node_modules'),
 ].filter((dir) => fs.existsSync(dir));
 
 if (candidateDirs.length > 0) {
