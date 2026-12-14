@@ -2,7 +2,7 @@
 
 Every role-based dashboard was verified for: `App.tsx` route declaration, `Sidebar.tsx` navigation link, `ProtectedRoute` RBAC rules, backend endpoint path/HTTP method parity, error handling, and production build integrity.
 
-> **Note:** On `https://bharat-healthconnect.vercel.app/`, authenticated API persistence is currently blocked by missing Vercel `FIREBASE_CLIENT_EMAIL` and `FIREBASE_PRIVATE_KEY` environment variables (**Requires Credentials** for live Vercel Cloud Firestore). Local build, RBAC checks, and HTTP E2E flows pass against the backend repository.
+> **Live Status:** On `https://bharat-healthconnect.vercel.app/`, Cloud Firestore (`ai-studio-e558d172-4a1d-4adc-b601-616d44a2dcdb`) and Firebase Authentication are now live (`mode: "CLOUD_FIRESTORE_LIVE"`, `initError: null`), seeded cleanly (`15` Demo Role accounts + platform records), and verified for `PATIENT` and `CENTRAL_ADMIN` logins + `/api/admin/integrations`.
 
 | # | Dashboard | Route | Authorized Roles | Verification & Fixes Applied | Status Classification |
 |---|---|---|---|---|---|

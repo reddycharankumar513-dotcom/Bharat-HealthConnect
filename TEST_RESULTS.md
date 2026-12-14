@@ -22,12 +22,13 @@
 
 | Target | Test Method | Observed Output | Status |
 |---|---|---|---|
-| **Google Gemini (`gemini-2.5-flash`)** | `fetchVerifiedProviderModels('gemini', true)` + `generateUnifiedCompletion` | HTTP `200`, `50` models discovered, `498ms` latency, completion generated cleanly (`37` tokens) | **Working** |
-| **OpenAI (`gpt-4o-mini-2024-07-18`)** | `fetchVerifiedProviderModels('openai', true)` | HTTP `200`, `94` models discovered, `1086ms` latency | **Working** |
-| **Anthropic (`claude-haiku-5-5`)** | `fetchVerifiedProviderModels('anthropic', true)` | HTTP `200`, `14` models discovered, `530ms` latency | **Working** |
-| **Groq (`openai/gpt-oss-20b`)** | `fetchVerifiedProviderModels('groq', true)` | HTTP `200`, `11` models discovered, `474ms` latency | **Working** |
-| **SearchApi.io** | `testSearchConnection()` | HTTP `200`, `2` authoritative clinical results, `3061ms` latency | **Working** |
-| **Google Maps Platform** | `testMapsConnection()` | **Routes API v2** active (`routes: true`); **Geocoding API** disabled (`geo: false`) | **Partially Working** |
-| **Production Vercel (`https://bharat-healthconnect.vercel.app/api/health`)** | HTTP GET | HTTP `200`, `firebase.configured: false`, `initError`: missing `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY` | **Requires Credentials** |
+| **Google Gemini** | Live Vercel `POST /api/admin/integrations/gemini/test` | HTTP `200`, `ok: true`, verified model discovery on Vercel runtime | **Working** |
+| **OpenAI** | Live Vercel `POST /api/admin/integrations/openai/test` | HTTP `200`, `ok: true`, verified model discovery on Vercel runtime | **Working** |
+| **Anthropic** | Live Vercel `POST /api/admin/integrations/anthropic/test` | HTTP `200`, `ok: true`, verified model discovery on Vercel runtime | **Working** |
+| **Groq** | Live Vercel `POST /api/admin/integrations/groq/test` | HTTP `200`, `ok: true`, verified model discovery on Vercel runtime | **Working** |
+| **SearchApi.io** | Live Vercel `POST /api/admin/integrations/search/test` | HTTP `200`, `ok: true`, `sampleCount: 2`, `latencyMs: 4001` | **Working** |
+| **Google Maps Platform** | Live Vercel `POST /api/admin/integrations/google_maps/test` & `/api/hospital/discover-nearby` | HTTP `200`, `routesApiActive: true` (`latencyMs: 251`), `geocodingActive: false` (GCP Billing required for Geocoding API); nearby discovery returns `10` facilities | **Partially Working** |
+| **Production Vercel Health & Firebase Admin** | HTTP GET `/api/health` & `POST /api/admin/integrations/firebase/test` | HTTP `200`, `firebase.configured: true`, `mode: "CLOUD_FIRESTORE_LIVE"`, `projectId: "gen-lang-client-0992758110"`, `databaseId: "ai-studio-e558d172-4a1d-4adc-b601-616d44a2dcdb"`, `initError: null` | **Working** |
+| **Production Vercel Auth & Seed** | `npm --prefix server run seed` + `POST /api/auth/login` | `seed` exited `0`; `patient@bharathealth.in` (`200`, `PATIENT` -> `/patient`) & `admin@bharathealth.in` (`200`, `CENTRAL_ADMIN` -> `/admin`) | **Working** |
 | **Firebase Emulator Suite** | `npx firebase-tools emulators:exec` | Blocked: host has Java 17; `firebase-tools` v15.37 requires JDK 21+ | **Not Tested** |
 | **Playwright Browser E2E** | Headless browser inspection | Playwright browser suite not installed/run on this host | **Not Tested** |

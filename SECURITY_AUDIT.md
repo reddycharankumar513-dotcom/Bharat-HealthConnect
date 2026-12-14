@@ -30,4 +30,4 @@
   - **Server `npm audit`:** `0 vulnerabilities`
 
 ## 5. Advisory Note on Shared Keys
-- API keys shared directly in the conversation prompt (`GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY`, `SEARCH_API_KEY`, `GOOGLE_MAPS_API_KEY`) should be rotated/re-issued and domain/IP-restricted in each provider console before production launch.
+- API keys (`GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY`, `SEARCH_API_KEY`, `GOOGLE_MAPS_API_KEY`) and the Firebase Admin Service Account key (`gen-lang-client-0992758110`) shared directly in the conversation prompt should be rotated/re-issued (with domain/IP restrictions in each provider console) and updated in Vercel Environment Variables before broad production launch.

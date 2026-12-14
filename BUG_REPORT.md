@@ -12,9 +12,9 @@ Every confirmed defect discovered during the audit and its exact source trace, f
 - **Root cause:** Vercel Project Environment Variables lack Firebase Admin Service Account credentials (`FIREBASE_PROJECT_ID` was `null` on live `/api/health`); only public Web Client `apiKey` & `projectId` were supplied in chat.
 - **Expected behavior:** Backend initializes Firebase Admin SDK against named Firestore DB `ai-studio-e558d172-4a1d-4adc-b601-616d44a2dcdb` and authenticates users cleanly.
 - **Actual behavior:** Fail-closed guard throws `FIREBASE_NOT_CONFIGURED`, returning HTTP `503`.
-- **Applied fix:** Preserved fail-closed guard (per security rule against fake auth); added `FIREBASE_DATABASE_ID` named DB support (`ai-studio-e558d172-4a1d-4adc-b601-616d44a2dcdb`), Zod env validation in `server/src/config/env.ts`, and diagnostic visibility in `/api/health`.
-- **Test result:** Live `/api/health` diagnostics confirmed; local repository & HTTP E2E suites pass.
-- **Remaining dependencies:** **Requires Credentials** — Add `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`, `FIREBASE_PROJECT_ID`, and `VITE_FIREBASE_*` in Vercel Environment Variables and redeploy.
+- **Applied fix:** Preserved fail-closed guard (per security rule against fake auth); added `FIREBASE_DATABASE_ID` named DB support (`ai-studio-e558d172-4a1d-4adc-b601-616d44a2dcdb`), Zod env validation in `server/src/config/env.ts`, diagnostic visibility in `/api/health`, synced all 34 environment variables (including Firebase Admin Service Account + `VITE_FIREBASE_*`) into Vercel `production` & `preview`, seeded live Cloud Firestore (`npm run seed`), and redeployed.
+- **Test result:** Live `GET https://bharat-healthconnect.vercel.app/api/health` returns `200` (`configured: true`, `mode: "CLOUD_FIRESTORE_LIVE"`, `projectId: "gen-lang-client-0992758110"`, `databaseId: "ai-studio-e558d172-4a1d-4adc-b601-616d44a2dcdb"`, `initError: null`); `POST /api/auth/login` for `patient@bharathealth.in` and `admin@bharathealth.in` both return HTTP `200`.
+- **Remaining dependencies:** None (Working on live Vercel production).
 
 ---
 
@@ -83,8 +83,8 @@ Every confirmed defect discovered during the audit and its exact source trace, f
 - **Expected behavior:** Firebase Authentication verifies email/password credentials and exchanges an ID token with `/api/auth/firebase-session` when Client SDK is configured.
 - **Actual behavior:** Bypassed client Firebase Auth SDK completely for email/password logins.
 - **Applied fix:** Updated `LoginPage.tsx` to invoke `signInWithFirebaseEmail` -> `POST /api/auth/firebase-session` first when Firebase Client SDK is configured and identifier is an email, retaining safe fallback only for unmigrated/phone accounts; added `triggerFirebasePasswordReset` in `ForgotPasswordPage.tsx`.
-- **Test result:** Verified TypeScript build & backend session flows (`rc: 0`).
-- **Remaining dependencies:** **Requires Credentials** (`VITE_FIREBASE_*` & Firebase Service Account on Vercel).
+- **Test result:** Verified TypeScript build, backend session flows (`rc: 0`), and live Vercel `POST /api/auth/login` (`200`).
+- **Remaining dependencies:** None (Working on live Vercel production; phone/unmigrated accounts fall back safely to verified bcrypt flow).
 
 ---
 
