@@ -14,7 +14,7 @@ service firebase.storage {
     match /medical-images/{patientUid}/{fileName} {
       allow read: if isAuthenticated() && (
         request.auth.uid == patientUid ||
-        role() in ['DOCTOR', 'HOSPITAL_ADMIN', 'LAB_ADMIN']
+        (resource.metadata.consentGranted == 'true' && role() in ['DOCTOR', 'HOSPITAL_ADMIN', 'LAB_ADMIN'])
       );
       allow write: if isAuthenticated() &&
         request.auth.uid == patientUid &&
@@ -25,7 +25,8 @@ service firebase.storage {
     match /lab-reports/{orgId}/{fileName} {
       allow read: if isAuthenticated() && (
         request.auth.token.laboratoryId == orgId ||
-        role() in ['DOCTOR', 'PATIENT'] // Authorized patient/doctor fetch via signed backend claim or patientUid metadata
+        (role() == 'PATIENT' && resource.metadata.patientUid == request.auth.uid) ||
+        (role() == 'DOCTOR' && resource.metadata.consentGranted == 'true')
       );
       allow write: if isAuthenticated() &&
         role() in ['LAB_ADMIN', 'LAB_STAFF'] &&

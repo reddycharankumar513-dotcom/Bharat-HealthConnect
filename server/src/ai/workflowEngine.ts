@@ -1,4 +1,4 @@
-import { v4 as uuidv4 } from 'uuid';
+import crypto from 'crypto';
 import { db } from '../db.js';
 import { AuthUser } from '../middleware/auth.js';
 import { getAgentById } from './agentRegistry.js';
@@ -196,7 +196,7 @@ export async function runMultiAgentWorkflow(params: {
   idempotencyKey?: string;
   steps: AgentStepDefinition[];
 }): Promise<{ workflowRunId: string; outcomes: WorkflowStepOutcome[] }> {
-  const idem = params.idempotencyKey || `wf_${uuidv4()}`;
+  const idem = params.idempotencyKey || `wf_${crypto.randomUUID()}`;
   const workflowRun = await db.aIWorkflowRun.create({
     data: {
       conversationId: params.conversationId,

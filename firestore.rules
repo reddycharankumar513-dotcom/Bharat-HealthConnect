@@ -253,5 +253,10 @@ service cloud.firestore {
       allow read: if true;
       allow write: if userRole() == 'CENTRAL_ADMIN';
     }
+
+    // Strict deny-by-default guard for all sensitive collections not explicitly allowed above
+    match /{document=**} {
+      allow read, write: if false;
+    }
   }
 }

@@ -116,14 +116,14 @@ export const PharmacyInventoryPage: React.FC = () => {
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
           <Link
-            to="/pharmacy/scanner"
+            to="/pharmacy"
             className="px-4 py-2.5 bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs rounded-xl shadow-xs flex items-center gap-1.5"
           >
             <QrCode className="w-4 h-4" />
             <span>QR Counter Sale</span>
           </Link>
           <Link
-            to="/pharmacy/ledger"
+            to="/pharmacy/transactions"
             className="px-3.5 py-2.5 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold text-xs rounded-xl flex items-center gap-1.5"
           >
             <History className="w-4 h-4 text-slate-500" />

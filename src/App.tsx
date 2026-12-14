@@ -182,9 +182,11 @@ export const App: React.FC = () => {
             {/* Pharmacy Portal */}
             <Route path="/pharmacy" element={<PharmacyDashboard />} />
             <Route path="/pharmacy/dashboard" element={<PharmacyDashboard />} />
+            <Route path="/pharmacy/scanner" element={<PharmacyDashboard />} />
             <Route path="/pharmacy/admin" element={<ProtectedRoute allowedRoles={['pharmacy_admin', 'pharmacy']}><PharmacyAdminDashboard /></ProtectedRoute>} />
             <Route path="/pharmacy/inventory" element={<PharmacyInventoryPage />} />
             <Route path="/pharmacy/transactions" element={<TransactionLedgerPage />} />
+            <Route path="/pharmacy/ledger" element={<TransactionLedgerPage />} />
             <Route path="/pharmacy/orders" element={<PharmacyOrdersPage />} />
 
             {/* Extended Hospital & Ecosystem Role Portals */}

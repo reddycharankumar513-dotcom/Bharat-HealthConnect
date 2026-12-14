@@ -2,7 +2,7 @@ import { Router, Response } from 'express';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
-import { v4 as uuidv4 } from 'uuid';
+import crypto from 'crypto';
 import { db } from '../db.js';
 import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 import { SPECIALIST_AGENTS } from '../ai/agentRegistry.js';
@@ -31,7 +31,7 @@ const visionUpload = multer({
     destination: (_req, _file, cb) => cb(null, visionDir),
     filename: (_req, file, cb) => {
       const ext = path.extname(file.originalname).toLowerCase();
-      cb(null, `img_${uuidv4()}${ext}`);
+      cb(null, `img_${crypto.randomUUID()}${ext}`);
     },
   }),
   limits: { fileSize: 10 * 1024 * 1024 },

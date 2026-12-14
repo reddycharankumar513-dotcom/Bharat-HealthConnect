@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../services/api';
+import { isClientFirebaseConfigured, triggerFirebasePasswordReset } from '../../services/firebase';
 import { Heart, Mail, Lock, KeyRound, ArrowLeft, CheckCircle2, AlertCircle } from 'lucide-react';
 
 export const ForgotPasswordPage: React.FC = () => {
@@ -19,6 +20,9 @@ export const ForgotPasswordPage: React.FC = () => {
     setLoading(true);
 
     try {
+      if (isClientFirebaseConfigured() && email.includes('@')) {
+        await triggerFirebasePasswordReset(email.trim()).catch(() => {});
+      }
       const res = await api.post('/auth/forgot-password', { email });
       if (res.success) {
         if (res.demoResetToken) {

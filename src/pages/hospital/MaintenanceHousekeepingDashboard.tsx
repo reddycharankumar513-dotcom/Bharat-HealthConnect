@@ -80,7 +80,7 @@ export const MaintenanceHousekeepingDashboard: React.FC = () => {
   };
 
   const verifyBedCleaning = async (taskId: string) => {
-    const res: any = await api.patch(`/beds/cleaning/${taskId}`, { status: 'VERIFIED' });
+    const res: any = await api.patch(`/beds/cleaning/${taskId}/status`, { status: 'VERIFIED' });
     if (res.success) {
       showToast('Bed sanitization VERIFIED — bed released to AVAILABLE pool.', 'success');
       loadData();

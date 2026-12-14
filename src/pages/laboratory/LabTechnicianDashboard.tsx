@@ -32,7 +32,7 @@ export const LabTechnicianDashboard: React.FC = () => {
   }, [isAuthenticated]);
 
   const updateStage = async (bookingId: string, status: string) => {
-    const res: any = await api.patch(`/lab/bookings/${bookingId}/status`, { status });
+    const res: any = await api.put(`/lab/bookings/${bookingId}/sample-status`, { status });
     if (res.success) {
       showToast(`Sample ${status.replace(/_/g, ' ')} recorded cleanly.`, 'success');
       loadBench();

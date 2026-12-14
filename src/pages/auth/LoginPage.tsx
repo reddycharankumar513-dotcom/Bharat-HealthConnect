@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { api } from '../../services/api';
 import { BACKEND_TO_FRONTEND_ROLE } from '../../types';
-import { isClientFirebaseConfigured, signInWithFirebaseGoogle } from '../../services/firebase';
+import { isClientFirebaseConfigured, signInWithFirebaseEmail, signInWithFirebaseGoogle } from '../../services/firebase';
 import { 
   Heart, 
   Lock, 
@@ -68,11 +68,36 @@ export const LoginPage: React.FC = () => {
     setLoading(true);
 
     try {
-      const response = await api.post('/auth/login', {
-        identifier: identifier.trim(),
-        password,
-        rememberMe
-      });
+      const cleanIdentifier = identifier.trim();
+      let response: any = null;
+
+      // Prefer Firebase Authentication when Client SDK is configured and email login is used
+      if (isClientFirebaseConfigured() && cleanIdentifier.includes('@')) {
+        try {
+          const fbIdToken = await signInWithFirebaseEmail(cleanIdentifier, password);
+          if (fbIdToken) {
+            response = await api.post('/auth/firebase-session', { idToken: fbIdToken });
+          }
+        } catch (fbErr: any) {
+          const code = String(fbErr?.code || '');
+          // Fall back to backend session login only for accounts not yet provisioned in Firebase Auth
+          if (
+            !code.includes('user-not-found') &&
+            !code.includes('invalid-credential') &&
+            !code.includes('wrong-password')
+          ) {
+            throw fbErr;
+          }
+        }
+      }
+
+      if (!response) {
+        response = await api.post('/auth/login', {
+          identifier: cleanIdentifier,
+          password,
+          rememberMe
+        });
+      }
 
       if (response.success && response.token) {
         localStorage.setItem('bhc_auth_token', response.token);

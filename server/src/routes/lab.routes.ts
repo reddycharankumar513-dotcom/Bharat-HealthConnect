@@ -2,7 +2,7 @@ import { Router, Response } from 'express';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
-import { v4 as uuidv4 } from 'uuid';
+import crypto from 'crypto';
 import { db } from '../db.js';
 import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 import { readPrivateMedicalFileBuffer, savePrivateMedicalFile } from '../services/privateStorage.js';
@@ -29,7 +29,7 @@ const storage = multer.diskStorage({
   filename: (req, file, cb) => {
     // Security: Never use original patient name or raw filename. Use random UUID!
     const ext = path.extname(file.originalname).toLowerCase();
-    const safeKey = `rep_${uuidv4()}${ext}`;
+    const safeKey = `rep_${crypto.randomUUID()}${ext}`;
     cb(null, safeKey);
   }
 });
@@ -253,7 +253,7 @@ router.put('/bookings/:id/sample-status', authenticateToken, requireRole(['LAB_A
       return;
     }
 
-    const validStatuses = ['BOOKED', 'SAMPLE_COLLECTED', 'PROCESSING', 'COMPLETED', 'REPORT_UPLOADED', 'AVAILABLE_TO_PATIENT', 'CANCELLED'];
+    const validStatuses = ['BOOKED', 'SAMPLE_COLLECTED', 'PROCESSING', 'COMPLETED', 'REPORT_UPLOADED', 'AVAILABLE_TO_PATIENT', 'CANCELLED', 'SAMPLE_REJECTED'];
     if (!validStatuses.includes(status)) {
       res.status(400).json({ success: false, message: `Invalid diagnostic workflow stage: ${status}` });
       return;
@@ -271,9 +271,16 @@ router.put('/bookings/:id/sample-status', authenticateToken, requireRole(['LAB_A
         }
       });
 
-      if (status === 'SAMPLE_COLLECTED' || status === 'PROCESSING' || status === 'COMPLETED') {
+      if (status === 'SAMPLE_COLLECTED' || status === 'PROCESSING' || status === 'COMPLETED' || status === 'SAMPLE_REJECTED') {
         const existingSample = await tx.sample.findUnique({ where: { bookingId: booking.id } });
-        const sampleState = status === 'SAMPLE_COLLECTED' ? 'COLLECTED' : status === 'PROCESSING' ? 'PROCESSING' : 'RECEIVED_AT_LAB';
+        const sampleState =
+          status === 'SAMPLE_REJECTED'
+            ? 'REJECTED'
+            : status === 'SAMPLE_COLLECTED'
+              ? 'COLLECTED'
+              : status === 'PROCESSING'
+                ? 'PROCESSING'
+                : 'RECEIVED_AT_LAB';
         if (existingSample) {
           await tx.sample.update({
             where: { id: existingSample.id },
