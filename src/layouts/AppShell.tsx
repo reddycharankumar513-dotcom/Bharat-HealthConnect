@@ -35,7 +35,7 @@ export const AppShell: React.FC = () => {
   const segments = location.pathname.split('/').filter(Boolean);
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#020617] text-[#071B33] dark:text-[#F8FAFC] transition-colors">
+    <div className="min-h-screen flex flex-col bg-[#F5F7FA] dark:bg-[#03090C] text-[#080F20] dark:text-white transition-colors">
       <Navbar />
 
       {/* Mobile Portal Drawer Toggle Bar */}

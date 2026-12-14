@@ -32,6 +32,8 @@ import {
   Cpu,
   Square,
   Network,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react';
 
 const ROLE_PROMPTS: Record<string, string[]> = {
@@ -88,12 +90,33 @@ export const MultiAgentAssistantPage: React.FC = () => {
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [audioLevel, setAudioLevel] = useState(0);
+  const [voiceFullscreen, setVoiceFullscreen] = useState(false);
   const [ttsEnabled, setTtsEnabled] = useState(false);
   const [rawLabText, setRawLabText] = useState('');
   const [showLabAttach, setShowLabAttach] = useState(false);
 
   const endRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<any>(null);
+  const audioStreamRef = useRef<MediaStream | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const rafRef = useRef<number | null>(null);
+
+  const stopWebAudioMonitor = () => {
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    audioStreamRef.current?.getTracks().forEach((t) => t.stop());
+    audioStreamRef.current = null;
+    audioCtxRef.current?.close().catch(() => {});
+    audioCtxRef.current = null;
+    setAudioLevel(0);
+  };
+
+  useEffect(() => {
+    return () => stopWebAudioMonitor();
+  }, []);
 
   const loadWorkspace = async () => {
     if (!isAuthenticated) return;
@@ -158,10 +181,11 @@ export const MultiAgentAssistantPage: React.FC = () => {
     showToast('Conversation deleted from active view.', 'info');
   };
 
-  const toggleVoiceInput = () => {
+  const toggleVoiceInput = async () => {
     setVoiceError(null);
     if (listening && recognitionRef.current) {
       recognitionRef.current.stop();
+      stopWebAudioMonitor();
       setListening(false);
       return;
     }
@@ -171,6 +195,41 @@ export const MultiAgentAssistantPage: React.FC = () => {
       showToast('Speech recognition is unavailable in this browser.', 'info');
       return;
     }
+
+    // Start real Web Audio API RMS metering only if user grants microphone access
+    try {
+      if (navigator.mediaDevices?.getUserMedia) {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        audioStreamRef.current = stream;
+        const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+        if (AudioCtx) {
+          const ctx = new AudioCtx();
+          audioCtxRef.current = ctx;
+          const src = ctx.createMediaStreamSource(stream);
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 256;
+          src.connect(analyser);
+          const data = new Uint8Array(analyser.frequencyBinCount);
+          const tick = () => {
+            analyser.getByteTimeDomainData(data);
+            let sum = 0;
+            for (let i = 0; i < data.length; i++) {
+              const norm = (data[i] - 128) / 128;
+              sum += norm * norm;
+            }
+            const rms = Math.sqrt(sum / data.length);
+            setAudioLevel(Math.min(1, rms * 3.2));
+            rafRef.current = requestAnimationFrame(tick);
+          };
+          tick();
+        }
+      }
+    } catch {
+      stopWebAudioMonitor();
+      setVoiceError('Microphone permission denied. Switch to text input or grant browser mic permission.');
+      return;
+    }
+
     try {
       const rec = new SpeechRec();
       recognitionRef.current = rec;
@@ -179,15 +238,21 @@ export const MultiAgentAssistantPage: React.FC = () => {
       rec.onresult = (e: any) => {
         const t = e.results?.[0]?.[0]?.transcript || '';
         setInput((p) => (p ? `${p} ${t}` : t));
+        stopWebAudioMonitor();
         setListening(false);
       };
       rec.onerror = (ev: any) => {
+        stopWebAudioMonitor();
         setListening(false);
         setVoiceError(`Microphone unavailable (${ev?.error || 'permission denied'}). Use text chat instead.`);
       };
-      rec.onend = () => setListening(false);
+      rec.onend = () => {
+        stopWebAudioMonitor();
+        setListening(false);
+      };
       rec.start();
     } catch {
+      stopWebAudioMonitor();
       setListening(false);
       setVoiceError('Microphone permission is required for live voice input.');
     }
@@ -199,6 +264,7 @@ export const MultiAgentAssistantPage: React.FC = () => {
     } catch {
       // Ignore cleanup errors
     }
+    stopWebAudioMonitor();
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
@@ -346,36 +412,42 @@ export const MultiAgentAssistantPage: React.FC = () => {
             : 'idle';
 
   return (
-    <div className="space-y-6 pb-12">
-      {/* Dark Cinematic HealthConnect AI Studio Header */}
-      <div className="bg-gradient-to-br from-[#020617] via-[#071B33] to-[#0b2f45] text-white rounded-3xl p-6 shadow-elevated border border-cyan-500/20">
+    <div
+      className={
+        voiceFullscreen
+          ? 'fixed inset-0 z-50 bg-gradient-to-br from-[#03090C] via-[#080F20] to-[#101C26] text-white overflow-y-auto p-4 sm:p-8 space-y-6'
+          : 'space-y-6 pb-12'
+      }
+    >
+      {/* Full-Screen / Dark Cinematic HealthConnect AI Studio Header */}
+      <div className="bg-gradient-to-br from-[#03090C] via-[#080F20] to-[#101C26] text-white rounded-3xl p-6 shadow-elevated border border-[#22D3EE]/25">
         <div className="flex flex-col lg:flex-row items-center justify-between gap-6">
           <div className="flex flex-col sm:flex-row items-center gap-5 min-w-0">
-            <Suspense fallback={<div className="w-36 h-36 rounded-full bg-[#0D9488]/20 animate-pulse" />}>
-              <VoiceOrb3DCanvas state={orbState} size="sm" />
+            <Suspense fallback={<div className="w-36 h-36 rounded-full bg-[#00D084]/20" />}>
+              <VoiceOrb3DCanvas state={orbState} size={voiceFullscreen ? 'xl' : 'sm'} audioLevel={audioLevel} />
             </Suspense>
 
             <div className="space-y-2 text-center sm:text-left min-w-0">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#0D9488]/25 text-[#22D3EE] border border-[#22D3EE]/30">
-                HealthConnect AI &bull; Multi-Agent Orchestrator
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase tracking-wider bg-[#00D084]/15 text-[#00D084] border border-[#00D084]/35">
+                HealthConnect AI &bull; Web Audio + Multi-Agent Sphere
               </span>
-              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">HealthConnect AI Copilot</h1>
+              <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight">HealthConnect AI Voice Assistant</h1>
               <p className="text-xs text-slate-300 max-w-2xl leading-relaxed">
-                Informational symptom guidance, lab range explanation, and human-confirmed clinical workflows in English, Hindi, Telugu, Tamil &amp; Kannada. Never replaces professional medical care.
+                Informational health guidance in English, Hindi, Telugu, Tamil &amp; Kannada. Does not replace qualified physician evaluation.
               </p>
 
-              {/* Real Waveform & Mic/Speech Controls */}
+              {/* Real Web Audio API Waveform & Mic/Speech Controls */}
               <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-1">
                 {listening && (
-                  <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#22D3EE]/20 border border-[#22D3EE]/40">
-                    {[12, 20, 16, 22, 14].map((h, i) => (
+                  <div className="inline-flex items-end gap-1 h-7 px-3 py-1 rounded-lg bg-[#22D3EE]/15 border border-[#22D3EE]/40">
+                    {[0.5, 0.85, 1.0, 0.75, 0.6].map((mult, i) => (
                       <span
                         key={i}
-                        className="w-1 bg-[#22D3EE] rounded-full animate-pulse"
-                        style={{ height: `${h}px` }}
+                        className="w-1 bg-[#22D3EE] rounded-full transition-[height] duration-75"
+                        style={{ height: `${Math.max(4, Math.round((audioLevel || 0.08) * 20 * mult))}px` }}
                       />
                     ))}
-                    <span className="text-[11px] font-bold text-[#CCFBF1] ml-1">Live Mic Active</span>
+                    <span className="text-[11px] font-mono font-bold text-[#00D084] ml-1.5">Live Audio</span>
                   </div>
                 )}
                 {(listening || speaking) && (
@@ -389,22 +461,36 @@ export const MultiAgentAssistantPage: React.FC = () => {
                   </button>
                 )}
                 {voiceError && (
-                  <span className="text-[11px] text-amber-300 font-semibold">{voiceError}</span>
+                  <button
+                    type="button"
+                    onClick={toggleVoiceInput}
+                    className="text-[11px] text-amber-300 font-semibold underline"
+                  >
+                    {voiceError} (Retry)
+                  </button>
                 )}
               </div>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-2 text-xs shrink-0">
+            <button
+              type="button"
+              onClick={() => setVoiceFullscreen((v) => !v)}
+              className="px-3.5 py-2 rounded-xl font-bold bg-white/10 hover:bg-white/20 text-[#22D3EE] border border-[#22D3EE]/30 inline-flex items-center gap-1.5"
+            >
+              {voiceFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+              <span>{voiceFullscreen ? 'Exit Full-Screen Voice' : 'Full-Screen Voice Orb'}</span>
+            </button>
             {(['chat', 'agents', 'privacy'] as const).map((t) => (
               <button
                 key={t}
                 onClick={() => setTab(t)}
                 className={`px-3.5 py-2 rounded-xl font-bold capitalize transition-colors ${
-                  tab === t ? 'bg-[#0D9488] text-white' : 'bg-white/10 text-white hover:bg-white/20'
+                  tab === t ? 'bg-[#00D084] text-[#03090C]' : 'bg-white/10 text-white hover:bg-white/20'
                 }`}
               >
-                {t === 'agents' ? `Agents & Network (${agents.length})` : t === 'privacy' ? 'Consent & Privacy' : 'Chat Workspace'}
+                {t === 'agents' ? `Agents Canvas (${agents.length})` : t === 'privacy' ? 'Consent & Privacy' : 'Workspace'}
               </button>
             ))}
             {(currentRole === 'admin' || currentRole === 'hospital') && (
@@ -665,58 +751,69 @@ export const MultiAgentAssistantPage: React.FC = () => {
 
       {tab === 'agents' && (
         <div className="space-y-6">
-          {/* Interactive Healthcare Multi-Agent Network Visualization */}
-          <div className="bg-[#020617] text-white rounded-3xl border border-slate-800 p-6 shadow-card space-y-4">
+          {/* Dark Visual Connected Multi-Agent Execution Canvas */}
+          <div className="bg-[#03090C] text-white rounded-3xl border border-slate-800 p-6 shadow-card space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-base font-bold flex items-center gap-2">
                   <Network className="w-5 h-5 text-[#22D3EE]" />
-                  <span>Healthcare Multi-Agent Orchestration Graph</span>
+                  <span>Connected Multi-Agent Execution Canvas</span>
                 </h2>
                 <p className="text-xs text-slate-400">
-                  Live routing map across specialist nodes and human-approval gates (no private prompts or credentials exposed)
+                  Live workflow execution status, tool telemetry, errors, and human approval gates (private prompts &amp; credentials never exposed)
                 </p>
               </div>
-              <span className="px-3 py-1 rounded-full bg-white/10 text-[11px] font-bold text-[#CCFBF1]">
-                {approvals.some((a) => a.status === 'PENDING') ? 'Human Approval Gate Active' : 'Orchestrator Ready'}
+              <span className="px-3 py-1 rounded-full bg-[#101C26] border border-slate-700 font-mono text-[11px] font-bold text-[#00D084]">
+                {approvals.some((a) => a.status === 'PENDING') ? 'HUMAN_APPROVAL_REQUIRED' : 'ORCHESTRATOR_ACTIVE'}
               </span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs pt-2">
-              {[
-                { name: 'Patient Assistance', match: 'Patient' },
-                { name: 'Hospital Discovery', match: 'Doctor' },
-                { name: 'Appointment Agent', match: 'Appointment' },
-                { name: 'Clinical Support', match: 'Triage' },
-                { name: 'Pharmacy Agent', match: 'Pharmacy' },
-                { name: 'Diagnostics Agent', match: 'Diagnostic' },
-                { name: 'Notification Agent', match: 'Follow' },
-                { name: 'Admin Operations', match: 'Hospital' },
-              ].map((node) => {
-                const isExecuted = latestAgentsUsed.some((a) => a.toLowerCase().includes(node.match.toLowerCase()));
-                return (
-                  <div
-                    key={node.name}
-                    className={`p-3.5 rounded-2xl border transition-all ${
-                      isExecuted
-                        ? 'bg-[#0D9488]/25 border-[#22D3EE] shadow-lg'
-                        : 'bg-white/5 border-white/10'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-white">{node.name}</span>
-                      <span
-                        className={`w-2.5 h-2.5 rounded-full ${
-                          isExecuted ? 'bg-[#22D3EE] animate-pulse' : 'bg-slate-600'
-                        }`}
-                      />
+            {/* Connected Hub & Spokes SVG Topology */}
+            <div className="p-4 rounded-2xl bg-[#080F20] border border-slate-800 space-y-4">
+              <div className="flex items-center justify-center">
+                <div className="px-5 py-2.5 rounded-2xl bg-[#00D084]/15 border border-[#00D084] font-mono text-xs font-bold text-[#00D084]">
+                  CENTRAL ORCHESTRATOR &bull; {latestAssistantMsg ? 'LAST_RUN_TRACE' : 'STANDBY'}
+                </div>
+              </div>
+              <div className="h-4 flex justify-center">
+                <div className="w-px h-full bg-[#22D3EE]/50" />
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                {[
+                  { name: 'Patient Assistance', match: 'Patient' },
+                  { name: 'Hospital Discovery', match: 'Doctor' },
+                  { name: 'Appointment Agent', match: 'Appointment' },
+                  { name: 'Clinical Support', match: 'Triage' },
+                  { name: 'Pharmacy Agent', match: 'Pharmacy' },
+                  { name: 'Diagnostic Agent', match: 'Diagnostic' },
+                  { name: 'Notification Agent', match: 'Follow' },
+                  { name: 'Administrative Agent', match: 'Hospital' },
+                ].map((node) => {
+                  const isExecuted = latestAgentsUsed.some((a) => a.toLowerCase().includes(node.match.toLowerCase()));
+                  return (
+                    <div
+                      key={node.name}
+                      className={`p-3.5 rounded-2xl border transition-all ${
+                        isExecuted
+                          ? 'bg-[#00D084]/15 border-[#00D084] shadow-lg'
+                          : 'bg-[#101C26] border-slate-800'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-white">{node.name}</span>
+                        <span
+                          className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                            isExecuted ? 'bg-[#00D084] animate-pulse' : 'bg-slate-600'
+                          }`}
+                        />
+                      </div>
+                      <div className="text-[10px] font-mono text-slate-400 mt-1">
+                        {isExecuted ? 'STATUS: EXECUTED ✓' : 'STATUS: READY_GATED'}
+                      </div>
                     </div>
-                    <div className="text-[10px] text-slate-400 mt-1">
-                      {isExecuted ? 'Executed in latest run' : 'Connected & permission-gated'}
-                    </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
           </div>
 

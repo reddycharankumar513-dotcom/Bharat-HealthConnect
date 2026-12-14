@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../services/api';
-import { StatCard } from '../../components/common/StatCard';
 import {
   Building2,
   Users,
@@ -14,15 +13,17 @@ import {
   ArrowRight,
   Maximize2,
   Minimize2,
-  FlaskConical,
-  Pill,
-  ShieldCheck,
+  Moon,
+  Sun,
+  Calendar,
+  Clock,
+  CheckCircle2,
 } from 'lucide-react';
 import {
+  AreaChart,
+  Area,
   BarChart,
   Bar,
-  LineChart,
-  Line,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -35,7 +36,7 @@ export const HospitalAdminDashboard: React.FC = () => {
   const [overview, setOverview] = useState<any>(null);
   const [queueStats, setQueueStats] = useState<any>(null);
   const [fullscreenOps, setFullscreenOps] = useState(false);
-  const [deptFilter, setDeptFilter] = useState('ALL');
+  const [commandDarkMode, setCommandDarkMode] = useState(false);
 
   useEffect(() => {
     api.get('/hospital/overview').then((res) => {
@@ -61,211 +62,236 @@ export const HospitalAdminDashboard: React.FC = () => {
         { queue: 'PHARMACY', waiting: 0, completed: 0 },
       ];
 
-  const filteredQueueChart =
-    deptFilter === 'ALL' ? queueChartData : queueChartData.filter((q) => q.queue.includes(deptFilter));
+  const cardCls = commandDarkMode
+    ? 'bg-[#101C26] border-slate-800 text-white'
+    : 'bg-white dark:bg-[#101C26] border-slate-200 dark:border-slate-800 text-[#080F20] dark:text-white shadow-subtle';
 
-  const departmentBars = [
-    { dept: 'General Ward & IPD', occupancy: overview?.occupancyRate ?? 0 },
-    { dept: 'ICU Critical Care', occupancy: overview?.icuOccupancyRate ?? overview?.occupancyRate ?? 0 },
-    { dept: 'Operation Theatres', occupancy: overview?.scheduledSurgeries ? Math.min(100, overview.scheduledSurgeries * 20) : 0 },
-    { dept: 'Emergency Triage', occupancy: overview?.waitingQueueCount ? Math.min(100, overview.waitingQueueCount * 12) : 0 },
-  ];
+  const mutedText = commandDarkMode ? 'text-slate-400' : 'text-[#475569] dark:text-slate-400';
 
   return (
     <div
-      className={
+      className={`${
         fullscreenOps
-          ? 'fixed inset-0 z-50 bg-[#F8FAFC] dark:bg-[#020617] overflow-y-auto p-6 lg:p-10 space-y-6'
-          : 'space-y-8 pb-12'
-      }
+          ? `fixed inset-0 z-50 overflow-y-auto p-6 lg:p-8 space-y-6 ${
+              commandDarkMode ? 'bg-[#03090C] text-white' : 'bg-[#F5F7FA] text-[#080F20]'
+            }`
+          : commandDarkMode
+            ? 'rounded-3xl bg-[#03090C] text-white p-5 sm:p-6 space-y-6 border border-slate-800'
+            : 'space-y-6 pb-12'
+      }`}
     >
-      {/* Header */}
-      <div className="hospital-hero rounded-3xl p-6 sm:p-8 shadow-elevated flex flex-col lg:flex-row items-start lg:items-center justify-between gap-5 min-w-0">
-        <div className="space-y-2 min-w-0">
+      {/* Top Clinical Governance Bar (Reference Image 2 clean style + Optional Ref 1 Command Mode) */}
+      <div className={`rounded-2xl border p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${cardCls}`}>
+        <div className="space-y-1 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-cyan-400/20 text-[#22D3EE] border border-cyan-400/30">
-              Hospital Operations Command Center
+            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-blue-50 dark:bg-blue-950/60 text-[#2563EB] dark:text-[#22D3EE] border border-blue-200 dark:border-blue-800">
+              Hospital Operations Dashboard
             </span>
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-400/20 text-amber-200 border border-amber-300/30">
-              Seeded Telemetry Dataset
-            </span>
-            <span className="text-xs text-slate-200">
-              {hospital?.type || 'Super Speciality'} &bull; {overview?.branchesCount || 1} Branches
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+              Seeded Clinical Dataset
             </span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight truncate">
+          <h1 className="font-display text-xl sm:text-2xl font-extrabold tracking-tight truncate">
             {hospital?.name || 'AIIMS Hyderabad Super Speciality Hospital'}
           </h1>
-          <p className="text-xs text-slate-300">
-            {hospital ? `${hospital.address}, ${hospital.city}` : 'Hyderabad'} &bull; Tracked Beds: {overview?.totalBeds ?? '--'}
+          <p className={`text-xs ${mutedText}`}>
+            {hospital ? `${hospital.address}, ${hospital.city}` : 'Hyderabad'} &bull; {overview?.branchesCount || 1} Branch &bull; Tracked Beds: {overview?.totalBeds ?? '--'}
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2.5 items-center">
-          <div className="bg-white/10 backdrop-blur-md px-4 py-2 rounded-2xl border border-white/20 text-center">
-            <span className="text-[10px] uppercase font-bold text-slate-300 block">Live ICU Beds Free</span>
-            <span className="text-lg font-extrabold text-emerald-400">{overview?.icuBedsFree ?? '--'} Available</span>
-          </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={() => setFullscreenOps((prev) => !prev)}
-            className="px-3.5 py-2.5 bg-white/10 hover:bg-white/20 text-white font-bold text-xs rounded-xl border border-white/20 flex items-center gap-1.5"
+            onClick={() => setCommandDarkMode((d) => !d)}
+            className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold inline-flex items-center gap-1.5 hover:border-[#0D9488]"
           >
-            {fullscreenOps ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-            <span>{fullscreenOps ? 'Exit Operations View' : 'Full-Screen Ops View'}</span>
+            {commandDarkMode ? <Sun className="w-3.5 h-3.5 text-[#00D084]" /> : <Moon className="w-3.5 h-3.5 text-[#2563EB]" />}
+            <span>{commandDarkMode ? 'Clinical Light View' : 'Command Center Dark'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setFullscreenOps((f) => !f)}
+            className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold inline-flex items-center gap-1.5"
+          >
+            {fullscreenOps ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+            <span>{fullscreenOps ? 'Exit Full-Screen' : 'Full-Screen'}</span>
           </button>
           <Link
             to="/hospital/queues"
-            className="px-4 py-2.5 bg-teal-500 hover:bg-teal-400 text-slate-950 font-bold text-xs rounded-xl shadow-md flex items-center gap-1.5"
+            className="px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-bold inline-flex items-center gap-1.5"
           >
-            <Ticket className="w-4 h-4" />
-            <span>Smart Queue Control</span>
+            <Ticket className="w-3.5 h-3.5" />
+            <span>Queue Board</span>
           </Link>
         </div>
       </div>
 
-      {/* Metric Cards Grid */}
+      {/* TOP ROW: Total Patients, Today's Appointments, Available Doctors, Bed Occupancy */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
-          title="Tracked Bed Occupancy"
-          value={`${overview?.occupancyRate ?? 0}%`}
-          subtitle={`${overview?.availableBeds ?? 0} of ${overview?.totalBeds ?? 0} beds free`}
-          icon={<Bed className="w-5 h-5" />}
-          trend={{ value: `${overview?.activeAdmissions ?? 0} Active IPD`, isPositive: true }}
-        />
-        <StatCard
-          title="Live Smart Queues"
-          value={overview?.waitingQueueCount ?? 0}
-          subtitle={`Avg wait ${queueStats?.avgEstimatedWaitMins ?? 0} mins`}
-          icon={<Ticket className="w-5 h-5 text-indigo-600" />}
-          iconBgColor="bg-indigo-50"
-        />
-        <StatCard
-          title="Scheduled Surgeries"
-          value={overview?.scheduledSurgeries ?? 0}
-          subtitle="Operation Theatre Wing"
-          icon={<Activity className="w-5 h-5 text-teal-600" />}
-          badge="OT Live"
-        />
-        <StatCard
-          title="Open Grievances"
-          value={overview?.openComplaints ?? 0}
-          subtitle={`${overview?.lowStockConsumables ?? 0} consumable alerts`}
-          icon={<AlertCircle className="w-5 h-5 text-amber-600" />}
-          iconBgColor="bg-amber-50"
-        />
+        {[
+          {
+            label: 'Total Tracked Patients / IPD',
+            val: overview?.activeAdmissions ?? overview?.totalBeds ?? 0,
+            sub: `${overview?.activeAdmissions ?? 0} Active Inpatient Admissions`,
+            icon: <Users className="w-4 h-4 text-[#2563EB]" />,
+          },
+          {
+            label: "Today's Queue & Appointments",
+            val: overview?.waitingQueueCount ?? 0,
+            sub: `Avg Wait ${queueStats?.avgEstimatedWaitMins ?? 0} mins`,
+            icon: <Calendar className="w-4 h-4 text-[#0D9488]" />,
+          },
+          {
+            label: 'Available Doctors / Staff',
+            val: overview?.departmentsCount ? `${overview.departmentsCount} Depts` : 'Active',
+            sub: `${overview?.scheduledSurgeries ?? 0} Surgeries Scheduled`,
+            icon: <Stethoscope className="w-4 h-4 text-[#16A34A]" />,
+          },
+          {
+            label: 'Bed Occupancy Rate',
+            val: `${overview?.occupancyRate ?? 0}%`,
+            sub: `${overview?.availableBeds ?? 0} of ${overview?.totalBeds ?? 0} Free (ICU: ${overview?.icuBedsFree ?? 0})`,
+            icon: <Bed className="w-4 h-4 text-[#D97706]" />,
+          },
+        ].map((kpi) => (
+          <div key={kpi.label} className={`rounded-2xl border p-4 space-y-2 ${cardCls}`}>
+            <div className="flex items-center justify-between">
+              <span className={`text-[11px] font-bold uppercase tracking-wider ${mutedText}`}>{kpi.label}</span>
+              {kpi.icon}
+            </div>
+            <div className="text-2xl font-extrabold">{kpi.val}</div>
+            <div className={`text-[11px] ${mutedText}`}>{kpi.sub}</div>
+          </div>
+        ))}
       </div>
 
-      {/* Charts + Department Occupancy + Workspaces */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-8 space-y-6">
-          <div className="bg-white dark:bg-[#071B33] p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-card space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-base font-bold text-[#071B33] dark:text-white flex items-center gap-2">
-                  <TrendingUp className="w-4 h-4 text-[#0D9488]" />
-                  Queue Depth &amp; Throughput Across Hospital Counters
-                </h3>
-                <p className="text-xs text-slate-500">Live Firestore queue analytics per clinical &amp; diagnostic vertical</p>
-              </div>
-              <select
-                value={deptFilter}
-                onChange={(e) => setDeptFilter(e.target.value)}
-                aria-label="Filter queue department"
-                className="px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-[#020617] border border-slate-200 dark:border-slate-700 text-xs font-semibold"
-              >
-                <option value="ALL">All Departments</option>
-                <option value="OPD">OPD</option>
-                <option value="LAB">Diagnostics Lab</option>
-                <option value="PHARMACY">Pharmacy</option>
-              </select>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+      {/* MAIN GRID: Center Analytics + Right Operational Sidebar */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        <div className="xl:col-span-9 space-y-6">
+          {/* Middle Section: Patient Flow Chart + Department Performance */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className={`rounded-2xl border p-5 space-y-3 ${cardCls}`}>
+              <h2 className="text-sm font-bold flex items-center gap-2">
+                <TrendingUp className="w-4 h-4 text-[#2563EB]" />
+                <span>Patient Flow &amp; Queue Throughput</span>
+              </h2>
               <div className="h-56 w-full">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={filteredQueueChart}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <AreaChart data={queueChartData}>
+                    <CartesianGrid strokeDasharray="3 3" stroke={commandDarkMode ? '#1e293b' : '#e2e8f0'} />
                     <XAxis dataKey="queue" stroke="#64748b" fontSize={11} />
                     <YAxis stroke="#64748b" fontSize={11} />
                     <Tooltip />
-                    <Bar dataKey="waiting" fill="#D97706" radius={[6, 6, 0, 0]} name="Waiting" />
-                    <Bar dataKey="completed" fill="#0D9488" radius={[6, 6, 0, 0]} name="Completed" />
-                  </BarChart>
+                    <Area type="monotone" dataKey="completed" stroke="#00D084" fill="#00D084" fillOpacity={0.18} name="Completed" />
+                    <Area type="monotone" dataKey="waiting" stroke="#2563EB" fill="#2563EB" fillOpacity={0.15} name="Waiting" />
+                  </AreaChart>
                 </ResponsiveContainer>
               </div>
+            </div>
+
+            <div className={`rounded-2xl border p-5 space-y-3 ${cardCls}`}>
+              <h2 className="text-sm font-bold flex items-center gap-2">
+                <Activity className="w-4 h-4 text-[#00D084]" />
+                <span>Department &amp; Counter Performance</span>
+              </h2>
               <div className="h-56 w-full">
                 <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={filteredQueueChart}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <BarChart data={queueChartData}>
+                    <CartesianGrid strokeDasharray="3 3" stroke={commandDarkMode ? '#1e293b' : '#e2e8f0'} />
                     <XAxis dataKey="queue" stroke="#64748b" fontSize={11} />
                     <YAxis stroke="#64748b" fontSize={11} />
                     <Tooltip />
-                    <Line type="monotone" dataKey="completed" stroke="#2563EB" strokeWidth={2.5} name="Completed" />
-                    <Line type="monotone" dataKey="waiting" stroke="#DC2626" strokeWidth={2} name="Waiting" />
-                  </LineChart>
+                    <Bar dataKey="waiting" fill="#D97706" radius={[5, 5, 0, 0]} name="Waiting" />
+                    <Bar dataKey="completed" fill="#2563EB" radius={[5, 5, 0, 0]} name="Completed" />
+                  </BarChart>
                 </ResponsiveContainer>
               </div>
             </div>
           </div>
 
-          {/* Department Occupancy Bars */}
-          <div className="bg-white dark:bg-[#071B33] p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-card space-y-4">
-            <h3 className="text-sm font-bold text-[#071B33] dark:text-white flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-[#0D9488]" />
-              <span>Department Utilization Snapshot</span>
-            </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-              {departmentBars.map((bar) => (
-                <div key={bar.dept} className="space-y-1.5">
-                  <div className="flex items-center justify-between font-semibold">
-                    <span className="text-[#071B33] dark:text-slate-200">{bar.dept}</span>
-                    <span className="text-[#0D9488] dark:text-[#22D3EE]">{bar.occupancy}%</span>
+          {/* Bottom Section: Staff, Beds, Admissions & Department Shortcuts */}
+          <div className={`rounded-2xl border p-5 space-y-4 ${cardCls}`}>
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold">Hospital Modules &amp; Admissions Control</h2>
+              <Link to="/hospital/admissions" className="text-xs font-bold text-[#2563EB] hover:underline">
+                Manage IPD Admissions →
+              </Link>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+              {[
+                { label: 'Bed & 3D ICU Matrix', path: '/hospital/beds', meta: `${overview?.availableBeds ?? 0} free beds` },
+                { label: 'Operation Theatres', path: '/hospital/ot', meta: `${overview?.scheduledSurgeries ?? 0} scheduled` },
+                { label: 'Departments & Pricing', path: '/hospital/departments', meta: `${overview?.departmentsCount ?? 0} units` },
+                { label: 'Doctors & Staff Roster', path: '/hospital/staff', meta: 'Clinical shifts' },
+                { label: 'HR & Payroll Prep', path: '/hr', meta: 'Attendance & leave' },
+                { label: 'Complaints & Visitors', path: '/hospital/complaints', meta: `${overview?.openComplaints ?? 0} open alerts` },
+              ].map((m) => (
+                <Link
+                  key={m.path}
+                  to={m.path}
+                  className={`p-3.5 rounded-xl border flex items-center justify-between transition-colors ${
+                    commandDarkMode
+                      ? 'bg-[#03090C] border-slate-800 hover:border-[#00D084]'
+                      : 'bg-[#F5F7FA] dark:bg-[#080F20] border-slate-200 dark:border-slate-700 hover:border-[#2563EB]'
+                  }`}
+                >
+                  <div>
+                    <div className="font-bold">{m.label}</div>
+                    <div className={`text-[11px] ${mutedText}`}>{m.meta}</div>
                   </div>
-                  <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                    <div
-                      className="h-full bg-gradient-to-r from-[#0D9488] to-[#2563EB] rounded-full transition-all"
-                      style={{ width: `${bar.occupancy}%` }}
-                    />
-                  </div>
-                </div>
+                  <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
+                </Link>
               ))}
             </div>
           </div>
         </div>
 
-        <div className="lg:col-span-4 bg-white dark:bg-[#071B33] p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-card space-y-3">
-          <h3 className="text-base font-bold text-[#071B33] dark:text-white flex items-center gap-2">
-            <Building2 className="w-4 h-4 text-[#0D9488]" />
-            Hospital OS Workspaces
-          </h3>
-          <div className="space-y-2.5 pt-1">
-            {[
-              { label: 'Operation Theatre & Surgeries', path: '/hospital/ot', meta: `${overview?.scheduledSurgeries ?? 0} active`, icon: <Stethoscope className="w-4 h-4 text-indigo-600" /> },
-              { label: 'Smart Queue & Waiting Display', path: '/hospital/queues', meta: `${overview?.waitingQueueCount ?? 0} in queue`, icon: <Ticket className="w-4 h-4 text-teal-600" /> },
-              { label: 'Bed & 3D ICU Command Center', path: '/hospital/beds', meta: `${overview?.availableBeds ?? 0} beds free`, icon: <Bed className="w-4 h-4 text-sky-600" /> },
-              { label: 'Diagnostic Lab Operations', path: '/laboratory', meta: 'Sample & report pipeline', icon: <FlaskConical className="w-4 h-4 text-amber-600" /> },
-              { label: 'Hospital Pharmacy Inventory', path: '/pharmacy/inventory', meta: 'Batches & QR counter', icon: <Pill className="w-4 h-4 text-emerald-600" /> },
-              { label: 'Departments, Branches & Pricing', path: '/hospital/departments', meta: `${overview?.departmentsCount ?? 0} depts`, icon: <Building2 className="w-4 h-4 text-emerald-600" /> },
-              { label: 'Complaints, Visitors & Consumables', path: '/hospital/complaints', meta: `${overview?.checkedInVisitors ?? 0} visitors inside`, icon: <Users className="w-4 h-4 text-amber-600" /> },
-            ].map((item) => (
-              <Link
-                key={item.path}
-                to={item.path}
-                className="flex items-center justify-between p-3 rounded-2xl bg-slate-50 dark:bg-[#020617] hover:bg-teal-50/70 dark:hover:bg-teal-950/30 border border-slate-200/70 dark:border-slate-800 transition-colors"
-              >
-                <div className="flex items-center gap-2.5">
-                  {item.icon}
-                  <div>
-                    <div className="text-xs font-bold text-[#071B33] dark:text-white">{item.label}</div>
-                    <div className="text-[10px] text-slate-500">{item.meta}</div>
-                  </div>
+        {/* RIGHT SIDEBAR: Doctor Availability, Daily Tasks, Resources & Critical Alerts */}
+        <aside className="xl:col-span-3 space-y-4">
+          <div className={`rounded-2xl border p-4 space-y-3 ${cardCls}`}>
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#2563EB] flex items-center gap-1.5">
+              <Building2 className="w-3.5 h-3.5" />
+              <span>Hospital Resource Status</span>
+            </h3>
+            <div className="space-y-2 text-xs">
+              {[
+                { k: 'Free General/Ward Beds', v: overview?.availableBeds ?? 0 },
+                { k: 'ICU Critical Care Free', v: overview?.icuBedsFree ?? 0 },
+                { k: 'Visitors Checked In', v: overview?.checkedInVisitors ?? 0 },
+                { k: 'Low Consumables', v: overview?.lowStockConsumables ?? 0 },
+              ].map((row) => (
+                <div key={row.k} className="flex items-center justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 last:border-none">
+                  <span className={mutedText}>{row.k}</span>
+                  <strong className="font-bold">{row.v}</strong>
                 </div>
-                <ArrowRight className="w-4 h-4 text-slate-400" />
-              </Link>
-            ))}
+              ))}
+            </div>
           </div>
-        </div>
+
+          <div className={`rounded-2xl border p-4 space-y-3 ${cardCls}`}>
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#0D9488] flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5" />
+              <span>Daily Operational Tasks</span>
+            </h3>
+            <ul className="space-y-2 text-xs">
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#16A34A] mt-0.5 shrink-0" />
+                <span>Verify housekeeping cleaning sign-offs before bed release</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#2563EB] mt-0.5 shrink-0" />
+                <span>Review OT pre-operative equipment checklists</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <AlertCircle className="w-3.5 h-3.5 text-[#D97706] mt-0.5 shrink-0" />
+                <span>Monitor {overview?.openComplaints ?? 0} open hospital grievance tickets</span>
+              </li>
+            </ul>
+            <Link to="/emergency/control-room" className="block text-center py-2 rounded-xl bg-[#DC2626] text-white text-xs font-bold">
+              Emergency Control Room →
+            </Link>
+          </div>
+        </aside>
       </div>
     </div>
   );

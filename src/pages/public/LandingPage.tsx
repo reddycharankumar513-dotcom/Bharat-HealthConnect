@@ -9,7 +9,6 @@ import {
   Building2,
   Calendar,
   CheckCircle2,
-  FileText,
   FlaskConical,
   HeartPulse,
   Hospital,
@@ -29,6 +28,12 @@ import { useApp } from '../../context/AppContext';
 import { mockHospitals } from '../../data/mockHospitals';
 import { api } from '../../services/api';
 
+const HolographicHeart3DCanvas = lazy(() =>
+  import('../../components/3d/HolographicHeart3DCanvas').then((m) => ({
+    default: m.HolographicHeart3DCanvas,
+  }))
+);
+
 const ConnectedEcosystem3DCanvas = lazy(() =>
   import('../../components/3d/ConnectedEcosystem3DCanvas').then((m) => ({
     default: m.ConnectedEcosystem3DCanvas,
@@ -41,103 +46,94 @@ const VoiceOrb3DCanvas = lazy(() =>
   }))
 );
 
-const BENTO_FEATURES = [
+const ECOSYSTEM_CARDS = [
   {
     id: 'voice-ai',
-    title: 'Multilingual AI Health Assistant',
-    tag: 'Live Gemini + Multi-Provider',
-    desc: 'Voice and text symptom guidance across English, Hindi, Telugu, Tamil, and Kannada with safety triage escalation.',
+    title: 'Multilingual AI Voice Assistant',
+    tag: 'Gemini Live + Fallback AI',
+    desc: 'Voice and text symptom intake in English, Hindi, Telugu, Tamil, and Kannada with safety triage escalation.',
     path: '/assistant',
     span: 'lg:col-span-2',
-    icon: <Mic className="w-5 h-5 text-[#22D3EE]" />,
-    visual: 'Orb + Waveform • EN / HI / TE / TA / KN',
+    icon: <Mic className="w-5 h-5 text-[#00D084]" />,
+    meta: '3D Energy Sphere • Web Audio API',
   },
   {
     id: 'hospitals',
-    title: 'Hospital Discovery & Booking',
-    tag: 'Google Maps + Real API',
-    desc: 'Filter participating hospitals by department and location, then schedule consultations directly.',
-    path: '/hospitals',
-    span: '',
-    icon: <MapPin className="w-5 h-5 text-[#0D9488]" />,
-    visual: 'Geo Search • Specialty Filters',
-  },
-  {
-    id: 'ops',
-    title: 'Intelligent Hospital Management',
-    tag: 'OPD • IPD • 3D Bed Grid',
-    desc: 'Manage wards, ICU occupancy, operation theatres, smart queues, and housekeeping release gates.',
+    title: 'Hospital Management Command Center',
+    tag: 'OPD • IPD • Beds • OT',
+    desc: 'Real-time bed grids, admission workflows, ICU equipment status, and department analytics.',
     path: '/hospital',
     span: '',
-    icon: <Hospital className="w-5 h-5 text-[#2563EB]" />,
-    visual: 'Bed Transactions & Smart Queues',
+    icon: <Hospital className="w-5 h-5 text-[#22D3EE]" />,
+    meta: 'Atomic Transactions',
+  },
+  {
+    id: 'pharmacy',
+    title: 'Smart Pharmacy Automation',
+    tag: 'QR Counter + Marketplace',
+    desc: 'Batch expiry protection, instant QR deduction, prescription verification, and supplier purchase orders.',
+    path: '/pharmacy',
+    span: '',
+    icon: <Pill className="w-5 h-5 text-[#00D084]" />,
+    meta: 'Zero Negative Stock',
+  },
+  {
+    id: 'diagnostics',
+    title: 'Diagnostic Laboratories',
+    tag: 'Kanban Lab Workflow',
+    desc: 'Track test requests from sample collection through analyte entry to private PDF reports.',
+    path: '/laboratory',
+    span: '',
+    icon: <FlaskConical className="w-5 h-5 text-[#22D3EE]" />,
+    meta: '5-Stage Kanban Board',
   },
   {
     id: 'vision',
     title: 'Medical Computer Vision',
     tag: 'Clinician Review Gated',
-    desc: 'Image quality validation and structured clinician review workflow — never replacing qualified diagnosis.',
+    desc: 'Dark imaging workstation with zoom/pan, quality gating, and mandatory clinician sign-off.',
     path: '/vision',
     span: '',
-    icon: <ScanEye className="w-5 h-5 text-[#22D3EE]" />,
-    visual: 'Quality Gate + Zoom Viewer',
+    icon: <ScanEye className="w-5 h-5 text-[#2563EB]" />,
+    meta: 'Unvalidated Diagnosis Disabled',
   },
   {
-    id: 'pharmacy',
-    title: 'Smart Pharmacy Automation',
-    tag: 'QR Stock Ledger',
-    desc: 'Batch expiry verification, atomic counter deduction, and unified participating pharmacy ordering.',
-    path: '/pharmacy',
+    id: 'discovery',
+    title: 'Map-First Hospital Discovery',
+    tag: '40/60 Google Maps UI',
+    desc: 'Locate participating hospitals by specialty or city and book appointments directly.',
+    path: '/hospitals',
     span: '',
-    icon: <Pill className="w-5 h-5 text-[#16A34A]" />,
-    visual: 'QR Counter • Zero Negative Stock',
-  },
-  {
-    id: 'diagnostics',
-    title: 'Digital Diagnostic Reports',
-    tag: 'Private Storage',
-    desc: 'Track sample collection through analyte verification and authenticated PDF report publishing.',
-    path: '/laboratory',
-    span: '',
-    icon: <FlaskConical className="w-5 h-5 text-[#D97706]" />,
-    visual: 'Booked → Sample → Verified PDF',
-  },
-  {
-    id: 'phr',
-    title: 'Patient Health Records',
-    tag: 'ABHA Consent Linked',
-    desc: 'Unified clinical timeline linking prescriptions, test history, admissions, and caregiver consent controls.',
-    path: '/patient/records',
-    span: '',
-    icon: <FileText className="w-5 h-5 text-[#0D9488]" />,
-    visual: 'Longitudinal EHR Timeline',
+    icon: <MapPin className="w-5 h-5 text-[#00D084]" />,
+    meta: 'Directions & Slot Booking',
   },
   {
     id: 'multi-agent',
-    title: 'Healthcare Multi-Agent Assistant',
-    tag: '26 Agent Responsibilities',
-    desc: 'Controlled orchestration across symptom, appointment, pharmacy, lab, and operations agents with human approvals.',
+    title: 'Healthcare Multi-Agent System',
+    tag: 'Connected Execution Canvas',
+    desc: 'Orchestrated specialist agents across patient, doctor, lab, pharmacy, and operations with human confirmation.',
     path: '/assistant',
     span: 'lg:col-span-2',
-    icon: <Bot className="w-5 h-5 text-[#2563EB]" />,
-    visual: 'Schema-Validated Tool Calls + Approval Cards',
+    icon: <Bot className="w-5 h-5 text-[#22D3EE]" />,
+    meta: 'Tool Audits & Approval Gates',
   },
 ];
 
 const PATIENT_JOURNEY = [
-  { step: '01', title: 'Patient Registration', module: 'Firebase Auth + ABHA Profile', detail: 'Citizen verifies identity cleanly without privileged role self-assignment.' },
-  { step: '02', title: 'AI Symptom Assistance', module: 'HealthConnect AI', detail: 'Collects symptoms, duration, and red flags with preliminary next-step guidance.' },
-  { step: '03', title: 'Hospital Selection', module: 'Discovery & Maps', detail: 'Filters nearby participating hospitals by required specialty and department.' },
-  { step: '04', title: 'Appointment Booking', module: 'Atomic Slot Locking', detail: 'Prevents double booking while reserving the selected clinician slot.' },
-  { step: '05', title: 'Digital Queue', module: 'Smart Token Board', detail: 'Live token progression for OPD consultation, diagnostics, and pharmacy.' },
-  { step: '06', title: 'Doctor Consultation', module: 'Three-Panel Console', detail: 'Clinician reviews history, approves notes, and issues signed digital prescriptions.' },
-  { step: '07', title: 'Diagnostics', module: 'NABL Lab Workflow', detail: 'Sample collection, analyzer tracking, and private clinician-approved PDF reports.' },
-  { step: '08', title: 'Pharmacy', module: 'QR Inventory Ledger', detail: 'Verified prescription fulfilment with batch expiry check and stock deduction.' },
-  { step: '09', title: 'Follow-Up', module: 'Care Continuity', detail: 'Scheduled reminders, home care options, and updated longitudinal health records.' },
+  { step: '01', title: 'Patient Registration', module: 'Firebase Auth', detail: 'Citizen verifies identity securely without self-assigning privileged staff roles.' },
+  { step: '02', title: 'AI Voice Assistant', module: 'HealthConnect AI', detail: 'Captures symptoms, duration, and urgency guidance in Indian languages.' },
+  { step: '03', title: 'Hospital Discovery', module: 'Maps & Filters', detail: 'Finds participating facilities by department, emergency access, and distance.' },
+  { step: '04', title: 'Appointment Booking', module: 'Slot Lock', detail: 'Prevents double booking across outpatient clinics.' },
+  { step: '05', title: 'Digital Queue', module: 'Smart Tokens', detail: 'Live token status for OPD, lab collection, and billing.' },
+  { step: '06', title: 'Doctor Consultation', module: 'Three-Panel Console', detail: 'Clinician reviews consented history, AI context, and issues e-Rx.' },
+  { step: '07', title: 'Diagnostic Laboratory', module: 'Kanban Pipeline', detail: 'Sample collection, testing stage, and clinician-verified PDF publishing.' },
+  { step: '08', title: 'Smart Pharmacy', module: 'QR POS Ledger', detail: 'Batch expiry validation and atomic counter stock deduction.' },
+  { step: '09', title: 'Hospital Administration', module: 'Command Telemetry', detail: 'Aggregates anonymized operational queues, beds, and inventory metrics.' },
 ];
 
 export const LandingPage: React.FC = () => {
   const { reducedMotion } = useApp();
+  const [heroVisualTab, setHeroVisualTab] = useState<'heart' | 'ecosystem'>('heart');
   const [activeJourneyIdx, setActiveJourneyIdx] = useState(0);
   const [aiPreviewState, setAiPreviewState] = useState<'idle' | 'listening' | 'processing' | 'speaking'>('idle');
   const [hospitalSearch, setHospitalSearch] = useState('');
@@ -149,10 +145,10 @@ export const LandingPage: React.FC = () => {
     if (reducedMotion || !heroRef.current) return;
     const ctx = gsap.context(() => {
       gsap.from('.hero-stagger', {
-        y: 22,
+        y: 20,
         opacity: 0,
-        duration: 0.65,
-        stagger: 0.1,
+        duration: 0.6,
+        stagger: 0.09,
         ease: 'power2.out',
         clearProps: 'transform,opacity',
       });
@@ -169,7 +165,7 @@ export const LandingPage: React.FC = () => {
         }
       })
       .catch(() => {
-        // Fallback smoothly to local curated hospital showcase
+        // Fallback to local synthetic dataset
       });
   }, []);
 
@@ -184,183 +180,198 @@ export const LandingPage: React.FC = () => {
   });
 
   return (
-    <div className="overflow-x-hidden">
-      {/* SECTION 2: FULL-VIEWPORT CINEMATIC HERO */}
+    <div className="bg-[#03090C] text-white overflow-x-hidden">
+      {/* SECTION 1: MIDNIGHT BLACK + EMERALD HERO WITH 3D PERSPECTIVE DASHBOARD */}
       <section
         id="hero"
         ref={heroRef}
-        className="relative min-h-screen pt-24 pb-16 flex items-center bg-gradient-to-br from-[#020617] via-[#071B33] to-[#0a2d47] text-white"
+        className="relative min-h-screen pt-24 pb-16 flex items-center bg-[#03090C]"
       >
+        {/* Subtle emerald & dark-navy atmospheric lighting */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_25%_20%,rgba(13,148,136,0.22),transparent_45%),radial-gradient(circle_at_80%_75%,rgba(34,211,238,0.14),transparent_45%)]"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_18%_22%,rgba(0,208,132,0.16),transparent_42%),radial-gradient(circle_at_82%_70%,rgba(34,211,238,0.12),transparent_44%),linear-gradient(180deg,#03090C_0%,#080F20_100%)]"
         />
 
         <div className="relative z-10 max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-10">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+            {/* Left Section: Headline, Description, Glowing Buttons & Capabilities */}
             <div className="lg:col-span-6 space-y-6">
-              <div className="hero-stagger inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#0D9488]/20 border border-[#22D3EE]/35 text-[#CCFBF1] text-[11px] font-bold tracking-[0.14em] uppercase">
-                <Sparkles className="w-3.5 h-3.5 text-[#22D3EE]" />
-                <span>AI-POWERED CONNECTED HEALTHCARE</span>
+              <div className="hero-stagger inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#00D084]/15 border border-[#00D084]/40 text-[#00D084] text-[11px] font-mono font-bold tracking-[0.14em] uppercase">
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Team HEALTH SYNC &bull; Intelligent Connected Healthcare</span>
               </div>
 
-              <h1 className="hero-stagger font-display font-extrabold tracking-tight leading-[1.03] text-[38px] sm:text-[54px] lg:text-[68px] xl:text-[74px] text-white">
-                One Nation.{' '}
-                <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#22D3EE] via-[#CCFBF1] to-[#0D9488]">
-                  One Connected Healthcare Ecosystem.
-                </span>
+              <h1 className="hero-stagger font-display font-extrabold tracking-tight leading-[1.04] text-[40px] sm:text-[56px] lg:text-[66px] text-white">
+                Smarter <span className="text-[#00D084]">Healthcare.</span>
+                <br />
+                One <span className="text-[#00D084]">Connected</span> Ecosystem.
               </h1>
 
-              <p className="hero-stagger text-sm sm:text-lg text-slate-300 leading-relaxed max-w-2xl">
-                Connecting patients, doctors, hospitals, pharmacies and diagnostic centres through intelligent technology.
+              <p className="hero-stagger text-sm sm:text-lg text-slate-300 leading-relaxed max-w-xl">
+                Connecting patients, doctors, hospitals, pharmacies and diagnostic centres through intelligent healthcare technology.
               </p>
 
-              <div className="hero-stagger flex flex-wrap items-center gap-3.5 pt-2">
+              {/* Animated ECG Wave Accent */}
+              <div className="hero-stagger py-1 max-w-md">
+                <svg viewBox="0 0 360 40" className="w-full h-8 text-[#00D084]/80" fill="none" aria-hidden="true">
+                  <path
+                    d="M0 22 H70 L84 22 L92 10 L102 34 L112 4 L122 30 L132 22 H210 L224 22 L232 13 L242 29 L250 18 L258 22 H360"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </div>
+
+              <div className="hero-stagger flex flex-wrap items-center gap-3.5">
                 <Link
                   to="/experience"
-                  className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-[#0D9488] hover:bg-[#0F766E] text-white font-bold text-sm shadow-lg shadow-teal-900/40 transition-all"
+                  className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-[#00D084] hover:bg-[#00b874] text-[#03090C] font-extrabold text-sm shadow-[0_0_28px_rgba(0,208,132,0.45)] transition-all"
                 >
                   <span>Experience Live Demo</span>
                   <ArrowRight className="w-4 h-4" />
                 </Link>
                 <a
                   href="#ecosystem"
-                  className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-white/10 hover:bg-white/20 text-white border border-white/20 font-semibold text-sm backdrop-blur-md transition-all"
+                  className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-[#101C26] hover:bg-[#162735] text-white border border-slate-700 font-semibold text-sm transition-all"
                 >
-                  <span>Explore Our Ecosystem</span>
+                  <span>Explore Platform</span>
                 </a>
               </div>
 
-              <div className="hero-stagger pt-4 flex flex-wrap items-center gap-4 text-xs text-slate-300">
-                <span className="inline-flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 text-[#22D3EE]" /> 28 Role Portals
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4 text-[#0D9488]" /> Consent &amp; RBAC Protected
-                </span>
-                <Link to="/emergency" className="inline-flex items-center gap-1.5 text-rose-300 hover:text-rose-200 font-semibold">
-                  <PhoneCall className="w-4 h-4" /> Public Emergency SOS (112/108)
-                </Link>
+              <div className="hero-stagger pt-2 grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+                {[
+                  { label: '28 Role Portals', sub: 'RBAC & Org Isolated' },
+                  { label: 'Multilingual Voice AI', sub: 'Web Audio + Gemini' },
+                  { label: 'Emergency SOS', sub: '112/108 Zero-Login' },
+                ].map((cap) => (
+                  <div key={cap.label} className="p-3 rounded-xl bg-[#101C26]/80 border border-slate-800">
+                    <div className="font-bold text-white">{cap.label}</div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">{cap.sub}</div>
+                  </div>
+                ))}
               </div>
             </div>
 
-            <div className="lg:col-span-6">
-              <Suspense
-                fallback={
-                  <div className="h-[430px] rounded-[24px] bg-[#071B33] border border-white/10 flex items-center justify-center text-xs text-slate-300">
-                    Loading Interactive 3D Ecosystem...
-                  </div>
-                }
+            {/* Right Section: Large Interactive Perspective Dashboard Preview */}
+            <div className="lg:col-span-6" style={{ perspective: '1400px' }}>
+              <div
+                className="rounded-[24px] bg-[#080F20]/95 border border-[#00D084]/30 p-4 sm:p-5 shadow-[0_30px_80px_-20px_rgba(0,208,132,0.22)] space-y-4 transition-transform duration-300"
+                style={{ transform: reducedMotion ? 'none' : 'rotateY(-4deg) rotateX(2deg)' }}
               >
-                <ConnectedEcosystem3DCanvas />
-              </Suspense>
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800">
+                  <div className="flex items-center gap-2">
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#00D084] animate-pulse" />
+                    <span className="text-xs font-mono font-bold text-slate-200">
+                      BHARAT HEALTHCONNECT &bull; PERSPECTIVE MONITOR
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setHeroVisualTab('heart')}
+                      className={`px-2.5 py-1 rounded-lg font-bold transition-colors ${
+                        heroVisualTab === 'heart'
+                          ? 'bg-[#00D084] text-[#03090C]'
+                          : 'bg-[#101C26] text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      3D Anatomical Heart
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setHeroVisualTab('ecosystem')}
+                      className={`px-2.5 py-1 rounded-lg font-bold transition-colors ${
+                        heroVisualTab === 'ecosystem'
+                          ? 'bg-[#22D3EE] text-[#03090C]'
+                          : 'bg-[#101C26] text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      Ecosystem Mesh
+                    </button>
+                  </div>
+                </div>
+
+                {heroVisualTab === 'heart' ? (
+                  <Suspense fallback={<div className="h-72 rounded-2xl bg-[#03090C] flex items-center justify-center text-xs text-slate-400">Loading Holographic 3D Heart...</div>}>
+                    <HolographicHeart3DCanvas />
+                  </Suspense>
+                ) : (
+                  <Suspense fallback={<div className="h-72 rounded-2xl bg-[#03090C] flex items-center justify-center text-xs text-slate-400">Loading 3D Ecosystem...</div>}>
+                    <ConnectedEcosystem3DCanvas className="min-h-[320px]" />
+                  </Suspense>
+                )}
+
+                {/* Synthetic Preview Module Strip (explicitly labeled) */}
+                <div className="grid grid-cols-3 gap-2.5 text-xs">
+                  {[
+                    { k: 'Synthetic Demo HR', v: '72 BPM', tone: 'text-[#00D084]' },
+                    { k: 'Architecture Roles', v: '15 RBAC', tone: 'text-[#22D3EE]' },
+                    { k: 'Offline Ledger', v: 'No Gateway', tone: 'text-white' },
+                  ].map((m) => (
+                    <div key={m.k} className="p-2.5 rounded-xl bg-[#101C26] border border-slate-800/90">
+                      <span className="text-[10px] font-mono text-slate-400 block">{m.k}</span>
+                      <strong className={`text-sm font-extrabold ${m.tone}`}>{m.v}</strong>
+                    </div>
+                  ))}
+                </div>
+                <p className="text-[10px] font-mono text-slate-400 text-right">
+                  * Demonstration cardiac metrics labeled as synthetic telemetry
+                </p>
+              </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* SECTION 3: HEALTHCARE PROBLEM & SOLUTION */}
-      <section className="py-20 bg-white dark:bg-[#071B33] border-b border-slate-200/80 dark:border-slate-800">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 space-y-12">
-          <div className="max-w-3xl space-y-3">
-            <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#0D9488]">
-              From Fragmented Silos to Connected Continuity
-            </span>
-            <h2 className="font-display text-2xl sm:text-4xl font-extrabold text-[#071B33] dark:text-white tracking-tight">
-              Replacing disconnected clinical paperwork with one verified network.
-            </h2>
-            <p className="text-sm text-[#64748B] dark:text-slate-300 leading-relaxed">
-              Every diagnostic order, queue token, bed state, and prescription stays synchronized across participating departments without manual re-entry.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
-            <div className="rounded-2xl border border-rose-200/80 dark:border-rose-900/40 bg-rose-50/40 dark:bg-rose-950/15 p-6 space-y-4">
-              <div className="text-xs font-extrabold uppercase tracking-wider text-[#DC2626]">Fragmented Healthcare Challenges</div>
-              <div className="space-y-2.5">
-                {[
-                  'Disconnected hospital systems across OPD, IPD, beds, and operation theatres',
-                  'Long patient queues without live token visibility across counters',
-                  'Scattered medical records shared only as paper printouts between visits',
-                  'Manual pharmacy inventory tracking prone to stockouts or expiry misses',
-                  'Delayed diagnostic reports without unified lab-to-doctor-to-patient handoff',
-                ].map((item) => (
-                  <div key={item} className="flex items-start gap-2.5 text-xs sm:text-sm text-[#071B33] dark:text-slate-200">
-                    <span className="w-2 h-2 rounded-full bg-[#DC2626] mt-1.5 shrink-0" />
-                    <span>{item}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="rounded-2xl border border-teal-200 dark:border-teal-800/60 bg-gradient-to-br from-[#CCFBF1]/45 via-white to-blue-50/60 dark:from-[#0D9488]/15 dark:via-[#020617] dark:to-[#071B33] p-6 space-y-4">
-              <div className="text-xs font-extrabold uppercase tracking-wider text-[#0D9488] dark:text-[#22D3EE]">
-                Bharat HealthConnect Unified Layer
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                {[
-                  { title: 'Live Bed & ICU Transactions', desc: 'Atomic allocation, transfer & housekeeping release gates' },
-                  { title: 'Smart Digital Queueing', desc: 'Synced tokens for OPD, diagnostic labs, billing & pharmacy' },
-                  { title: 'Role-Isolated EHR & PDF Reports', desc: 'Authenticated Cloud Storage with doctor review trails' },
-                  { title: 'QR Inventory & Offline Ledger', desc: 'Expiry checks, batch deduction, and verified receipts' },
-                ].map((sol) => (
-                  <div key={sol.title} className="p-3.5 rounded-xl bg-white/90 dark:bg-[#071B33]/90 border border-slate-200/80 dark:border-slate-700">
-                    <div className="font-bold text-[#071B33] dark:text-white">{sol.title}</div>
-                    <p className="text-[11px] text-[#64748B] dark:text-slate-300 mt-1">{sol.desc}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* SECTION 4: INTERACTIVE BENTO GRID */}
-      <section id="ecosystem" className="py-20 bg-[#F8FAFC] dark:bg-[#020617]">
+      {/* SECTION 2: HEALTHCARE ECOSYSTEM BENTO */}
+      <section id="ecosystem" className="py-20 bg-[#080F20] border-t border-slate-800/80">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 space-y-10">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
             <div>
-              <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#0D9488]">
-                Modular Healthcare Architecture
+              <span className="text-[11px] font-mono font-bold uppercase tracking-[0.14em] text-[#00D084]">
+                Unified Clinical Modules
               </span>
-              <h2 className="font-display text-2xl sm:text-4xl font-extrabold text-[#071B33] dark:text-white tracking-tight mt-1">
-                Intelligent modules built for clinical clarity.
+              <h2 className="font-display text-2xl sm:text-4xl font-extrabold text-white tracking-tight mt-1">
+                Purpose-built layouts across every clinical workflow.
               </h2>
             </div>
-            <Link to="/roles" className="text-xs font-bold text-[#0D9488] hover:underline inline-flex items-center gap-1">
-              <span>Inspect all 28 Role Dashboards</span>
+            <Link to="/roles" className="text-xs font-bold text-[#00D084] hover:underline inline-flex items-center gap-1">
+              <span>View all 28 Role Portals</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            {BENTO_FEATURES.map((item) => (
+            {ECOSYSTEM_CARDS.map((item) => (
               <motion.div
                 key={item.id}
                 whileHover={reducedMotion ? undefined : { y: -4 }}
-                transition={{ duration: 0.18 }}
-                className={`${item.span} bg-white dark:bg-[#071B33] rounded-[20px] border border-slate-200/90 dark:border-slate-700/80 p-5 shadow-card hover:shadow-elevated flex flex-col justify-between gap-4`}
+                transition={{ duration: 0.16 }}
+                className={`${item.span} bg-[#101C26] rounded-[20px] border border-slate-800 hover:border-[#00D084]/50 p-5 flex flex-col justify-between gap-4 transition-colors`}
               >
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-[#020617] flex items-center justify-center">
+                    <div className="w-10 h-10 rounded-xl bg-[#03090C] border border-slate-800 flex items-center justify-center">
                       {item.icon}
                     </div>
-                    <span className="px-2.5 py-0.5 rounded-full bg-[#CCFBF1] dark:bg-teal-950/60 text-teal-900 dark:text-[#22D3EE] text-[10px] font-bold">
+                    <span className="px-2.5 py-0.5 rounded-full bg-[#00D084]/15 text-[#00D084] text-[10px] font-mono font-bold">
                       {item.tag}
                     </span>
                   </div>
-                  <h3 className="text-base font-bold text-[#071B33] dark:text-white">{item.title}</h3>
-                  <p className="text-xs text-[#64748B] dark:text-slate-300 leading-relaxed">{item.desc}</p>
+                  <h3 className="text-base font-bold text-white">{item.title}</h3>
+                  <p className="text-xs text-slate-300 leading-relaxed">{item.desc}</p>
                 </div>
 
-                <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">{item.visual}</span>
+                <div className="pt-3 border-t border-slate-800 flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-mono text-slate-400">{item.meta}</span>
                   <Link
                     to={item.path}
-                    className="inline-flex items-center gap-1 text-xs font-bold text-[#0D9488] dark:text-[#22D3EE] hover:underline shrink-0"
+                    className="inline-flex items-center gap-1 text-xs font-bold text-[#22D3EE] hover:underline shrink-0"
                   >
-                    <span>Open</span>
+                    <span>Launch</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </Link>
                 </div>
@@ -370,27 +381,27 @@ export const LandingPage: React.FC = () => {
         </div>
       </section>
 
-      {/* SECTION 5: SCROLL-DRIVEN PATIENT JOURNEY */}
-      <section id="journey" className="py-20 bg-white dark:bg-[#071B33] border-y border-slate-200/80 dark:border-slate-800">
+      {/* SECTION 3: CONNECTED PATIENT JOURNEY */}
+      <section id="journey" className="py-20 bg-[#F5F7FA] text-[#080F20]">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
             <div className="lg:col-span-5 lg:sticky lg:top-24 space-y-5">
-              <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#0D9488]">
-                Connected Care Flow
+              <span className="text-[11px] font-mono font-bold uppercase tracking-[0.14em] text-[#0D9488]">
+                Connected Patient Journey
               </span>
-              <h2 className="font-display text-2xl sm:text-4xl font-extrabold text-[#071B33] dark:text-white tracking-tight">
-                Nine clinical stages synchronized on one backbone.
+              <h2 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight">
+                Nine clinical stages linked end to end.
               </h2>
-              <p className="text-xs sm:text-sm text-[#64748B] dark:text-slate-300 leading-relaxed">
-                Select or scroll through each stage from registration to follow-up to inspect how data moves safely between portals.
+              <p className="text-sm text-[#475569] leading-relaxed">
+                Patient &rarr; AI Voice Assistant &rarr; Hospital Discovery &rarr; Appointment &rarr; Digital Queue &rarr; Doctor Consultation &rarr; Diagnostics &rarr; Pharmacy &rarr; Hospital Command Center.
               </p>
 
-              <div className="p-5 rounded-2xl bg-[#020617] text-white border border-slate-800 space-y-3">
+              <div className="p-5 rounded-2xl bg-[#080F20] text-white border border-slate-800 space-y-3 shadow-lg">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#22D3EE]">
-                    Stage {PATIENT_JOURNEY[activeJourneyIdx].step}
+                  <span className="text-[11px] font-mono font-bold text-[#00D084]">
+                    STAGE {PATIENT_JOURNEY[activeJourneyIdx].step}
                   </span>
-                  <span className="px-2 py-0.5 rounded bg-[#0D9488]/25 text-[#CCFBF1] text-[10px] font-bold">
+                  <span className="px-2 py-0.5 rounded bg-[#2563EB]/25 text-[#22D3EE] text-[10px] font-bold">
                     {PATIENT_JOURNEY[activeJourneyIdx].module}
                   </span>
                 </div>
@@ -398,14 +409,14 @@ export const LandingPage: React.FC = () => {
                 <p className="text-xs text-slate-300 leading-relaxed">{PATIENT_JOURNEY[activeJourneyIdx].detail}</p>
                 <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
                   <div
-                    className="h-full bg-gradient-to-r from-[#0D9488] to-[#22D3EE] transition-all duration-300"
+                    className="h-full bg-gradient-to-r from-[#00D084] to-[#22D3EE] transition-all duration-300"
                     style={{ width: `${((activeJourneyIdx + 1) / PATIENT_JOURNEY.length) * 100}%` }}
                   />
                 </div>
               </div>
             </div>
 
-            <div className="lg:col-span-7 space-y-3">
+            <div className="lg:col-span-7 space-y-2.5">
               {PATIENT_JOURNEY.map((stage, idx) => {
                 const isActive = idx === activeJourneyIdx;
                 return (
@@ -416,23 +427,23 @@ export const LandingPage: React.FC = () => {
                     onMouseEnter={() => setActiveJourneyIdx(idx)}
                     className={`w-full text-left p-4 rounded-2xl border transition-all flex items-start gap-4 ${
                       isActive
-                        ? 'bg-[#CCFBF1]/35 dark:bg-[#0D9488]/20 border-[#0D9488] shadow-sm'
-                        : 'bg-[#F8FAFC] dark:bg-[#020617]/60 border-slate-200 dark:border-slate-800 hover:border-slate-300'
+                        ? 'bg-white border-[#00D084] shadow-md'
+                        : 'bg-white/75 border-slate-200 hover:bg-white'
                     }`}
                   >
                     <span
-                      className={`w-8 h-8 rounded-xl flex items-center justify-center text-xs font-extrabold shrink-0 ${
-                        isActive ? 'bg-[#0D9488] text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                      className={`w-8 h-8 rounded-xl flex items-center justify-center text-xs font-mono font-extrabold shrink-0 ${
+                        isActive ? 'bg-[#00D084] text-[#03090C]' : 'bg-slate-200 text-[#080F20]'
                       }`}
                     >
                       {stage.step}
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-sm font-bold text-[#071B33] dark:text-white">{stage.title}</span>
-                        <span className="text-[11px] font-semibold text-[#0D9488] dark:text-[#22D3EE]">{stage.module}</span>
+                        <span className="text-sm font-bold text-[#080F20]">{stage.title}</span>
+                        <span className="text-[11px] font-semibold text-[#2563EB]">{stage.module}</span>
                       </div>
-                      <p className="text-xs text-[#64748B] dark:text-slate-300 mt-1">{stage.detail}</p>
+                      <p className="text-xs text-[#475569] mt-1">{stage.detail}</p>
                     </div>
                   </button>
                 );
@@ -442,12 +453,12 @@ export const LandingPage: React.FC = () => {
         </div>
       </section>
 
-      {/* SECTION 6: AI TECHNOLOGY SHOWCASE */}
-      <section id="ai-tech" className="py-20 bg-[#020617] text-white">
+      {/* SECTION 4: AI TECHNOLOGY & IMMERSIVE ENERGY SPHERE */}
+      <section id="ai-tech" className="py-20 bg-[#03090C] text-white border-y border-slate-800/80">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
             <div className="lg:col-span-5 flex flex-col items-center">
-              <Suspense fallback={<div className="h-56 flex items-center text-xs text-slate-400">Loading 3D Voice Orb...</div>}>
+              <Suspense fallback={<div className="h-56 flex items-center text-xs text-slate-400">Loading 3D Energy Sphere...</div>}>
                 <VoiceOrb3DCanvas state={aiPreviewState} size="lg" />
               </Suspense>
               <div className="mt-4 flex flex-wrap justify-center gap-2">
@@ -456,73 +467,65 @@ export const LandingPage: React.FC = () => {
                     key={st}
                     type="button"
                     onClick={() => setAiPreviewState(st)}
-                    className={`px-3 py-1.5 rounded-xl text-[11px] font-bold capitalize transition-colors ${
-                      aiPreviewState === st ? 'bg-[#0D9488] text-white' : 'bg-white/10 text-slate-300 hover:bg-white/20'
+                    className={`px-3 py-1.5 rounded-xl text-[11px] font-mono font-bold capitalize transition-colors ${
+                      aiPreviewState === st ? 'bg-[#00D084] text-[#03090C]' : 'bg-[#101C26] text-slate-300 hover:text-white'
                     }`}
                   >
-                    Preview: {st}
+                    {st}
                   </button>
                 ))}
               </div>
               <p className="mt-2 text-[11px] text-slate-400 text-center max-w-xs">
-                Visual state preview only. Inside HealthConnect AI, listening activates exclusively when real microphone access is granted.
+                State preview only. Live microphone mode inside AI Copilot never fabricates audio energy.
               </p>
             </div>
 
             <div className="lg:col-span-7 space-y-6">
-              <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#22D3EE]">
-                HealthConnect AI &amp; Responsible Orchestration
+              <span className="text-[11px] font-mono font-bold uppercase tracking-[0.14em] text-[#22D3EE]">
+                AI Technology &amp; Multi-Agent Orchestration
               </span>
               <h2 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight">
-                Multilingual AI guidance grounded by clinician oversight.
+                Multilingual voice orb, computer vision, and clinical oversight.
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                 {[
                   {
-                    badge: 'Live Backend',
-                    title: 'Multilingual Text & Speech Input',
-                    desc: 'Supports English, Hindi, Telugu, Tamil, and Kannada via configured Gemini primary and fallback AI gateway.',
-                  },
-                  {
-                    badge: 'Live Workflow',
-                    title: 'Multi-Agent Tool Orchestration',
-                    desc: 'Routes symptom, appointment, pharmacy, diagnostic, and ops queries through schema-checked tools with approval prompts.',
+                    badge: 'Real Web Audio API',
+                    title: 'Multilingual Voice Assistant',
+                    desc: 'Supports English, Hindi, Telugu, Tamil, and Kannada via Gemini AI services and explicit microphone states.',
                   },
                   {
                     badge: 'Safety Gated',
-                    title: 'Doctor-Reviewed Imaging Queue',
-                    desc: 'Validates image quality before clinician review; unvalidated automated medical diagnosis stays disabled.',
+                    title: 'Medical Computer Vision',
+                    desc: 'Dark imaging workstation with zoom/pan and quality checks — routes scans strictly to clinician verification.',
                   },
                   {
-                    badge: 'Verified Sources',
-                    title: 'Sanitized Clinical Grounding',
-                    desc: 'SearchApi.io retrieval prioritizes official WHO, ICMR, and government advisories with snippet sanitization.',
+                    badge: 'Role Isolated',
+                    title: 'Multi-Agent Execution Canvas',
+                    desc: 'Specialized agents request explicit user confirmation before writing appointments, prescriptions, or orders.',
                   },
-                ].map((card) => (
-                  <div key={card.title} className="p-4 rounded-2xl bg-white/5 border border-white/10 space-y-2">
-                    <span className="inline-block px-2 py-0.5 rounded bg-[#0D9488]/25 text-[#22D3EE] text-[10px] font-bold">
-                      {card.badge}
+                  {
+                    badge: 'Deterministic SOS',
+                    title: 'Emergency Fallback Protection',
+                    desc: 'Emergency escalation (112/108) runs independently without relying on generative AI uptime.',
+                  },
+                ].map((c) => (
+                  <div key={c.title} className="p-4 rounded-2xl bg-[#101C26] border border-slate-800 space-y-1.5">
+                    <span className="inline-block px-2 py-0.5 rounded bg-[#00D084]/15 text-[#00D084] font-mono text-[10px] font-bold">
+                      {c.badge}
                     </span>
-                    <div className="text-sm font-bold text-white">{card.title}</div>
-                    <p className="text-slate-300 leading-relaxed">{card.desc}</p>
+                    <div className="text-sm font-bold text-white">{c.title}</div>
+                    <p className="text-slate-300 leading-relaxed">{c.desc}</p>
                   </div>
                 ))}
               </div>
 
               <div className="flex flex-wrap gap-3">
-                <Link
-                  to="/assistant"
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-[#0D9488] hover:bg-[#0F766E] text-white text-xs font-bold"
-                >
-                  <Bot className="w-4 h-4" />
-                  <span>Launch HealthConnect AI</span>
+                <Link to="/assistant" className="px-5 py-3 rounded-2xl bg-[#00D084] hover:bg-[#00b874] text-[#03090C] text-xs font-extrabold inline-flex items-center gap-2">
+                  <Bot className="w-4 h-4" /> Open Voice Assistant
                 </Link>
-                <Link
-                  to="/vision"
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold border border-white/15"
-                >
-                  <ScanEye className="w-4 h-4" />
-                  <span>Open Medical Vision Queue</span>
+                <Link to="/vision" className="px-5 py-3 rounded-2xl bg-[#101C26] hover:bg-[#182937] text-white border border-slate-700 text-xs font-bold inline-flex items-center gap-2">
+                  <ScanEye className="w-4 h-4 text-[#22D3EE]" /> Dark Vision Workstation
                 </Link>
               </div>
             </div>
@@ -530,16 +533,16 @@ export const LandingPage: React.FC = () => {
         </div>
       </section>
 
-      {/* SECTION 7: INTERACTIVE HOSPITAL DISCOVERY PREVIEW */}
-      <section id="hospitals-preview" className="py-20 bg-[#F8FAFC] dark:bg-[#071B33]">
+      {/* SECTION 5: HOSPITAL DISCOVERY PREVIEW */}
+      <section id="hospitals-preview" className="py-20 bg-[#F5F7FA] text-[#080F20]">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 space-y-8">
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
             <div>
-              <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#0D9488]">
-                Participating Healthcare Network
+              <span className="text-[11px] font-mono font-bold uppercase tracking-[0.14em] text-[#2563EB]">
+                Hospital Discovery &amp; Booking
               </span>
-              <h2 className="font-display text-2xl sm:text-4xl font-extrabold text-[#071B33] dark:text-white tracking-tight mt-1">
-                Search participating hospitals and book directly.
+              <h2 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight mt-1">
+                Participating Hospitals Across Regions
               </h2>
             </div>
 
@@ -551,63 +554,56 @@ export const LandingPage: React.FC = () => {
                   value={hospitalSearch}
                   onChange={(e) => setHospitalSearch(e.target.value)}
                   placeholder="Search hospital or city..."
-                  className="pl-9 pr-3 py-2 rounded-xl bg-white dark:bg-[#020617] border border-slate-200 dark:border-slate-700 text-xs focus:outline-none focus:ring-2 focus:ring-[#0D9488]"
+                  className="pl-9 pr-3 py-2 rounded-xl bg-white border border-slate-200 text-xs"
                 />
               </div>
               <select
                 value={deptFilter}
                 onChange={(e) => setDeptFilter(e.target.value)}
-                aria-label="Filter hospital specialty"
-                className="px-3 py-2 rounded-xl bg-white dark:bg-[#020617] border border-slate-200 dark:border-slate-700 text-xs font-semibold"
+                aria-label="Filter department"
+                className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold"
               >
                 <option value="All">All Departments</option>
                 <option value="Cardiology">Cardiology</option>
-                <option value="Emergency">Emergency &amp; Trauma</option>
+                <option value="Emergency">Emergency</option>
                 <option value="Neurology">Neurology</option>
-                <option value="Orthopedics">Orthopedics</option>
               </select>
-              <Link to="/hospitals" className="px-4 py-2 rounded-xl bg-[#071B33] dark:bg-[#0D9488] text-white text-xs font-bold">
-                Full Map Discovery
+              <Link to="/hospitals" className="px-4 py-2 rounded-xl bg-[#2563EB] text-white text-xs font-bold">
+                Open 40/60 Map Discovery
               </Link>
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {displayedHospitals.slice(0, 6).map((hosp: any, idx: number) => (
-              <div
-                key={hosp.id || idx}
-                className="bg-white dark:bg-[#020617] rounded-2xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col justify-between gap-4 shadow-card"
-              >
+              <div key={hosp.id || idx} className="bg-white rounded-2xl border border-slate-200 p-5 flex flex-col justify-between gap-4 shadow-subtle">
                 <div className="space-y-2">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2.5">
-                      <div className="w-9 h-9 rounded-xl bg-[#CCFBF1] dark:bg-teal-950/60 text-[#0D9488] flex items-center justify-center shrink-0">
+                      <div className="w-9 h-9 rounded-xl bg-teal-50 text-[#0D9488] flex items-center justify-center shrink-0">
                         <Building2 className="w-4 h-4" />
                       </div>
                       <div>
-                        <h3 className="text-sm font-bold text-[#071B33] dark:text-white">{hosp.name}</h3>
-                        <p className="text-[11px] text-slate-500">{hosp.city || hosp.address || 'Participating Facility'}</p>
+                        <h3 className="text-sm font-bold text-[#080F20]">{hosp.name}</h3>
+                        <p className="text-[11px] text-[#475569]">{hosp.city || hosp.address || 'Participating Facility'}</p>
                       </div>
                     </div>
-                    <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-300">
-                      {hosp.source === 'LIVE_SEEDED' || hosp.id ? 'Verified Record' : 'Directory'}
+                    <span className="px-2 py-0.5 rounded-full bg-slate-100 text-[10px] font-bold text-slate-600">
+                      {hosp.source === 'LIVE_SEEDED' || hosp.id ? 'Seeded Record' : 'Directory'}
                     </span>
                   </div>
-                  <p className="text-xs text-[#64748B] dark:text-slate-300">
-                    {Array.isArray(hosp.specialties) ? hosp.specialties.slice(0, 3).join(' • ') : hosp.address || 'Multi-specialty inpatient & emergency wing'}
+                  <p className="text-xs text-[#475569]">
+                    {Array.isArray(hosp.specialties) ? hosp.specialties.slice(0, 3).join(' • ') : hosp.address || 'Inpatient & Emergency Care'}
                   </p>
                 </div>
 
-                <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800 text-xs">
-                  <span className="text-[11px] font-semibold text-[#0D9488] dark:text-[#22D3EE]">
-                    {typeof hosp.availableBeds === 'number' ? `${hosp.availableBeds} beds tracked` : 'Check live department desk'}
+                <div className="flex items-center justify-between pt-3 border-t border-slate-100 text-xs">
+                  <span className="text-[11px] font-semibold text-[#0D9488]">
+                    {typeof hosp.availableBeds === 'number' ? `${hosp.availableBeds} beds tracked` : 'View specialty desk'}
                   </span>
-                  <Link
-                    to={hosp.id && String(hosp.id).startsWith('hosp') ? `/hospitals/${hosp.id}` : '/hospitals'}
-                    className="inline-flex items-center gap-1 font-bold text-[#2563EB] hover:underline"
-                  >
+                  <Link to={hosp.id && String(hosp.id).startsWith('hosp') ? `/hospitals/${hosp.id}` : '/hospitals'} className="inline-flex items-center gap-1 font-bold text-[#2563EB] hover:underline">
                     <Calendar className="w-3.5 h-3.5" />
-                    <span>Book / Inspect</span>
+                    <span>Inspect &amp; Book</span>
                   </Link>
                 </div>
               </div>
@@ -616,87 +612,43 @@ export const LandingPage: React.FC = () => {
         </div>
       </section>
 
-      {/* SECTION 8: TRUST & RESPONSIBLE AI */}
-      <section id="trust" className="py-20 bg-white dark:bg-[#020617] border-t border-slate-200/80 dark:border-slate-800">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 space-y-10">
-          <div className="max-w-2xl">
-            <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#0D9488]">
-              Architecture &amp; Safeguards
-            </span>
-            <h2 className="font-display text-2xl sm:text-4xl font-extrabold text-[#071B33] dark:text-white tracking-tight mt-1">
-              Trust, consent, and responsible clinical AI by design.
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+      {/* SECTION 6: RESPONSIBLE AI, SECURITY & EVALUATOR CTA */}
+      <section id="trust" className="py-20 bg-[#080F20] text-white border-t border-slate-800">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 space-y-12">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5 text-xs">
             {[
-              {
-                icon: <Users className="w-5 h-5 text-[#0D9488]" />,
-                title: 'Patient Consent Controls',
-                desc: 'Explicit consent toggles govern clinical record visibility and AI assistant data scope.',
-              },
-              {
-                icon: <ShieldCheck className="w-5 h-5 text-[#2563EB]" />,
-                title: '15-Role RBAC Isolation',
-                desc: 'Server-side middleware and Firestore rules isolate hospitals, pharmacies, labs, and administrative routes.',
-              },
-              {
-                icon: <Lock className="w-5 h-5 text-[#0D9488]" />,
-                title: 'Private Credential & PHI Hygiene',
-                desc: 'API keys stay strictly server-side; fallback AI providers never receive PHI without authorization.',
-              },
-              {
-                icon: <Stethoscope className="w-5 h-5 text-[#16A34A]" />,
-                title: 'Qualified Clinical Oversight',
-                desc: 'AI insights, lab releases, and imaging reviews always surface as decision-support awaiting doctor sign-off.',
-              },
-              {
-                icon: <Bot className="w-5 h-5 text-[#22D3EE]" />,
-                title: 'Transparent Responsible AI',
-                desc: 'No autonomous prescribing, no fabricated vision diagnoses, and independent deterministic SOS dispatch.',
-              },
-              {
-                icon: <Activity className="w-5 h-5 text-[#D97706]" />,
-                title: 'Firebase Auth & Auditable Actions',
-                desc: 'Verifies Firebase ID tokens with revocation checks and records sensitive administrative & bed transitions.',
-              },
-            ].map((trust) => (
-              <div
-                key={trust.title}
-                className="p-5 rounded-2xl bg-[#F8FAFC] dark:bg-[#071B33] border border-slate-200 dark:border-slate-800 space-y-2"
-              >
-                <div className="w-9 h-9 rounded-xl bg-white dark:bg-[#020617] border border-slate-200 dark:border-slate-700 flex items-center justify-center">
-                  {trust.icon}
-                </div>
-                <h3 className="text-sm font-bold text-[#071B33] dark:text-white">{trust.title}</h3>
-                <p className="text-xs text-[#64748B] dark:text-slate-300 leading-relaxed">{trust.desc}</p>
+              { icon: <Users className="w-5 h-5 text-[#00D084]" />, title: 'Consent & Role Isolation', desc: 'Firebase Authentication, 15-role RBAC enforcement, and deny-by-default Firestore security rules.' },
+              { icon: <ShieldCheck className="w-5 h-5 text-[#22D3EE]" />, title: 'Clinician Oversight First', desc: 'AI triage, report summaries, and medical vision queues never override qualified doctor judgment.' },
+              { icon: <Lock className="w-5 h-5 text-[#2563EB]" />, title: 'Zero Unverified Claims', desc: 'Synthetic demo metrics and unvalidated imaging models are explicitly labeled throughout every screen.' },
+            ].map((t) => (
+              <div key={t.title} className="p-5 rounded-2xl bg-[#101C26] border border-slate-800 space-y-2">
+                {t.icon}
+                <h3 className="text-sm font-bold text-white">{t.title}</h3>
+                <p className="text-slate-300 leading-relaxed">{t.desc}</p>
               </div>
             ))}
           </div>
-        </div>
-      </section>
 
-      {/* SECTION 9: EVALUATOR EXPERIENCE CTA */}
-      <section className="py-20 bg-gradient-to-r from-[#020617] via-[#071B33] to-[#0D9488] text-white">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 text-center space-y-6">
-          <span className="inline-block px-3.5 py-1 rounded-full bg-white/10 border border-white/20 text-[11px] font-bold uppercase tracking-[0.14em] text-[#CCFBF1]">
-            Interactive Hackathon &amp; Judge Walkthrough
-          </span>
-          <h2 className="font-display text-3xl sm:text-5xl font-extrabold tracking-tight max-w-3xl mx-auto">
-            Experience the Future of Connected Healthcare.
-          </h2>
-          <p className="text-sm sm:text-base text-slate-200 max-w-2xl mx-auto">
-            Walk step-by-step through the 12-stage synthetic patient journey, 3D digital twin, and architecture overview in full-screen presentation mode.
-          </p>
-          <div className="pt-2">
-            <Link
-              to="/experience"
-              className="inline-flex items-center gap-2.5 px-8 py-4 rounded-2xl bg-white text-[#071B33] hover:bg-[#CCFBF1] font-extrabold text-sm shadow-2xl transition-all"
-            >
-              <Sparkles className="w-4 h-4 text-[#0D9488]" />
-              <span>Start Guided Evaluator Demo</span>
-              <ArrowRight className="w-4 h-4" />
-            </Link>
+          <div className="rounded-3xl bg-gradient-to-r from-[#03090C] via-[#101C26] to-[#080F20] border border-[#00D084]/35 p-8 sm:p-12 text-center space-y-5">
+            <span className="inline-block px-3 py-1 rounded-full bg-[#00D084]/15 text-[#00D084] text-[11px] font-mono font-bold uppercase tracking-wider">
+              Team HEALTH SYNC &bull; Evaluator Walkthrough
+            </span>
+            <h2 className="font-display text-3xl sm:text-5xl font-extrabold tracking-tight">
+              Experience the Connected Healthcare Ecosystem Live.
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-300 max-w-2xl mx-auto">
+              Launch our isolated synthetic patient journey from AI voice triage through diagnostics, pharmacy, and hospital operations in full-screen presentation mode.
+            </p>
+            <div className="flex flex-wrap justify-center gap-3 pt-2">
+              <Link to="/experience" className="px-7 py-3.5 rounded-2xl bg-[#00D084] hover:bg-[#00b874] text-[#03090C] font-extrabold text-sm shadow-[0_0_24px_rgba(0,208,132,0.4)] inline-flex items-center gap-2">
+                <Sparkles className="w-4 h-4" />
+                <span>Launch Evaluator Demo</span>
+              </Link>
+              <Link to="/emergency" className="px-6 py-3.5 rounded-2xl bg-[#DC2626] hover:bg-red-700 text-white font-bold text-sm inline-flex items-center gap-2">
+                <PhoneCall className="w-4 h-4" />
+                <span>Emergency SOS (112/108)</span>
+              </Link>
+            </div>
           </div>
         </div>
       </section>

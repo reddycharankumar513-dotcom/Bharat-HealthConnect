@@ -105,165 +105,206 @@ export const LabDashboard: React.FC = () => {
     }
   };
 
+  const [viewMode, setViewMode] = useState<'kanban' | 'analytics'>('kanban');
+
+  const kanbanColumns = [
+    {
+      id: 'requested',
+      title: 'Test Requested',
+      accent: 'border-t-[#2563EB]',
+      badge: 'bg-blue-50 text-[#2563EB]',
+      items: normalizedBookings.filter((b) => ['BOOKED', 'Order Placed'].includes(b.status)),
+    },
+    {
+      id: 'collected',
+      title: 'Sample Collected',
+      accent: 'border-t-violet-600',
+      badge: 'bg-violet-50 text-violet-700',
+      items: normalizedBookings.filter((b) => ['SAMPLE_COLLECTED', 'Sample Collected'].includes(b.status)),
+    },
+    {
+      id: 'processing',
+      title: 'Testing in Progress',
+      accent: 'border-t-[#D97706]',
+      badge: 'bg-amber-50 text-amber-800',
+      items: normalizedBookings.filter((b) => ['PROCESSING', 'Processing', 'In Transit'].includes(b.status)),
+    },
+    {
+      id: 'verification',
+      title: 'Report Verification',
+      accent: 'border-t-purple-600',
+      badge: 'bg-purple-50 text-purple-800',
+      items: normalizedBookings.filter((b) => ['REPORT_UPLOADED', 'COMPLETED'].includes(b.status)),
+    },
+    {
+      id: 'completed',
+      title: 'Completed',
+      accent: 'border-t-[#16A34A]',
+      badge: 'bg-emerald-50 text-emerald-800',
+      items: normalizedBookings.filter((b) =>
+        ['AVAILABLE_TO_PATIENT', 'Verified & Approved', 'Delivered to Patient'].includes(b.status)
+      ),
+    },
+  ];
+
   return (
-    <div className="space-y-8 pb-12">
-      <div className="hospital-hero rounded-3xl p-6 sm:p-8 shadow-elevated flex flex-col lg:flex-row items-start lg:items-center justify-between gap-5 min-w-0">
-        <div className="space-y-2">
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/30">
-              NABL Bio-Path Laboratory Console
+    <div className="space-y-6 pb-12">
+      <div className="bg-white dark:bg-[#101C26] rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-subtle flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 min-w-0">
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-violet-100 text-violet-800 dark:bg-violet-950/60 dark:text-violet-300 border border-violet-200 dark:border-violet-800">
+              Diagnostic Kanban Pipeline
             </span>
-            <span className="text-xs text-amber-200">Org-Isolated Secure Storage</span>
+            <span className="text-xs text-[#2563EB] font-semibold">Violet &amp; Clinical Blue Workspace</span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Bharat Diagnostic Hub</h1>
-          <p className="text-xs text-slate-300">
-            Barcoded phlebotomy tracking, structured analyte results, and authenticated private PDF report storage
+          <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#080F20] dark:text-white tracking-tight">
+            Bharat Diagnostic Laboratory
+          </h1>
+          <p className="text-xs text-[#475569] dark:text-slate-400">
+            5-stage requisition Kanban tracking, structured analyte results, and private authenticated PDF uploads
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex p-1 rounded-xl bg-[#F5F7FA] dark:bg-[#080F20] border border-slate-200 dark:border-slate-700 text-xs">
+            <button
+              type="button"
+              onClick={() => setViewMode('kanban')}
+              className={`px-3 py-1.5 rounded-lg font-bold ${
+                viewMode === 'kanban' ? 'bg-violet-600 text-white' : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              Kanban Board
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('analytics')}
+              className={`px-3 py-1.5 rounded-lg font-bold ${
+                viewMode === 'analytics' ? 'bg-[#2563EB] text-white' : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              Pipeline Chart
+            </button>
+          </div>
           <button
             onClick={loadBookings}
-            className="p-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-bold"
+            className="p-2.5 bg-[#F5F7FA] dark:bg-[#080F20] border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold"
             title="Refresh live bookings"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
           <Link
             to="/laboratory/samples"
-            className="px-4 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs rounded-xl shadow-md transition-colors flex items-center gap-1.5"
+            className="px-4 py-2.5 bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs rounded-xl shadow-xs transition-colors flex items-center gap-1.5"
           >
             <ClipboardCheck className="w-4 h-4" />
-            <span>Sample Tracking Queue ({inProcessing})</span>
+            <span>Sample Queue ({inProcessing})</span>
           </Link>
         </div>
       </div>
 
-      <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-center gap-2">
-        <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0" />
+      <div className="p-3 bg-blue-50/80 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/60 rounded-xl text-xs text-blue-950 dark:text-blue-200 flex items-center gap-2">
+        <AlertCircle className="w-4 h-4 text-[#2563EB] flex-shrink-0" />
         <span>
-          <strong>Privacy Guarantee:</strong> Uploaded lab reports are stored in private server directories (`uploads/reports`) accessible only via RBAC-verified, consented download endpoints.
+          <strong>Privacy Guarantee:</strong> Uploaded lab reports stay in private storage accessible only via RBAC-verified, patient-consented endpoints.
         </span>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
-          title="Total Test Orders"
-          value={totalBookings}
-          subtitle="Scoped to your lab"
-          icon={<FlaskConical className="w-5 h-5 text-amber-600" />}
-          iconBgColor="bg-amber-50"
-        />
-        <StatCard
-          title="Active in Processing"
-          value={inProcessing}
-          subtitle="Collection & analytical phase"
-          icon={<Clock className="w-5 h-5 text-teal-600" />}
-          iconBgColor="bg-teal-50"
-        />
-        <StatCard
-          title="Pending Phlebotomy"
-          value={pendingCollection}
-          subtitle="Awaiting sample barcode"
-          icon={<Barcode className="w-5 h-5 text-indigo-600" />}
-          iconBgColor="bg-indigo-50"
-        />
-        <StatCard
-          title="Delivered Reports"
-          value={completed}
-          subtitle="Available to patient"
-          icon={<CheckCircle2 className="w-5 h-5 text-emerald-600" />}
-          iconBgColor="bg-emerald-50"
-        />
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-7 bg-white p-6 rounded-3xl border border-slate-200 shadow-card space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-base font-bold text-slate-900">Active Diagnostic Requisitions</h3>
-            <Link to="/laboratory/samples" className="text-xs text-amber-600 font-bold hover:underline">
-              Open Workflow Console →
-            </Link>
-          </div>
-
-          <div className="space-y-3">
-            {normalizedBookings.map((b) => (
-              <div
-                key={b.id}
-                className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs"
-              >
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono font-bold text-slate-600">{b.bookingRef}</span>
-                    <StatusBadge status={b.status} />
-                  </div>
-                  <h4 className="font-bold text-slate-900 mt-1">{b.testName}</h4>
-                  <p className="text-slate-500 text-[11px] mt-0.5">
-                    Patient: <strong>{b.patientName}</strong> • {b.collectionType} ({b.scheduledDate})
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
-                  {liveBookings.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setAnalyteBooking(b)}
-                      className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-xs flex items-center gap-1"
-                    >
-                      <ListPlus className="w-3.5 h-3.5" />
-                      <span>Enter Analytes</span>
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => setUploadModalBooking(b)}
-                    className="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-xl text-xs flex items-center gap-1"
-                  >
-                    <UploadCloud className="w-3.5 h-3.5" />
-                    <span>Upload PDF</span>
-                  </button>
-
-                  {b.status === 'Processing' && (
-                    <button
-                      onClick={() => setApprovalModalBooking(b)}
-                      className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-xl text-xs flex items-center gap-1"
-                    >
-                      <ShieldCheck className="w-3.5 h-3.5" />
-                      <span>Review</span>
-                    </button>
-                  )}
-
-                  {['AVAILABLE_TO_PATIENT', 'Verified & Approved', 'Delivered to Patient'].includes(b.status) && (
-                    <span className="text-emerald-700 font-bold text-[11px] bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200 flex items-center gap-1">
-                      <FileCheck2 className="w-3 h-3 text-emerald-600" />
-                      <span>Published</span>
-                    </span>
-                  )}
-                </div>
+      {viewMode === 'kanban' ? (
+        <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5 gap-4 items-start">
+          {kanbanColumns.map((col) => (
+            <div
+              key={col.id}
+              className={`rounded-2xl bg-white dark:bg-[#101C26] border border-slate-200 dark:border-slate-800 border-t-4 ${col.accent} p-3.5 space-y-3 shadow-subtle min-h-[320px]`}
+            >
+              <div className="flex items-center justify-between">
+                <h2 className="text-xs font-extrabold text-[#080F20] dark:text-white">{col.title}</h2>
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${col.badge}`}>
+                  {col.items.length}
+                </span>
               </div>
-            ))}
-          </div>
-        </div>
 
-        <div className="lg:col-span-5 bg-white p-6 rounded-3xl border border-slate-200 shadow-card space-y-4">
-          <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-            <TrendingUp className="w-4 h-4 text-teal-600" />
-            Live Diagnostic Pipeline Breakdown
-          </h3>
-          <div className="h-56 w-full pt-2">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={weeklyTestVolume}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                <XAxis dataKey="day" stroke="#94a3b8" fontSize={11} />
-                <YAxis stroke="#94a3b8" fontSize={11} allowDecimals={false} />
-                <Tooltip />
-                <Bar dataKey="count" fill="#d97706" radius={[6, 6, 0, 0]} name="Bookings" />
-              </BarChart>
-            </ResponsiveContainer>
+              <div className="space-y-2.5">
+                {col.items.length === 0 ? (
+                  <div className="p-4 text-center text-[11px] text-slate-400 border border-dashed border-slate-200 dark:border-slate-700 rounded-xl">
+                    No tests in this stage
+                  </div>
+                ) : (
+                  col.items.map((b) => (
+                    <div
+                      key={b.id}
+                      className="p-3 rounded-xl bg-[#F5F7FA] dark:bg-[#080F20] border border-slate-200/80 dark:border-slate-800 space-y-2 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-mono text-[10px] font-bold text-[#2563EB]">{b.bookingRef}</span>
+                        <StatusBadge status={b.status} />
+                      </div>
+                      <div className="font-bold text-[#080F20] dark:text-white leading-snug">{b.testName}</div>
+                      <div className="text-[11px] text-[#475569] dark:text-slate-400">
+                        {b.patientName} &bull; {b.collectionType}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {liveBookings.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setAnalyteBooking(b)}
+                            className="px-2 py-1 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-[10px] font-bold inline-flex items-center gap-1"
+                          >
+                            <ListPlus className="w-3 h-3" /> Analytes
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setUploadModalBooking(b)}
+                          className="px-2 py-1 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[10px] font-bold inline-flex items-center gap-1"
+                        >
+                          <UploadCloud className="w-3 h-3" /> PDF
+                        </button>
+                        {b.status === 'Processing' && (
+                          <button
+                            type="button"
+                            onClick={() => setApprovalModalBooking(b)}
+                            className="px-2 py-1 rounded-lg bg-amber-600 text-white text-[10px] font-bold inline-flex items-center gap-1"
+                          >
+                            <ShieldCheck className="w-3 h-3" /> Verify
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="space-y-6">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <StatCard title="Total Test Orders" value={totalBookings} subtitle="Scoped to your lab" icon={<FlaskConical className="w-5 h-5 text-violet-600" />} iconBgColor="bg-violet-50" />
+            <StatCard title="Active in Processing" value={inProcessing} subtitle="Collection & analytical phase" icon={<Clock className="w-5 h-5 text-[#2563EB]" />} iconBgColor="bg-blue-50" />
+            <StatCard title="Pending Phlebotomy" value={pendingCollection} subtitle="Awaiting sample barcode" icon={<Barcode className="w-5 h-5 text-indigo-600" />} iconBgColor="bg-indigo-50" />
+            <StatCard title="Delivered Reports" value={completed} subtitle="Available to patient" icon={<CheckCircle2 className="w-5 h-5 text-[#16A34A]" />} iconBgColor="bg-emerald-50" />
+          </div>
+
+          <div className="bg-white dark:bg-[#101C26] p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-subtle space-y-4">
+            <h3 className="text-base font-bold text-[#080F20] dark:text-white flex items-center gap-2">
+              <TrendingUp className="w-4 h-4 text-violet-600" />
+              Live Diagnostic Pipeline Breakdown
+            </h3>
+            <div className="h-56 w-full pt-2">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={weeklyTestVolume}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <XAxis dataKey="day" stroke="#64748b" fontSize={11} />
+                  <YAxis stroke="#64748b" fontSize={11} allowDecimals={false} />
+                  <Tooltip />
+                  <Bar dataKey="count" fill="#7c3aed" radius={[6, 6, 0, 0]} name="Bookings" />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Structured Analyte Entry Modal */}
       {analyteBooking && (

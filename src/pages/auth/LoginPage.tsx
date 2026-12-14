@@ -1,9 +1,15 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { api } from '../../services/api';
 import { BACKEND_TO_FRONTEND_ROLE } from '../../types';
 import { isClientFirebaseConfigured, signInWithFirebaseEmail, signInWithFirebaseGoogle } from '../../services/firebase';
+
+const HolographicHeart3DCanvas = lazy(() =>
+  import('../../components/3d/HolographicHeart3DCanvas').then((m) => ({
+    default: m.HolographicHeart3DCanvas,
+  }))
+);
 import { 
   Heart, 
   Lock, 
@@ -150,22 +156,53 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
-      <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
-        {/* Brand Icon & Heading */}
-        <div className="inline-flex w-14 h-14 rounded-2xl bg-gradient-to-br from-teal-600 to-medblue-700 items-center justify-center text-white shadow-lg mb-3">
-          <Heart className="w-7 h-7 fill-white/20 stroke-[2.2]" />
+    <div className="min-h-screen bg-[#F5F7FA] grid grid-cols-1 lg:grid-cols-12">
+      {/* Left Side: Dark Futuristic Healthcare Visualization */}
+      <div className="hidden lg:flex lg:col-span-5 bg-gradient-to-br from-[#03090C] via-[#080F20] to-[#101C26] text-white p-10 flex-col justify-between border-r border-slate-800">
+        <div className="space-y-4">
+          <div className="inline-flex items-center gap-2.5">
+            <div className="w-10 h-10 rounded-xl bg-[#00D084] text-[#03090C] flex items-center justify-center shadow-lg">
+              <Heart className="w-5 h-5" />
+            </div>
+            <div>
+              <span className="font-display font-extrabold text-lg block leading-none">
+                Bharat <span className="text-[#00D084]">HealthConnect</span>
+              </span>
+              <span className="text-[11px] font-mono text-slate-400">Team HEALTH SYNC</span>
+            </div>
+          </div>
+
+          <h2 className="font-display text-3xl font-extrabold tracking-tight pt-4 leading-tight">
+            Intelligent Connected Healthcare Portal.
+          </h2>
+          <p className="text-xs text-slate-300 leading-relaxed max-w-md">
+            Secured with Firebase Authentication, role-based access controls, and isolated organizational workflows across all 28 healthcare dashboards.
+          </p>
         </div>
-        <h2 className="text-2xl font-black text-slate-900 tracking-tight">
-          Bharat <span className="text-teal-600">HealthConnect</span>
-        </h2>
-        <p className="text-xs text-slate-500 font-medium mt-1">
-          One Nation. One Connected Healthcare Ecosystem.
-        </p>
+
+        <Suspense fallback={<div className="h-56 rounded-2xl bg-[#03090C]/70 border border-slate-800 flex items-center justify-center text-xs text-slate-400">Loading 3D Core...</div>}>
+          <HolographicHeart3DCanvas compact />
+        </Suspense>
+
+        <div className="text-[11px] font-mono text-slate-400 flex items-center justify-between pt-4 border-t border-slate-800">
+          <span>Firebase Auth + Cloud Firestore</span>
+          <span className="text-[#00D084]">RBAC Protected</span>
+        </div>
       </div>
 
-      <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-xl px-4 sm:px-0">
-        <div className="bg-white py-8 px-6 sm:px-10 rounded-3xl border border-slate-200 shadow-xl space-y-6">
+      {/* Right Side: Clean White Login Form */}
+      <div className="lg:col-span-7 flex flex-col justify-center py-10 px-4 sm:px-8 lg:px-12">
+        <div className="sm:mx-auto sm:w-full sm:max-w-xl space-y-6">
+          <div className="lg:hidden text-center">
+            <div className="inline-flex w-12 h-12 rounded-2xl bg-[#00D084] items-center justify-center text-[#03090C] shadow-md mb-2">
+              <Heart className="w-6 h-6" />
+            </div>
+            <h2 className="text-2xl font-black text-[#080F20] tracking-tight">
+              Bharat <span className="text-[#0D9488]">HealthConnect</span>
+            </h2>
+          </div>
+
+          <div className="bg-white py-8 px-6 sm:px-10 rounded-3xl border border-slate-200 shadow-xl space-y-6">
           <div className="border-b border-slate-100 pb-4">
             <h3 className="text-lg font-bold text-slate-900">Sign in to your portal</h3>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -311,6 +348,7 @@ export const LoginPage: React.FC = () => {
             <Link to="/emergency" className="text-rose-600 font-semibold hover:underline">
               24x7 Emergency Desk
             </Link>
+          </div>
           </div>
         </div>
       </div>

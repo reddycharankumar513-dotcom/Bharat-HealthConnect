@@ -9,21 +9,25 @@ export default {
     extend: {
       colors: {
         navy: {
-          DEFAULT: '#071B33',
-          950: '#020617',
-          900: '#071B33',
-          800: '#0E2942',
+          DEFAULT: '#080F20',
+          950: '#03090C',
+          900: '#080F20',
+          800: '#101C26',
           700: '#163B5C',
         },
-        midnight: '#020617',
+        midnight: '#03090C',
+        darknavy: '#080F20',
+        darksurface: '#101C26',
+        emeraldref: '#00D084',
         brandblue: {
           DEFAULT: '#2563EB',
           600: '#2563EB',
           700: '#1D4ED8',
         },
         cyanaccent: '#22D3EE',
-        clinicalwhite: '#F8FAFC',
-        softmint: '#CCFBF1',
+        clinicalwhite: '#FFFFFF',
+        softgrey: '#F5F7FA',
+        textslate: '#475569',
         emergency: '#DC2626',
         status: {
           success: '#16A34A',
@@ -31,7 +35,7 @@ export default {
           critical: '#DC2626',
           info: '#2563EB',
         },
-        surface: '#F8FAFC',
+        surface: '#F5F7FA',
         teal: {
           50: '#f0fdfa',
           100: '#ccfbf1',
@@ -71,6 +75,7 @@ export default {
       fontFamily: {
         sans: ['Inter', 'Noto Sans Devanagari', 'Noto Sans Telugu', 'Noto Sans Tamil', 'Noto Sans Kannada', 'Plus Jakarta Sans', 'system-ui', '-apple-system', 'sans-serif'],
         display: ['Plus Jakarta Sans', 'Inter', 'Noto Sans Devanagari', 'Noto Sans Telugu', 'system-ui', 'sans-serif'],
+        mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
       },
       boxShadow: {
         'subtle': '0 1px 3px 0 rgba(7, 26, 43, 0.05), 0 1px 2px 0 rgba(7, 26, 43, 0.03)',

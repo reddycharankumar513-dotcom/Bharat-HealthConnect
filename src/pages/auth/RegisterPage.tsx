@@ -1,7 +1,13 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { api } from '../../services/api';
+
+const HolographicHeart3DCanvas = lazy(() =>
+  import('../../components/3d/HolographicHeart3DCanvas').then((m) => ({
+    default: m.HolographicHeart3DCanvas,
+  }))
+);
 import { 
   Heart, 
   User, 
@@ -113,21 +119,50 @@ export const RegisterPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
-      <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
-        <div className="inline-flex w-12 h-12 rounded-2xl bg-gradient-to-br from-teal-600 to-medblue-700 items-center justify-center text-white shadow-lg mb-2">
-          <Heart className="w-6 h-6 fill-white/20 stroke-[2.2]" />
+    <div className="min-h-screen bg-[#F5F7FA] grid grid-cols-1 lg:grid-cols-12">
+      {/* Left Side: Dark Futuristic Visualization */}
+      <div className="hidden lg:flex lg:col-span-5 bg-gradient-to-br from-[#03090C] via-[#080F20] to-[#101C26] text-white p-10 flex-col justify-between border-r border-slate-800">
+        <div className="space-y-4">
+          <div className="inline-flex items-center gap-2.5">
+            <div className="w-10 h-10 rounded-xl bg-[#00D084] text-[#03090C] flex items-center justify-center shadow-lg">
+              <Heart className="w-5 h-5" />
+            </div>
+            <div>
+              <span className="font-display font-extrabold text-lg block leading-none">
+                Bharat <span className="text-[#00D084]">HealthConnect</span>
+              </span>
+              <span className="text-[11px] font-mono text-slate-400">Team HEALTH SYNC</span>
+            </div>
+          </div>
+
+          <h2 className="font-display text-3xl font-extrabold tracking-tight pt-4 leading-tight">
+            Patient &amp; Healthcare Provider Onboarding.
+          </h2>
+          <p className="text-xs text-slate-300 leading-relaxed max-w-md">
+            Citizen accounts activate immediately. Clinical &amp; organizational accounts undergo administrative license verification prior to elevated dashboard access.
+          </p>
         </div>
-        <h2 className="text-2xl font-black text-slate-900 tracking-tight">
-          Join Bharat <span className="text-teal-600">HealthConnect</span>
-        </h2>
-        <p className="text-xs text-slate-500 font-medium">
-          Create an account to access unified healthcare across India
-        </p>
+
+        <Suspense fallback={<div className="h-56 rounded-2xl bg-[#03090C]/70 border border-slate-800 flex items-center justify-center text-xs text-slate-400">Loading 3D Core...</div>}>
+          <HolographicHeart3DCanvas compact />
+        </Suspense>
+
+        <div className="text-[11px] font-mono text-slate-400 flex items-center justify-between pt-4 border-t border-slate-800">
+          <span>Provider Verification Gated</span>
+          <span className="text-[#22D3EE]">Zero Role Escalation</span>
+        </div>
       </div>
 
-      <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-xl px-4 sm:px-0">
-        <div className="bg-white py-8 px-6 sm:px-10 rounded-3xl border border-slate-200 shadow-xl space-y-6">
+      {/* Right Side: Clean White Registration Form */}
+      <div className="lg:col-span-7 flex flex-col justify-center py-10 px-4 sm:px-8 lg:px-12">
+        <div className="sm:mx-auto sm:w-full sm:max-w-xl space-y-6">
+          <div className="lg:hidden text-center">
+            <h2 className="text-2xl font-black text-[#080F20] tracking-tight">
+              Join Bharat <span className="text-[#0D9488]">HealthConnect</span>
+            </h2>
+          </div>
+
+          <div className="bg-white py-8 px-6 sm:px-10 rounded-3xl border border-slate-200 shadow-xl space-y-6">
           {/* Tab Switcher */}
           <div className="grid grid-cols-2 p-1 bg-slate-100 rounded-2xl">
             <button
@@ -392,6 +427,7 @@ export const RegisterPage: React.FC = () => {
             <Link to="/login" className="font-bold text-teal-600 hover:text-teal-700">
               Sign In to Your Dashboard
             </Link>
+          </div>
           </div>
         </div>
       </div>

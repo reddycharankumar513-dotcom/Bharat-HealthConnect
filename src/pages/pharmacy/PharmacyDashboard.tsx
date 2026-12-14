@@ -109,26 +109,33 @@ export const PharmacyDashboard: React.FC = () => {
     receiveGoods(poId);
   };
 
+  const [skuFilter, setSkuFilter] = useState('');
+  const filteredSkuList = activeInventory.filter((m) =>
+    !skuFilter.trim() ||
+    m.name.toLowerCase().includes(skuFilter.trim().toLowerCase()) ||
+    m.category.toLowerCase().includes(skuFilter.trim().toLowerCase())
+  );
+
   return (
-    <div className="space-y-8 pb-12">
-      {/* Hospital Pharmacy Header */}
-      <div className="hospital-hero rounded-3xl p-6 sm:p-8 shadow-elevated flex flex-col lg:flex-row lg:items-center justify-between gap-4 min-w-0">
-        <div className="space-y-1.5 min-w-0">
-          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-cyan-400/20 text-[#22D3EE] border border-cyan-400/30 inline-block">
-            Hospital Pharmacy & POS Counter
+    <div className="space-y-6 pb-12">
+      {/* Pharmacy Inventory & POS Workstation Header */}
+      <div className="bg-white dark:bg-[#101C26] rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-subtle flex flex-col lg:flex-row lg:items-center justify-between gap-4 min-w-0">
+        <div className="space-y-1 min-w-0">
+          <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#0D9488]">
+            Inventory &amp; Point-of-Sale Workstation
           </span>
-          <h1 className="text-2xl font-extrabold tracking-tight">
-            Pharmacy Operations & Smart Supply Control
+          <h1 className="font-display text-2xl font-extrabold text-[#080F20] dark:text-white tracking-tight">
+            Pharmacy Operations &amp; QR Stock Bench
           </h1>
-          <p className="text-xs text-slate-300">
-            Unified QR counter dispensing, online patient order queue, and automated procurement sync
+          <p className="text-xs text-[#475569] dark:text-slate-400">
+            Search inventory SKUs, verify patient prescriptions, scan QR counter batches, and confirm incoming shipments.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             onClick={loadData}
-            className="p-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-semibold flex items-center gap-1"
+            className="p-2.5 bg-[#F5F7FA] dark:bg-[#080F20] border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold"
             title="Refresh live pharmacy metrics"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
@@ -136,18 +143,18 @@ export const PharmacyDashboard: React.FC = () => {
 
           <Link
             to="/pharmacy/inventory"
-            className="px-4 py-2.5 bg-[#0D9488] hover:bg-[#0F766E] text-white font-bold text-xs rounded-xl shadow-md flex items-center gap-2 transition-all"
+            className="px-4 py-2.5 bg-[#0D9488] hover:bg-[#0F766E] text-white font-bold text-xs rounded-xl flex items-center gap-2 transition-all"
           >
             <QrCode className="w-4 h-4" />
-            <span>Open QR Counter Scanner</span>
+            <span>QR POS Counter</span>
           </Link>
 
           <Link
             to="/pharmacy/orders"
-            className="px-4 py-2.5 bg-medblue-700 hover:bg-medblue-800 text-white font-semibold text-xs rounded-xl shadow-md flex items-center gap-2 transition-colors"
+            className="px-4 py-2.5 bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs rounded-xl flex items-center gap-2 transition-colors"
           >
             <ShoppingCart className="w-4 h-4" />
-            <span>Orders ({pendingPatientOrders.length} Pending)</span>
+            <span>Rx Fulfilment ({pendingPatientOrders.length})</span>
           </Link>
         </div>
       </div>
@@ -250,55 +257,109 @@ export const PharmacyDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* Analytics Charts & Orders */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-        <div className="lg:col-span-6 bg-white p-6 rounded-3xl border border-slate-200 shadow-card space-y-4">
-          <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-            <Package className="w-4 h-4 text-teal-600" />
-            Live Inventory Volume by Category
-          </h3>
-          <div className="h-56 w-full pt-2">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={categoryData} layout="vertical">
-                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                <XAxis type="number" stroke="#94a3b8" fontSize={11} />
-                <YAxis dataKey="name" type="category" stroke="#94a3b8" fontSize={11} width={110} />
-                <Tooltip />
-                <Bar dataKey="value" fill="#0d9488" radius={[0, 6, 6, 0]} name="Available Units" />
-              </BarChart>
-            </ResponsiveContainer>
+      {/* Split POS Inventory Table + Analytics/Shipments */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="lg:col-span-7 bg-white dark:bg-[#101C26] p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-subtle space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-[#080F20] dark:text-white flex items-center gap-2">
+              <Pill className="w-4 h-4 text-[#0D9488]" />
+              <span>Live Batch &amp; Expiry Inventory Table</span>
+            </h3>
+            <input
+              type="text"
+              value={skuFilter}
+              onChange={(e) => setSkuFilter(e.target.value)}
+              placeholder="Search medicine or category..."
+              className="px-3 py-1.5 rounded-xl bg-[#F5F7FA] dark:bg-[#080F20] border border-slate-200 dark:border-slate-700 text-xs"
+            />
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead className="bg-[#F5F7FA] dark:bg-[#080F20] text-[#475569] uppercase text-[10px]">
+                <tr>
+                  <th className="px-3 py-2.5 font-bold">Formulation</th>
+                  <th className="px-3 py-2.5 font-bold">Stock</th>
+                  <th className="px-3 py-2.5 font-bold">Expiry</th>
+                  <th className="px-3 py-2.5 font-bold text-right">State</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {filteredSkuList.slice(0, 8).map((med) => (
+                  <tr key={med.id} className="hover:bg-[#F5F7FA]/70 dark:hover:bg-[#080F20]/40">
+                    <td className="px-3 py-2.5">
+                      <div className="font-bold text-[#080F20] dark:text-white">{med.name}</div>
+                      <div className="text-[10px] text-slate-500">{med.category}</div>
+                    </td>
+                    <td className="px-3 py-2.5 font-mono font-bold">{med.quantity}</td>
+                    <td className="px-3 py-2.5 font-mono text-[11px]">{String(med.expiryDate).slice(0, 10)}</td>
+                    <td className="px-3 py-2.5 text-right">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          med.quantity <= med.minThreshold
+                            ? 'bg-rose-100 text-rose-800'
+                            : 'bg-emerald-100 text-emerald-800'
+                        }`}
+                      >
+                        {med.quantity <= med.minThreshold ? 'Low Stock' : 'Healthy'}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
 
-        <div className="lg:col-span-6 bg-white p-6 rounded-3xl border border-slate-200 shadow-card space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <ShoppingCart className="w-4 h-4 text-teal-600" />
-              Recent Patient & Procurement Pipeline
+        <div className="lg:col-span-5 space-y-6">
+          <div className="bg-white dark:bg-[#101C26] p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-subtle space-y-4">
+            <h3 className="text-sm font-bold text-[#080F20] dark:text-white flex items-center gap-2">
+              <Package className="w-4 h-4 text-[#0D9488]" />
+              Category Volume Breakdown
             </h3>
-            <Link to="/pharmacy/orders" className="text-xs font-semibold text-teal-600 hover:underline">
-              Open Orders Console
-            </Link>
+            <div className="h-44 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={categoryData} layout="vertical">
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <XAxis type="number" stroke="#64748b" fontSize={11} />
+                  <YAxis dataKey="name" type="category" stroke="#64748b" fontSize={11} width={100} />
+                  <Tooltip />
+                  <Bar dataKey="value" fill="#0d9488" radius={[0, 6, 6, 0]} name="Available Units" />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
           </div>
 
-          <div className="space-y-3">
-            {activePOs.slice(0, 3).map((po) => (
-              <div key={po.id} className="p-3 bg-slate-50 rounded-2xl border border-slate-200/80 flex items-center justify-between text-xs">
-                <div>
-                  <span className="font-mono text-[10px] text-slate-400 block">{po.poNumber}</span>
-                  <h4 className="font-bold text-slate-900">{po.medicineName}</h4>
-                  <span className="text-slate-500 text-[11px]">
-                    {po.supplierName} • {po.quantity} Units
-                  </span>
+          <div className="bg-white dark:bg-[#101C26] p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-subtle space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-[#080F20] dark:text-white flex items-center gap-2">
+                <ShoppingCart className="w-4 h-4 text-[#2563EB]" />
+                Supplier Purchase Orders
+              </h3>
+              <Link to="/pharmacy/orders" className="text-xs font-semibold text-[#2563EB] hover:underline">
+                Orders Console →
+              </Link>
+            </div>
+
+            <div className="space-y-2.5">
+              {activePOs.slice(0, 3).map((po) => (
+                <div key={po.id} className="p-3 bg-[#F5F7FA] dark:bg-[#080F20] rounded-xl border border-slate-200/80 dark:border-slate-800 flex items-center justify-between text-xs">
+                  <div>
+                    <span className="font-mono text-[10px] text-slate-400 block">{po.poNumber}</span>
+                    <h4 className="font-bold text-[#080F20] dark:text-white">{po.medicineName}</h4>
+                    <span className="text-slate-500 text-[11px]">
+                      {po.supplierName} &bull; {po.quantity} Units
+                    </span>
+                  </div>
+                  <div className="text-right">
+                    <span className="font-bold text-[#080F20] dark:text-white block">₹{po.totalAmount}</span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white dark:bg-[#101C26] border border-slate-200 dark:border-slate-700 inline-block mt-0.5">
+                      {po.status}
+                    </span>
+                  </div>
                 </div>
-                <div className="text-right">
-                  <span className="font-bold text-slate-900 block">₹{po.totalAmount}</span>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white text-slate-700 border border-slate-200 inline-block mt-0.5">
-                    {po.status}
-                  </span>
-                </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         </div>
       </div>

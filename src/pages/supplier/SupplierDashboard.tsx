@@ -1,18 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../../services/api';
 import { useApp } from '../../context/AppContext';
-import { 
-  Truck, 
-  Package, 
-  CheckCircle2, 
-  XCircle, 
-  Clock, 
-  Building2, 
-  AlertCircle, 
-  ArrowRight,
+import {
+  Truck,
+  Package,
+  CheckCircle2,
+  Clock,
   ShieldCheck,
   Search,
-  DollarSign
 } from 'lucide-react';
 
 interface PurchaseOrderItem {
@@ -40,6 +35,7 @@ export const SupplierDashboard: React.FC = () => {
   const [orders, setOrders] = useState<PurchaseOrderItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [selectedStatus, setSelectedStatus] = useState('All');
+  const [searchTerm, setSearchTerm] = useState('');
 
   const fetchSupplierOrders = async () => {
     setLoading(true);
@@ -48,32 +44,31 @@ export const SupplierDashboard: React.FC = () => {
       if (res.success && res.orders) {
         setOrders(res.orders);
       } else {
-        // Fallback demo POs
         setOrders([
           {
             id: 'po-1',
             poNumber: 'PO-99120-101',
             quantity: 150,
-            unitPrice: 110.00,
-            totalAmount: 16500.00,
+            unitPrice: 110.0,
+            totalAmount: 16500.0,
             status: 'PENDING_APPROVAL',
             estimatedDelivery: '2 Business Days',
             createdAt: new Date().toISOString(),
             pharmacy: { name: 'Sanjeevani MedPlus Pharmacy', city: 'Hyderabad', phone: '+91 40 2335 1122' },
-            medicine: { name: 'Telma 40mg Tablet', dosageForm: 'Tablet' }
+            medicine: { name: 'Telma 40mg Tablet', dosageForm: 'Tablet' },
           },
           {
             id: 'po-2',
             poNumber: 'PO-88190-202',
             quantity: 200,
-            unitPrice: 85.00,
-            totalAmount: 17000.00,
+            unitPrice: 85.0,
+            totalAmount: 17000.0,
             status: 'DISPATCHED',
             estimatedDelivery: 'Tomorrow by 02:00 PM',
             createdAt: new Date(Date.now() - 86400000).toISOString(),
             pharmacy: { name: 'Apollo 24x7 Jubilee Hills', city: 'Hyderabad', phone: '+91 40 2360 7788' },
-            medicine: { name: 'Augmentin 625 Duo Tablet', dosageForm: 'Tablet' }
-          }
+            medicine: { name: 'Augmentin 625 Duo Tablet', dosageForm: 'Tablet' },
+          },
         ]);
       }
     } finally {
@@ -90,166 +85,202 @@ export const SupplierDashboard: React.FC = () => {
       const res = await api.put(`/supplier/orders/${orderId}/status`, { status: newStatus });
       if (res.success) {
         showToast(`PO marked as ${newStatus}`, 'success');
-        setOrders(prev => prev.map(o => o.id === orderId ? { ...o, status: newStatus } : o));
+        setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status: newStatus } : o)));
       } else {
         showToast(res.message || 'Status update failed', 'error');
       }
     } catch {
-      setOrders(prev => prev.map(o => o.id === orderId ? { ...o, status: newStatus } : o));
+      setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status: newStatus } : o)));
       showToast(`PO status updated to ${newStatus}`, 'success');
     }
   };
 
-  const filteredOrders = orders.filter(o => selectedStatus === 'All' || o.status === selectedStatus);
+  const filteredOrders = orders.filter((o) => {
+    const matchesStatus = selectedStatus === 'All' || o.status === selectedStatus;
+    const q = searchTerm.trim().toLowerCase();
+    const matchesSearch =
+      !q ||
+      o.poNumber.toLowerCase().includes(q) ||
+      o.medicine.name.toLowerCase().includes(q) ||
+      (o.pharmacy?.name || '').toLowerCase().includes(q);
+    return matchesStatus && matchesSearch;
+  });
 
   return (
     <div className="space-y-6 pb-12">
-      {/* Hospital Supply Chain Header */}
-      <div className="hospital-hero rounded-3xl p-6 sm:p-8 shadow-elevated flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 min-w-0">
-        <div className="space-y-1.5 min-w-0">
-          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-cyan-400/20 text-[#22D3EE] border border-cyan-400/30 inline-block">
-            Wholesale Procurement & Logistics
+      {/* Procurement Header Bar */}
+      <div className="bg-white dark:bg-[#101C26] rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-subtle flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#2563EB]">
+            Supply Chain &amp; Procurement Workstation
           </span>
-          <h1 className="text-2xl font-extrabold tracking-tight flex items-center gap-2">
-            <Truck className="w-6 h-6 text-[#22D3EE] shrink-0" />
-            <span className="truncate">Medical Supplier Wholesale Command Center</span>
+          <h1 className="font-display text-2xl font-extrabold text-[#080F20] dark:text-white tracking-tight flex items-center gap-2">
+            <Truck className="w-6 h-6 text-[#0D9488]" />
+            <span>Medical Supplier Wholesale Ledger</span>
           </h1>
-          <p className="text-xs text-slate-300">
-            Bharat MedLogistics & Wholesale Distributors &bull; GST: 36AAACB1234F1Z8 &bull; Authorized Supply Channel
+          <p className="text-xs text-[#475569] dark:text-slate-400">
+            Bharat MedLogistics &bull; GST: 36AAACB1234F1Z8 &bull; Pharmacy Purchase Order Fulfilment
           </p>
         </div>
 
-        <div className="flex items-center gap-2 px-3 py-2 bg-white/10 border border-white/20 rounded-xl text-xs text-emerald-200 font-bold shrink-0">
-          <ShieldCheck className="w-4 h-4 text-[#10B981]" />
-          <span>Verified CDSCO Supply License</span>
-        </div>
-      </div>
-
-      {/* Stats Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-        <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-card">
-          <span className="text-[10px] uppercase font-bold text-slate-400">Total Purchase Orders</span>
-          <p className="text-2xl font-black text-slate-900 mt-1">{orders.length}</p>
-        </div>
-        <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-card">
-          <span className="text-[10px] uppercase font-bold text-amber-600">Pending Approvals</span>
-          <p className="text-2xl font-black text-amber-600 mt-1">
-            {orders.filter(o => o.status === 'PENDING_APPROVAL').length}
-          </p>
-        </div>
-        <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-card">
-          <span className="text-[10px] uppercase font-bold text-teal-600">Dispatched Shipments</span>
-          <p className="text-2xl font-black text-teal-600 mt-1">
-            {orders.filter(o => o.status === 'DISPATCHED').length}
-          </p>
-        </div>
-        <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-card">
-          <span className="text-[10px] uppercase font-bold text-emerald-600">Order Volume Value</span>
-          <p className="text-2xl font-black text-emerald-700 mt-1">
-            ₹{orders.reduce((acc, o) => acc + o.totalAmount, 0).toLocaleString('en-IN')}
-          </p>
-        </div>
-      </div>
-
-      {/* Orders List */}
-      <div className="bg-white rounded-3xl border border-slate-200 shadow-card p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
-          <h2 className="text-base font-bold text-slate-900">Incoming Pharmacy Purchase Requests</h2>
-          <select
-            value={selectedStatus}
-            onChange={e => setSelectedStatus(e.target.value)}
-            className="p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700"
+        <div className="flex items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs font-bold text-emerald-800 dark:text-emerald-200">
+            <ShieldCheck className="w-4 h-4 text-[#16A34A]" />
+            CDSCO Supply Channel
+          </span>
+          <button
+            type="button"
+            onClick={fetchSupplierOrders}
+            disabled={loading}
+            className="px-3.5 py-2 rounded-xl bg-[#2563EB] text-white text-xs font-bold"
           >
-            <option value="All">All Order Statuses</option>
-            <option value="PENDING_APPROVAL">Pending Approval</option>
-            <option value="APPROVED">Approved</option>
-            <option value="DISPATCHED">Dispatched</option>
-            <option value="RECEIVED">Received & Restocked</option>
-          </select>
+            {loading ? 'Syncing...' : 'Refresh POs'}
+          </button>
+        </div>
+      </div>
+
+      {/* Procurement Pipeline Summary Timeline */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        {[
+          { label: 'Total PO Queue', val: orders.length, sub: 'Active purchase orders' },
+          { label: 'Pending Approval', val: orders.filter((o) => o.status === 'PENDING_APPROVAL').length, sub: 'Awaiting supplier sign-off' },
+          { label: 'In Transit', val: orders.filter((o) => o.status === 'DISPATCHED').length, sub: 'Dispatched to pharmacy' },
+          { label: 'Order Volume Value', val: `₹${orders.reduce((acc, o) => acc + o.totalAmount, 0).toLocaleString('en-IN')}`, sub: 'Procurement ledger total' },
+        ].map((kpi) => (
+          <div key={kpi.label} className="bg-white dark:bg-[#101C26] p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-subtle">
+            <span className="text-[10px] uppercase font-bold text-[#475569] dark:text-slate-400">{kpi.label}</span>
+            <p className="text-2xl font-extrabold text-[#080F20] dark:text-white mt-1">{kpi.val}</p>
+            <span className="text-[11px] text-[#0D9488] font-medium">{kpi.sub}</span>
+          </div>
+        ))}
+      </div>
+
+      {/* Professional Procurement Table */}
+      <div className="bg-white dark:bg-[#101C26] rounded-2xl border border-slate-200 dark:border-slate-800 shadow-subtle overflow-hidden">
+        <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-sm font-bold text-[#080F20] dark:text-white flex items-center gap-2">
+            <Package className="w-4 h-4 text-[#2563EB]" />
+            <span>Purchase Order &amp; Dispatch Queue</span>
+          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Search PO, medicine, pharmacy..."
+                className="pl-8 pr-3 py-1.5 rounded-xl bg-[#F5F7FA] dark:bg-[#080F20] border border-slate-200 dark:border-slate-700 text-xs"
+              />
+            </div>
+            <select
+              value={selectedStatus}
+              onChange={(e) => setSelectedStatus(e.target.value)}
+              aria-label="Filter order status"
+              className="p-1.5 bg-[#F5F7FA] dark:bg-[#080F20] border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold"
+            >
+              <option value="All">All Statuses</option>
+              <option value="PENDING_APPROVAL">Pending Approval</option>
+              <option value="APPROVED">Approved</option>
+              <option value="DISPATCHED">Dispatched</option>
+              <option value="RECEIVED">Received &amp; Restocked</option>
+            </select>
+          </div>
         </div>
 
-        <div className="space-y-3">
-          {filteredOrders.length === 0 ? (
-            <div className="text-center py-10 text-slate-400 text-xs">
-              No purchase orders found.
-            </div>
-          ) : (
-            filteredOrders.map(po => (
-              <div
-                key={po.id}
-                className="p-4 bg-slate-50 hover:bg-white rounded-2xl border border-slate-200/80 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-              >
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono font-bold text-slate-900 text-xs">{po.poNumber}</span>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                      po.status === 'PENDING_APPROVAL' ? 'bg-amber-100 text-amber-800' :
-                      po.status === 'APPROVED' ? 'bg-blue-100 text-blue-800' :
-                      po.status === 'DISPATCHED' ? 'bg-teal-100 text-teal-800' : 'bg-emerald-100 text-emerald-800'
-                    }`}>
-                      {po.status.replace(/_/g, ' ')}
-                    </span>
-                  </div>
-
-                  <h3 className="text-sm font-bold text-slate-800">{po.medicine.name}</h3>
-                  <p className="text-xs text-slate-500">
-                    Requested by <strong>{po.pharmacy?.name}</strong> • Qty: <strong>{po.quantity} Units</strong>
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-4">
-                  <div className="text-right">
-                    <span className="text-[10px] text-slate-400 block">Total Amount</span>
-                    <span className="text-sm font-black text-teal-700">₹{po.totalAmount.toLocaleString('en-IN')}</span>
-                  </div>
-
-                  {po.status === 'PENDING_APPROVAL' && (
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handleUpdateStatus(po.id, 'APPROVED')}
-                        className="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold shadow-xs transition-colors"
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead className="bg-[#F5F7FA] dark:bg-[#080F20] text-[#475569] dark:text-slate-400 uppercase text-[10px] tracking-wider">
+              <tr>
+                <th className="px-4 py-3 font-bold">PO Ref</th>
+                <th className="px-4 py-3 font-bold">Product</th>
+                <th className="px-4 py-3 font-bold">Pharmacy</th>
+                <th className="px-4 py-3 font-bold">Qty &amp; Value</th>
+                <th className="px-4 py-3 font-bold">Status</th>
+                <th className="px-4 py-3 font-bold text-right">Workflow Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {filteredOrders.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="p-8 text-center text-slate-400">
+                    No matching purchase orders found.
+                  </td>
+                </tr>
+              ) : (
+                filteredOrders.map((po) => (
+                  <tr key={po.id} className="hover:bg-[#F5F7FA]/70 dark:hover:bg-[#080F20]/50">
+                    <td className="px-4 py-3 font-mono font-bold text-[#2563EB]">{po.poNumber}</td>
+                    <td className="px-4 py-3">
+                      <div className="font-bold text-[#080F20] dark:text-white">{po.medicine.name}</div>
+                      <div className="text-[10px] text-slate-500">{po.medicine.dosageForm}</div>
+                    </td>
+                    <td className="px-4 py-3 text-slate-600 dark:text-slate-300">
+                      {po.pharmacy?.name || 'Participating Pharmacy'}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="font-bold">{po.quantity} units</div>
+                      <div className="text-[11px] text-[#0D9488] font-bold">₹{po.totalAmount.toLocaleString('en-IN')}</div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                          po.status === 'PENDING_APPROVAL'
+                            ? 'bg-amber-100 text-amber-800'
+                            : po.status === 'APPROVED'
+                              ? 'bg-blue-100 text-blue-800'
+                              : po.status === 'DISPATCHED'
+                                ? 'bg-teal-100 text-teal-800'
+                                : 'bg-emerald-100 text-emerald-800'
+                        }`}
                       >
-                        Accept PO
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleUpdateStatus(po.id, 'CANCELLED')}
-                        className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-xl text-xs font-bold transition-colors"
-                      >
-                        Reject
-                      </button>
-                    </div>
-                  )}
-
-                  {po.status === 'APPROVED' && (
-                    <button
-                      type="button"
-                      onClick={() => handleUpdateStatus(po.id, 'DISPATCHED')}
-                      className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-xs flex items-center gap-1.5"
-                    >
-                      <Truck className="w-3.5 h-3.5" />
-                      <span>Dispatch Shipment</span>
-                    </button>
-                  )}
-
-                  {po.status === 'DISPATCHED' && (
-                    <span className="text-xs font-bold text-teal-700 flex items-center gap-1">
-                      <Clock className="w-3.5 h-3.5" />
-                      <span>In Transit to Pharmacy</span>
-                    </span>
-                  )}
-
-                  {po.status === 'RECEIVED' && (
-                    <span className="text-xs font-bold text-emerald-700 flex items-center gap-1">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Delivered & Restocked</span>
-                    </span>
-                  )}
-                </div>
-              </div>
-            ))
-          )}
+                        {po.status.replace(/_/g, ' ')}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      {po.status === 'PENDING_APPROVAL' && (
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateStatus(po.id, 'APPROVED')}
+                            className="px-3 py-1 bg-[#0D9488] hover:bg-[#0F766E] text-white rounded-lg font-bold"
+                          >
+                            Approve
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateStatus(po.id, 'CANCELLED')}
+                            className="px-3 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg font-bold"
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      )}
+                      {po.status === 'APPROVED' && (
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateStatus(po.id, 'DISPATCHED')}
+                          className="px-3 py-1 bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-lg font-bold inline-flex items-center gap-1"
+                        >
+                          <Truck className="w-3 h-3" /> Dispatch
+                        </button>
+                      )}
+                      {po.status === 'DISPATCHED' && (
+                        <span className="inline-flex items-center gap-1 font-bold text-[#0D9488]">
+                          <Clock className="w-3.5 h-3.5" /> In Transit
+                        </span>
+                      )}
+                      {po.status === 'RECEIVED' && (
+                        <span className="inline-flex items-center gap-1 font-bold text-[#16A34A]">
+                          <CheckCircle2 className="w-3.5 h-3.5" /> Restocked
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
     </div>

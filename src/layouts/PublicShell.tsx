@@ -40,14 +40,14 @@ export const PublicShell: React.FC = () => {
         >
           <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 flex items-center justify-between gap-4">
             <Link to="/" className="flex items-center gap-2.5 shrink-0">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#0D9488] to-[#22D3EE] flex items-center justify-center text-white shadow-md">
-                <Heart className="w-4.5 h-4.5 fill-white/20" />
+              <div className="w-9 h-9 rounded-xl bg-[#00D084] flex items-center justify-center text-[#03090C] shadow-md">
+                <Heart className="w-4.5 h-4.5" />
               </div>
               <div className="leading-tight">
                 <span className="font-display font-extrabold text-base tracking-tight text-white block">
-                  Bharat <span className="text-[#22D3EE]">HealthConnect</span>
+                  Bharat <span className="text-[#00D084]">HealthConnect</span>
                 </span>
-                <span className="text-[10px] font-semibold text-slate-300 tracking-wide hidden sm:block">
+                <span className="text-[10px] font-mono font-semibold text-slate-300 tracking-wide hidden sm:block">
                   Team HEALTH SYNC
                 </span>
               </div>
@@ -83,7 +83,7 @@ export const PublicShell: React.FC = () => {
               </Link>
               <Link
                 to="/experience"
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-[#0D9488] hover:bg-[#0F766E] text-white shadow-md transition-colors"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-extrabold bg-[#00D084] hover:bg-[#00b874] text-[#03090C] shadow-[0_0_20px_rgba(0,208,132,0.35)] transition-colors"
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>Experience Live Demo</span>
