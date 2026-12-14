@@ -1,7 +1,14 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { Suspense, lazy, useEffect, useState, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../services/api';
 import { useApp } from '../../context/AppContext';
+import type { VoiceOrbState } from '../../components/3d/VoiceOrb3DCanvas';
+
+const VoiceOrb3DCanvas = lazy(() =>
+  import('../../components/3d/VoiceOrb3DCanvas').then((m) => ({
+    default: m.VoiceOrb3DCanvas,
+  }))
+);
 import {
   Bot,
   Send,
@@ -23,6 +30,8 @@ import {
   Play,
   Siren,
   Cpu,
+  Square,
+  Network,
 } from 'lucide-react';
 
 const ROLE_PROMPTS: Record<string, string[]> = {
@@ -77,11 +86,14 @@ export const MultiAgentAssistantPage: React.FC = () => {
   const [input, setInput] = useState('');
   const [streamStatus, setStreamStatus] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
   const [ttsEnabled, setTtsEnabled] = useState(false);
   const [rawLabText, setRawLabText] = useState('');
   const [showLabAttach, setShowLabAttach] = useState(false);
 
   const endRef = useRef<HTMLDivElement>(null);
+  const recognitionRef = useRef<any>(null);
 
   const loadWorkspace = async () => {
     if (!isAuthenticated) return;
@@ -147,22 +159,51 @@ export const MultiAgentAssistantPage: React.FC = () => {
   };
 
   const toggleVoiceInput = () => {
+    setVoiceError(null);
+    if (listening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setListening(false);
+      return;
+    }
     const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRec) {
+      setVoiceError('Web Speech microphone recognition is unavailable in this browser.');
       showToast('Speech recognition is unavailable in this browser.', 'info');
       return;
     }
-    const rec = new SpeechRec();
-    rec.lang = language === 'hi' ? 'hi-IN' : language === 'te' ? 'te-IN' : language === 'ta' ? 'ta-IN' : language === 'kn' ? 'kn-IN' : 'en-IN';
-    setListening(true);
-    rec.onresult = (e: any) => {
-      const t = e.results?.[0]?.[0]?.transcript || '';
-      setInput((p) => (p ? `${p} ${t}` : t));
+    try {
+      const rec = new SpeechRec();
+      recognitionRef.current = rec;
+      rec.lang = language === 'hi' ? 'hi-IN' : language === 'te' ? 'te-IN' : language === 'ta' ? 'ta-IN' : language === 'kn' ? 'kn-IN' : 'en-IN';
+      rec.onstart = () => setListening(true);
+      rec.onresult = (e: any) => {
+        const t = e.results?.[0]?.[0]?.transcript || '';
+        setInput((p) => (p ? `${p} ${t}` : t));
+        setListening(false);
+      };
+      rec.onerror = (ev: any) => {
+        setListening(false);
+        setVoiceError(`Microphone unavailable (${ev?.error || 'permission denied'}). Use text chat instead.`);
+      };
+      rec.onend = () => setListening(false);
+      rec.start();
+    } catch {
       setListening(false);
-    };
-    rec.onerror = () => setListening(false);
-    rec.onend = () => setListening(false);
-    rec.start();
+      setVoiceError('Microphone permission is required for live voice input.');
+    }
+  };
+
+  const handleStopAudioAndSpeech = () => {
+    try {
+      recognitionRef.current?.stop?.();
+    } catch {
+      // Ignore cleanup errors
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    setListening(false);
+    setSpeaking(false);
   };
 
   const handleFileUploadInChat = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -230,6 +271,9 @@ export const MultiAgentAssistantPage: React.FC = () => {
         }
         if (ttsEnabled && 'speechSynthesis' in window) {
           const utter = new SpeechSynthesisUtterance(String(res.message.content).slice(0, 320));
+          utter.onstart = () => setSpeaking(true);
+          utter.onend = () => setSpeaking(false);
+          utter.onerror = () => setSpeaking(false);
           window.speechSynthesis.speak(utter);
         }
         setShowLabAttach(false);
@@ -278,42 +322,102 @@ export const MultiAgentAssistantPage: React.FC = () => {
 
   const quickPrompts = ROLE_PROMPTS[currentRole] || ROLE_PROMPTS.patient;
 
+  const latestAssistantMsg = [...messages].reverse().find((m) => m.sender === 'ASSISTANT');
+  let latestAgentsUsed: string[] = [];
+  try {
+    if (latestAssistantMsg?.cardsJson) {
+      const parsed = JSON.parse(latestAssistantMsg.cardsJson);
+      latestAgentsUsed = Array.isArray(parsed?.agents) ? parsed.agents.map((a: any) => String(a.name || '')) : [];
+    }
+  } catch {
+    latestAgentsUsed = [];
+  }
+
+  const orbState: VoiceOrbState = latestAssistantMsg?.redFlagTriggered
+    ? 'emergency'
+    : voiceError
+      ? 'error'
+      : streamStatus
+        ? 'processing'
+        : listening
+          ? 'listening'
+          : speaking
+            ? 'speaking'
+            : 'idle';
+
   return (
     <div className="space-y-6 pb-12">
-      {/* Header */}
-      <div className="bg-gradient-to-r from-slate-900 via-teal-950 to-medblue-950 text-white rounded-3xl p-6 shadow-elevated flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-teal-500/20 text-teal-200 border border-teal-400/30">
-            15 Specialist Agents &bull; Multi-Agent Orchestrator
-          </span>
-          <h1 className="text-2xl font-extrabold tracking-tight mt-1">Bharat HealthConnect AI Copilot</h1>
-          <p className="text-xs text-slate-300">
-            Consent-gated, role-enforced, human-confirmed healthcare workflows across appointments, pharmacy, labs, beds & emergency
-          </p>
-        </div>
+      {/* Dark Cinematic HealthConnect AI Studio Header */}
+      <div className="bg-gradient-to-br from-[#020617] via-[#071B33] to-[#0b2f45] text-white rounded-3xl p-6 shadow-elevated border border-cyan-500/20">
+        <div className="flex flex-col lg:flex-row items-center justify-between gap-6">
+          <div className="flex flex-col sm:flex-row items-center gap-5 min-w-0">
+            <Suspense fallback={<div className="w-36 h-36 rounded-full bg-[#0D9488]/20 animate-pulse" />}>
+              <VoiceOrb3DCanvas state={orbState} size="sm" />
+            </Suspense>
 
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          {(['chat', 'agents', 'privacy'] as const).map((t) => (
-            <button
-              key={t}
-              onClick={() => setTab(t)}
-              className={`px-3.5 py-2 rounded-xl font-bold capitalize transition-colors ${
-                tab === t ? 'bg-teal-500 text-slate-950' : 'bg-white/10 text-white hover:bg-white/20'
-              }`}
-            >
-              {t === 'agents' ? `Agents & Models (${agents.length})` : t === 'privacy' ? 'Consent & Privacy' : 'Chat Workspace'}
-            </button>
-          ))}
-          {(currentRole === 'admin' || currentRole === 'hospital') && (
-            <button
-              onClick={() => setTab('monitoring')}
-              className={`px-3.5 py-2 rounded-xl font-bold transition-colors ${
-                tab === 'monitoring' ? 'bg-amber-400 text-slate-950' : 'bg-white/10 text-white hover:bg-white/20'
-              }`}
-            >
-              Monitoring & Eval
-            </button>
-          )}
+            <div className="space-y-2 text-center sm:text-left min-w-0">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#0D9488]/25 text-[#22D3EE] border border-[#22D3EE]/30">
+                HealthConnect AI &bull; Multi-Agent Orchestrator
+              </span>
+              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">HealthConnect AI Copilot</h1>
+              <p className="text-xs text-slate-300 max-w-2xl leading-relaxed">
+                Informational symptom guidance, lab range explanation, and human-confirmed clinical workflows in English, Hindi, Telugu, Tamil &amp; Kannada. Never replaces professional medical care.
+              </p>
+
+              {/* Real Waveform & Mic/Speech Controls */}
+              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-1">
+                {listening && (
+                  <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#22D3EE]/20 border border-[#22D3EE]/40">
+                    {[12, 20, 16, 22, 14].map((h, i) => (
+                      <span
+                        key={i}
+                        className="w-1 bg-[#22D3EE] rounded-full animate-pulse"
+                        style={{ height: `${h}px` }}
+                      />
+                    ))}
+                    <span className="text-[11px] font-bold text-[#CCFBF1] ml-1">Live Mic Active</span>
+                  </div>
+                )}
+                {(listening || speaking) && (
+                  <button
+                    type="button"
+                    onClick={handleStopAudioAndSpeech}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#DC2626] hover:bg-red-700 text-white text-[11px] font-bold"
+                  >
+                    <Square className="w-3 h-3 fill-white" />
+                    <span>Stop / Cancel</span>
+                  </button>
+                )}
+                {voiceError && (
+                  <span className="text-[11px] text-amber-300 font-semibold">{voiceError}</span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-center gap-2 text-xs shrink-0">
+            {(['chat', 'agents', 'privacy'] as const).map((t) => (
+              <button
+                key={t}
+                onClick={() => setTab(t)}
+                className={`px-3.5 py-2 rounded-xl font-bold capitalize transition-colors ${
+                  tab === t ? 'bg-[#0D9488] text-white' : 'bg-white/10 text-white hover:bg-white/20'
+                }`}
+              >
+                {t === 'agents' ? `Agents & Network (${agents.length})` : t === 'privacy' ? 'Consent & Privacy' : 'Chat Workspace'}
+              </button>
+            ))}
+            {(currentRole === 'admin' || currentRole === 'hospital') && (
+              <button
+                onClick={() => setTab('monitoring')}
+                className={`px-3.5 py-2 rounded-xl font-bold transition-colors ${
+                  tab === 'monitoring' ? 'bg-amber-400 text-slate-950' : 'bg-white/10 text-white hover:bg-white/20'
+                }`}
+              >
+                Monitoring &amp; Eval
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -561,6 +665,61 @@ export const MultiAgentAssistantPage: React.FC = () => {
 
       {tab === 'agents' && (
         <div className="space-y-6">
+          {/* Interactive Healthcare Multi-Agent Network Visualization */}
+          <div className="bg-[#020617] text-white rounded-3xl border border-slate-800 p-6 shadow-card space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold flex items-center gap-2">
+                  <Network className="w-5 h-5 text-[#22D3EE]" />
+                  <span>Healthcare Multi-Agent Orchestration Graph</span>
+                </h2>
+                <p className="text-xs text-slate-400">
+                  Live routing map across specialist nodes and human-approval gates (no private prompts or credentials exposed)
+                </p>
+              </div>
+              <span className="px-3 py-1 rounded-full bg-white/10 text-[11px] font-bold text-[#CCFBF1]">
+                {approvals.some((a) => a.status === 'PENDING') ? 'Human Approval Gate Active' : 'Orchestrator Ready'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs pt-2">
+              {[
+                { name: 'Patient Assistance', match: 'Patient' },
+                { name: 'Hospital Discovery', match: 'Doctor' },
+                { name: 'Appointment Agent', match: 'Appointment' },
+                { name: 'Clinical Support', match: 'Triage' },
+                { name: 'Pharmacy Agent', match: 'Pharmacy' },
+                { name: 'Diagnostics Agent', match: 'Diagnostic' },
+                { name: 'Notification Agent', match: 'Follow' },
+                { name: 'Admin Operations', match: 'Hospital' },
+              ].map((node) => {
+                const isExecuted = latestAgentsUsed.some((a) => a.toLowerCase().includes(node.match.toLowerCase()));
+                return (
+                  <div
+                    key={node.name}
+                    className={`p-3.5 rounded-2xl border transition-all ${
+                      isExecuted
+                        ? 'bg-[#0D9488]/25 border-[#22D3EE] shadow-lg'
+                        : 'bg-white/5 border-white/10'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-white">{node.name}</span>
+                      <span
+                        className={`w-2.5 h-2.5 rounded-full ${
+                          isExecuted ? 'bg-[#22D3EE] animate-pulse' : 'bg-slate-600'
+                        }`}
+                      />
+                    </div>
+                    <div className="text-[10px] text-slate-400 mt-1">
+                      {isExecuted ? 'Executed in latest run' : 'Connected & permission-gated'}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-card space-y-3">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
               <Cpu className="w-5 h-5 text-teal-600" />

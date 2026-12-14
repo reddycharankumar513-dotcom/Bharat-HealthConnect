@@ -108,9 +108,59 @@ export const PatientDashboard: React.FC = () => {
               className="px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white font-semibold text-xs sm:text-sm rounded-xl border border-white/20 backdrop-blur-md transition-colors flex items-center gap-1.5"
             >
               <Sparkles className="w-4 h-4 text-teal-300" />
-              <span>AI Triage</span>
+              <span>HealthConnect AI</span>
             </button>
           </div>
+        </div>
+      </div>
+
+      {/* Quick Two-Click Care Actions & Connected Journey Strip */}
+      <div className="bg-white dark:bg-[#071B33] rounded-2xl border border-slate-200/90 dark:border-slate-800 p-4 sm:p-5 shadow-card space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-bold text-[#071B33] dark:text-white flex items-center gap-2">
+            <Activity className="w-4 h-4 text-[#0D9488]" />
+            <span>Your Connected Care Journey</span>
+          </h2>
+          <span className="text-[11px] font-semibold text-slate-500">All frequent actions in two clicks</span>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
+          {[
+            { label: 'Nearby Hospitals', path: '/hospitals', sub: 'Discover & Map', icon: <Building2 className="w-4 h-4 text-[#0D9488]" /> },
+            { label: 'Live Queue Token', path: '/patient/queues', sub: 'OPD / Lab Wait', icon: <Clock className="w-4 h-4 text-[#2563EB]" /> },
+            { label: 'AI Health Copilot', path: '/assistant', sub: 'Voice & Text', icon: <Sparkles className="w-4 h-4 text-[#22D3EE]" /> },
+            { label: 'Diagnostic Reports', path: '/patient/reports', sub: 'Lab Timeline', icon: <FileCheck className="w-4 h-4 text-[#D97706]" /> },
+            { label: 'Order Medicines', path: '/patient/marketplace', sub: 'Pharmacies', icon: <Pill className="w-4 h-4 text-[#16A34A]" /> },
+            { label: 'Privacy & Consent', path: '/patient/profile', sub: 'ABHA Settings', icon: <Heart className="w-4 h-4 text-rose-600" /> },
+          ].map((act) => (
+            <Link
+              key={act.path}
+              to={act.path}
+              className="p-3 rounded-xl bg-slate-50 dark:bg-[#020617] hover:bg-[#CCFBF1]/40 dark:hover:bg-teal-950/40 border border-slate-200/80 dark:border-slate-800 transition-colors flex flex-col gap-1"
+            >
+              <div className="flex items-center justify-between">
+                {act.icon}
+                <ArrowRight className="w-3 h-3 text-slate-400" />
+              </div>
+              <span className="font-bold text-[#071B33] dark:text-white mt-1">{act.label}</span>
+              <span className="text-[10px] text-slate-500">{act.sub}</span>
+            </Link>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px]">
+          {[
+            { stage: '1. Appointments', val: `${appointments.length} Total` },
+            { stage: '2. Consultations', val: `${upcomingAppointments.length} Active` },
+            { stage: '3. Diagnostic Labs', val: 'Synced PHR' },
+            { stage: '4. Prescriptions', val: `${mockPrescriptions.length} Active` },
+            { stage: '5. Follow-Up Care', val: 'Enabled' },
+          ].map((node) => (
+            <div key={node.stage} className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-[#020617] border border-slate-200/70 dark:border-slate-800">
+              <div className="font-bold text-[#0D9488] dark:text-[#22D3EE]">{node.stage}</div>
+              <div className="text-slate-600 dark:text-slate-300 font-semibold">{node.val}</div>
+            </div>
+          ))}
         </div>
       </div>
 

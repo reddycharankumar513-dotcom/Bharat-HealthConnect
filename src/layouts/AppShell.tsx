@@ -1,32 +1,54 @@
 import React, { useState } from 'react';
-import { Outlet } from 'react-router-dom';
+import { Link, Outlet, useLocation } from 'react-router-dom';
 import { Navbar } from '../components/common/Navbar';
 import { Sidebar } from '../components/common/Sidebar';
 import { ToastContainer } from '../components/common/ToastContainer';
 import { AIAssistantModal } from '../components/chat/AIAssistantModal';
 import { useApp } from '../context/AppContext';
 import { ROLE_LABELS } from '../types';
-import { PanelLeft, X } from 'lucide-react';
+import { ChevronRight, Command, PanelLeft, Sparkles, X } from 'lucide-react';
 
 export const AppShell: React.FC = () => {
-  const { currentRole } = useApp();
+  const { currentRole, setIsSearchOpen, isAuthenticated, authUser } = useApp();
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('bhc_sidebar_compact') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const location = useLocation();
+
+  const toggleCompact = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('bhc_sidebar_compact', String(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const segments = location.pathname.split('/').filter(Boolean);
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F4F8FC] dark:bg-[#071A2B] text-[#071A2B] dark:text-slate-100 transition-colors">
+    <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#020617] text-[#071B33] dark:text-[#F8FAFC] transition-colors">
       <Navbar />
 
-      {/* Mobile Portal Drawer Toggle Bar (prevents sidebar hiding or overlapping on <md viewports) */}
-      <div className="md:hidden bg-white dark:bg-[#0b2238] border-b border-slate-200 dark:border-slate-700/80 px-4 py-2 flex items-center justify-between gap-2 sticky top-16 z-30">
+      {/* Mobile Portal Drawer Toggle Bar */}
+      <div className="md:hidden bg-white dark:bg-[#071B33] border-b border-slate-200 dark:border-slate-800 px-4 py-2 flex items-center justify-between gap-2 sticky top-16 z-30">
         <button
           type="button"
           onClick={() => setMobileSidebarOpen(true)}
-          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#F4F8FC] dark:bg-[#071A2B] border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#071A2B] dark:text-white"
+          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#F8FAFC] dark:bg-[#020617] border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#071B33] dark:text-white"
         >
           <PanelLeft className="w-4 h-4 text-[#0D9488]" />
           <span>Hospital Wing Menu</span>
         </button>
-        <span className="text-[11px] font-bold text-[#0D9488] truncate">
+        <span className="text-[11px] font-bold text-[#0D9488] dark:text-[#22D3EE] truncate">
           {ROLE_LABELS[currentRole] || currentRole}
         </span>
       </div>
@@ -35,8 +57,8 @@ export const AppShell: React.FC = () => {
       {mobileSidebarOpen && (
         <div className="fixed inset-0 z-50 md:hidden flex">
           <div className="fixed inset-0 bg-slate-950/60" onClick={() => setMobileSidebarOpen(false)} />
-          <div className="relative z-10 w-72 max-w-[85vw] bg-white dark:bg-[#0b2238] h-full overflow-y-auto shadow-2xl flex flex-col">
-            <div className="p-3 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
+          <div className="relative z-10 w-72 max-w-[85vw] bg-white dark:bg-[#071B33] h-full overflow-y-auto shadow-2xl flex flex-col">
+            <div className="p-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
               <span className="text-xs font-extrabold uppercase tracking-wider text-[#0D9488]">Department Navigation</span>
               <button
                 type="button"
@@ -55,11 +77,58 @@ export const AppShell: React.FC = () => {
       )}
 
       <div className="flex-1 flex max-w-[1440px] w-full mx-auto min-w-0">
-        {/* Desktop Sticky Clinical Wing Sidebar */}
-        <Sidebar className="hidden md:flex md:sticky md:top-16 md:h-[calc(100vh-4rem)] overflow-y-auto shrink-0" />
+        {/* Desktop Collapsible Linear-Style Sidebar */}
+        <Sidebar
+          collapsed={sidebarCollapsed}
+          onToggleCollapse={toggleCompact}
+          className="hidden md:flex md:sticky md:top-16 md:h-[calc(100vh-4rem)] overflow-y-auto"
+        />
 
-        {/* Dynamic Route Content (min-w-0 strictly prevents wide tables/charts from colliding with sidebar) */}
+        {/* Dynamic Route Content */}
         <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 overflow-x-hidden">
+          {/* Linear Breadcrumb & Command Palette Bar */}
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200/80 dark:border-slate-800">
+            <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 min-w-0">
+              <Link to="/" className="hover:text-[#0D9488] font-medium">
+                Home
+              </Link>
+              {segments.map((seg, i) => (
+                <React.Fragment key={`${seg}-${i}`}>
+                  <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  <span
+                    className={`capitalize truncate ${
+                      i === segments.length - 1 ? 'font-bold text-[#071B33] dark:text-white' : ''
+                    }`}
+                  >
+                    {seg.replace(/-/g, ' ')}
+                  </span>
+                </React.Fragment>
+              ))}
+            </nav>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                {isAuthenticated ? `Verified: ${authUser?.fullName || ROLE_LABELS[currentRole]}` : 'Interactive Demo Scope'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setIsSearchOpen(true)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-[#071B33] border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-200 hover:border-[#0D9488] transition-colors"
+              >
+                <Command className="w-3 h-3 text-[#0D9488]" />
+                <span>Palette</span>
+                <kbd className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px]">Ctrl K</kbd>
+              </button>
+              <Link
+                to="/experience"
+                className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#CCFBF1]/70 dark:bg-teal-950/60 text-[#0D9488] dark:text-[#22D3EE] text-[11px] font-bold hover:opacity-90"
+              >
+                <Sparkles className="w-3 h-3" />
+                <span>Demo Tour</span>
+              </Link>
+            </div>
+          </div>
+
           <div className="max-w-full space-y-6">
             <Outlet />
           </div>

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AppProvider } from './context/AppContext';
 
@@ -6,10 +6,13 @@ import { AppProvider } from './context/AppContext';
 import { PublicShell } from './layouts/PublicShell';
 import { AppShell } from './layouts/AppShell';
 
-// Public & Auth Pages
+// Public & Auth Pages (ExperienceDemoPage lazy-loaded for optimal initial bundle size)
 import { LandingPage } from './pages/public/LandingPage';
 import { RoleSelectorPage } from './pages/public/RoleSelectorPage';
 import { EmergencyPage } from './pages/public/EmergencyPage';
+const ExperienceDemoPage = lazy(() =>
+  import('./pages/public/ExperienceDemoPage').then((m) => ({ default: m.ExperienceDemoPage }))
+);
 import { LoginPage } from './pages/auth/LoginPage';
 import { RegisterPage } from './pages/auth/RegisterPage';
 import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage';
@@ -50,7 +53,9 @@ import { HospitalDepartmentPage } from './pages/hospital/HospitalDepartmentPage'
 import { HospitalStaffPage } from './pages/hospital/HospitalStaffPage';
 import { HospitalComplaintsPage } from './pages/hospital/HospitalComplaintsPage';
 import { HospitalStaffDashboard } from './pages/staff/HospitalStaffDashboard';
-import { HospitalBedDashboard } from './pages/hospital/HospitalBedDashboard';
+const HospitalBedDashboard = lazy(() =>
+  import('./pages/hospital/HospitalBedDashboard').then((m) => ({ default: m.HospitalBedDashboard }))
+);
 import { HospitalWardsPage } from './pages/hospital/HospitalWardsPage';
 import { HospitalAdmissionsPage } from './pages/hospital/HospitalAdmissionsPage';
 import { HospitalCleaningPage } from './pages/hospital/HospitalCleaningPage';
@@ -75,12 +80,20 @@ import { CentralAdminDashboard } from './pages/admin/CentralAdminDashboard';
 import { AdminProviderVerificationPage } from './pages/admin/AdminProviderVerificationPage';
 import { AdminAuditLogsPage } from './pages/admin/AdminAuditLogsPage';
 import { AdminDisputesPage } from './pages/admin/AdminDisputesPage';
-import { FinancialManagementDashboard } from './pages/admin/FinancialManagementDashboard';
+const FinancialManagementDashboard = lazy(() =>
+  import('./pages/admin/FinancialManagementDashboard').then((m) => ({
+    default: m.FinancialManagementDashboard,
+  }))
+);
 import { ApiIntegrationsPage } from './pages/admin/ApiIntegrationsPage';
 
 // Notifications
 import { NotificationCenterPage } from './pages/notifications/NotificationCenterPage';
-import { MultiAgentAssistantPage } from './pages/ai/MultiAgentAssistantPage';
+const MultiAgentAssistantPage = lazy(() =>
+  import('./pages/ai/MultiAgentAssistantPage').then((m) => ({
+    default: m.MultiAgentAssistantPage,
+  }))
+);
 import { ProtectedRoute } from './components/common/ProtectedRoute';
 
 // Phase 1 Extended Role Portals
@@ -109,10 +122,18 @@ export const App: React.FC = () => {
       <BrowserRouter>
         <GlobalSosWidget />
         <GlobalSearchModal />
+        <Suspense
+          fallback={
+            <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] dark:bg-[#020617] text-xs font-semibold text-[#0D9488]">
+              Loading Bharat HealthConnect Workspace...
+            </div>
+          }
+        >
         <Routes>
           {/* Public Views */}
           <Route element={<PublicShell />}>
             <Route path="/" element={<LandingPage />} />
+            <Route path="/experience" element={<ExperienceDemoPage />} />
             <Route path="/roles" element={<RoleSelectorPage />} />
             <Route path="/emergency" element={<EmergencyPage />} />
             <Route path="/emergency/track/:sosRef" element={<LiveEmergencyTrackerPage />} />
@@ -239,6 +260,7 @@ export const App: React.FC = () => {
           {/* Catch-all route */}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </Suspense>
       </BrowserRouter>
     </AppProvider>
   );

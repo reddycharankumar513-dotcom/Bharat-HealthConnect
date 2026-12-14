@@ -148,15 +148,19 @@ export const Navbar: React.FC = () => {
 
           {/* Right: Crisp Single-Line Action Controls */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {/* Global Search (Ctrl+K) */}
+            {/* Command Palette Pill (Ctrl+K / Cmd+K) */}
             <button
               type="button"
               onClick={() => setIsSearchOpen(true)}
-              aria-label="Global Dashboard Search (Ctrl+K)"
-              title="Search 28 Dashboards (Ctrl+K)"
-              className="p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-colors shrink-0"
+              aria-label="Open Command Palette (Ctrl+K)"
+              title="Command Palette & Dashboard Search (Ctrl+K)"
+              className="inline-flex items-center gap-2 px-2.5 py-1.5 text-slate-600 dark:text-slate-200 hover:text-slate-900 bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200/80 border border-slate-200/80 dark:border-slate-700 rounded-xl transition-colors shrink-0 text-xs font-medium"
             >
-              <Search className="w-4 h-4" />
+              <Search className="w-3.5 h-3.5 text-[#0D9488]" />
+              <span className="hidden xl:inline text-[11px]">Search...</span>
+              <kbd className="hidden md:inline-block px-1.5 py-0.5 rounded bg-white dark:bg-[#020617] text-[10px] font-bold text-slate-500 border border-slate-200 dark:border-slate-700">
+                ⌘K
+              </kbd>
             </button>
 
             {/* Dark Mode & Reduced Motion Quick Toggles */}

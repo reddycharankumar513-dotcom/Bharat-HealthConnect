@@ -29,7 +29,12 @@ import {
   Siren,
   Droplets,
   ClipboardList,
-  KeyRound
+  KeyRound,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Sun,
+  Moon,
+  Sparkles as EvaluatorIcon
 } from 'lucide-react';
 
 interface NavItem {
@@ -41,10 +46,12 @@ interface NavItem {
 
 interface SidebarProps {
   className?: string;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({ className = '' }) => {
-  const { currentRole, notifications, appointments, purchaseOrders, diagnosticBookings, verificationRequests } = useApp();
+export const Sidebar: React.FC<SidebarProps> = ({ className = '', collapsed = false, onToggleCollapse }) => {
+  const { currentRole, notifications, appointments, purchaseOrders, diagnosticBookings, verificationRequests, darkMode, toggleDarkMode } = useApp();
 
   const unreadNotifs = notifications.filter(n => !n.read).length;
   const scheduledApts = appointments.filter(a => a.status === 'Scheduled').length;
@@ -192,47 +199,80 @@ export const Sidebar: React.FC<SidebarProps> = ({ className = '' }) => {
   const currentNav = roleNavItems[currentRole] || roleNavItems.patient;
 
   return (
-    <aside className={`w-64 bg-white dark:bg-[#0b2238] border-r border-slate-200/90 dark:border-slate-700/80 flex flex-col justify-between p-4 flex-shrink-0 ${className}`}>
-      <div className="space-y-5 min-w-0">
-        {/* Clinical Wing Role Card */}
-        <div className="p-3.5 bg-gradient-to-br from-[#F4F8FC] to-teal-50/70 dark:from-[#071A2B] dark:to-[#0E2942] rounded-2xl border border-slate-200/80 dark:border-slate-700">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#0D9488] to-[#2563EB] text-white flex items-center justify-center font-extrabold text-sm shadow-xs shrink-0">
-              {currentRole[0].toUpperCase()}
+    <aside
+      className={`${
+        collapsed ? 'w-[72px] px-2.5' : 'w-[248px] px-3.5'
+      } py-4 bg-white dark:bg-[#071B33] border-r border-slate-200/90 dark:border-slate-800 flex flex-col justify-between flex-shrink-0 transition-[width] duration-200 ${className}`}
+    >
+      <div className="space-y-4 min-w-0">
+        {/* Clinical Wing Role Card & Collapse Toggle */}
+        <div className="p-2.5 bg-gradient-to-br from-[#F8FAFC] to-[#CCFBF1]/45 dark:from-[#020617] dark:to-[#0E2942] rounded-2xl border border-slate-200/80 dark:border-slate-700/80">
+          <div className={`flex items-center ${collapsed ? 'justify-center' : 'justify-between gap-2'} min-w-0`}>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#0D9488] to-[#2563EB] text-white flex items-center justify-center font-extrabold text-xs shadow-xs shrink-0">
+                {currentRole[0].toUpperCase()}
+              </div>
+              {!collapsed && (
+                <div className="min-w-0 flex-1">
+                  <span className="text-[10px] uppercase font-bold text-[#0D9488] dark:text-[#22D3EE] tracking-wider block">
+                    Clinical Wing
+                  </span>
+                  <p className="text-xs font-bold text-[#071B33] dark:text-white truncate">
+                    {ROLE_LABELS[currentRole] || currentRole}
+                  </p>
+                </div>
+              )}
             </div>
-            <div className="min-w-0 flex-1">
-              <span className="text-[10px] uppercase font-bold text-[#0D9488] dark:text-[#22D3EE] tracking-wider block">
-                Clinical Wing
-              </span>
-              <p className="text-sm font-bold text-[#071A2B] dark:text-white truncate">
-                {ROLE_LABELS[currentRole] || currentRole}
-              </p>
-            </div>
+            {onToggleCollapse && !collapsed && (
+              <button
+                type="button"
+                onClick={onToggleCollapse}
+                aria-label="Collapse Sidebar"
+                title="Collapse sidebar"
+                className="p-1 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-white/80 dark:hover:bg-slate-800 transition-colors shrink-0"
+              >
+                <PanelLeftClose className="w-4 h-4" />
+              </button>
+            )}
           </div>
+          {onToggleCollapse && collapsed && (
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              aria-label="Expand Sidebar"
+              title="Expand sidebar"
+              className="mt-2 w-full flex justify-center p-1 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-white/70 dark:hover:bg-slate-800"
+            >
+              <PanelLeftOpen className="w-4 h-4" />
+            </button>
+          )}
         </div>
 
         {/* Navigation Links */}
-        <nav className="space-y-1 min-w-0">
-          <div className="px-3 pb-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-            Department Directory
-          </div>
-          {currentNav.map(item => (
+        <nav className="space-y-1 min-w-0" aria-label="Department Navigation">
+          {!collapsed && (
+            <div className="px-2.5 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+              Workspace Modules
+            </div>
+          )}
+          {currentNav.map((item) => (
             <NavLink
-              key={item.path}
+              key={`${item.path}-${item.label}`}
               to={item.path}
+              title={collapsed ? item.label : undefined}
               className={({ isActive }) =>
-                `flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all min-w-0 ${
+                `flex items-center ${collapsed ? 'justify-center px-2' : 'justify-between px-3'} gap-2 py-2 rounded-xl text-xs font-semibold transition-all min-w-0 ${
                   isActive
-                    ? 'bg-teal-50 dark:bg-teal-900/40 text-[#0D9488] dark:text-[#22D3EE] font-bold border border-teal-200/70 dark:border-teal-700/60 shadow-2xs'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60 hover:text-[#071A2B] dark:hover:text-white'
+                    ? 'bg-[#CCFBF1]/70 dark:bg-teal-900/45 text-[#0D9488] dark:text-[#22D3EE] font-bold border border-[#0D9488]/30 shadow-2xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 hover:text-[#071B33] dark:hover:text-white'
                 }`
               }
             >
-              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <div className="flex items-center gap-2.5 min-w-0">
                 <span className="shrink-0 opacity-85">{item.icon}</span>
-                <span className="truncate">{item.label}</span>
+                {!collapsed && <span className="truncate">{item.label}</span>}
               </div>
-              {item.count !== undefined && item.count > 0 && (
+              {!collapsed && item.count !== undefined && item.count > 0 && (
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#0D9488] text-white shrink-0">
                   {item.count}
                 </span>
@@ -242,36 +282,68 @@ export const Sidebar: React.FC<SidebarProps> = ({ className = '' }) => {
         </nav>
       </div>
 
-      {/* Footer Support Info */}
-      <div className="pt-4 border-t border-slate-100 space-y-2">
+      {/* Footer Support Info & Theme Controls */}
+      <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2">
+        <NavLink
+          to="/experience"
+          title={collapsed ? 'Evaluator Demo' : undefined}
+          className={({ isActive }) =>
+            `flex items-center ${collapsed ? 'justify-center px-2' : 'justify-between px-3'} py-2 rounded-xl text-xs font-semibold transition-colors ${
+              isActive
+                ? 'bg-cyan-50 dark:bg-cyan-950/40 text-[#0D9488] dark:text-[#22D3EE] font-bold'
+                : 'text-slate-500 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`
+          }
+        >
+          <div className="flex items-center gap-2">
+            <EvaluatorIcon className="w-4 h-4 text-[#0D9488] dark:text-[#22D3EE]" />
+            {!collapsed && <span>Evaluator Demo</span>}
+          </div>
+        </NavLink>
+
         <NavLink
           to="/notifications"
+          title={collapsed ? 'Alerts & Notices' : undefined}
           className={({ isActive }) =>
-            `flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors ${
-              isActive ? 'bg-slate-100 text-slate-900 font-bold' : 'text-slate-500 hover:bg-slate-50'
+            `flex items-center ${collapsed ? 'justify-center px-2' : 'justify-between px-3'} py-2 rounded-xl text-xs font-semibold transition-colors ${
+              isActive ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-bold' : 'text-slate-500 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
             }`
           }
         >
           <div className="flex items-center gap-2">
             <Bell className="w-4 h-4" />
-            <span>Alerts & Notices</span>
+            {!collapsed && <span>Alerts &amp; Notices</span>}
           </div>
-          {unreadNotifs > 0 && (
-            <span className="w-5 h-5 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">
+          {!collapsed && unreadNotifs > 0 && (
+            <span className="w-5 h-5 rounded-full bg-[#DC2626] text-white text-[10px] font-bold flex items-center justify-center">
               {unreadNotifs}
             </span>
           )}
         </NavLink>
 
-        <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200/80 text-[11px] text-slate-500 space-y-1">
-          <div className="flex items-center gap-1 font-bold text-slate-700">
-            <HeartPulse className="w-3.5 h-3.5 text-teal-600" />
-            <span>ABDM Connected</span>
+        <button
+          type="button"
+          onClick={toggleDarkMode}
+          title={darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+          className={`w-full flex items-center ${collapsed ? 'justify-center px-2' : 'justify-between px-3'} py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors`}
+        >
+          <div className="flex items-center gap-2">
+            {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+            {!collapsed && <span>{darkMode ? 'Light Clinical Theme' : 'Dark Clinical Theme'}</span>}
           </div>
-          <p className="text-[10px] text-slate-400">
-            One Nation. One Connected Healthcare Ecosystem.
-          </p>
-        </div>
+        </button>
+
+        {!collapsed && (
+          <div className="p-3 bg-slate-50 dark:bg-[#020617] rounded-2xl border border-slate-200/80 dark:border-slate-800 text-[11px] text-slate-500 space-y-1">
+            <div className="flex items-center gap-1 font-bold text-[#071B33] dark:text-white">
+              <HeartPulse className="w-3.5 h-3.5 text-[#0D9488]" />
+              <span>Team HEALTH SYNC</span>
+            </div>
+            <p className="text-[10px] text-slate-400">
+              One Nation. One Connected Healthcare Ecosystem.
+            </p>
+          </div>
+        )}
       </div>
     </aside>
   );

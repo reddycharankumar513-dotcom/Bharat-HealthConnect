@@ -9,19 +9,29 @@ export default {
     extend: {
       colors: {
         navy: {
-          DEFAULT: '#071A2B',
-          900: '#071A2B',
+          DEFAULT: '#071B33',
+          950: '#020617',
+          900: '#071B33',
           800: '#0E2942',
           700: '#163B5C',
         },
+        midnight: '#020617',
         brandblue: {
           DEFAULT: '#2563EB',
           600: '#2563EB',
           700: '#1D4ED8',
         },
         cyanaccent: '#22D3EE',
+        clinicalwhite: '#F8FAFC',
+        softmint: '#CCFBF1',
         emergency: '#DC2626',
-        surface: '#F4F8FC',
+        status: {
+          success: '#16A34A',
+          warning: '#D97706',
+          critical: '#DC2626',
+          info: '#2563EB',
+        },
+        surface: '#F8FAFC',
         teal: {
           50: '#f0fdfa',
           100: '#ccfbf1',
@@ -59,8 +69,8 @@ export default {
         }
       },
       fontFamily: {
-        sans: ['Inter', 'Plus Jakarta Sans', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
-        display: ['Plus Jakarta Sans', 'Inter', 'system-ui', 'sans-serif'],
+        sans: ['Inter', 'Noto Sans Devanagari', 'Noto Sans Telugu', 'Noto Sans Tamil', 'Noto Sans Kannada', 'Plus Jakarta Sans', 'system-ui', '-apple-system', 'sans-serif'],
+        display: ['Plus Jakarta Sans', 'Inter', 'Noto Sans Devanagari', 'Noto Sans Telugu', 'system-ui', 'sans-serif'],
       },
       boxShadow: {
         'subtle': '0 1px 3px 0 rgba(7, 26, 43, 0.05), 0 1px 2px 0 rgba(7, 26, 43, 0.03)',

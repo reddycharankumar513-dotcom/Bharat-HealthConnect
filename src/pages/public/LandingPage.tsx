@@ -1,653 +1,700 @@
-import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { motion } from 'framer-motion';
+import gsap from 'gsap';
+import {
+  Activity,
+  ArrowRight,
+  Bot,
+  Building2,
+  Calendar,
+  CheckCircle2,
+  FileText,
+  FlaskConical,
+  HeartPulse,
+  Hospital,
+  Lock,
+  MapPin,
+  Mic,
+  PhoneCall,
+  Pill,
+  ScanEye,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Stethoscope,
+  Users,
+} from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { mockHospitals } from '../../data/mockHospitals';
-import { mockDoctors } from '../../data/mockDoctors';
-import { mockDiagnosticTests } from '../../data/mockLabTests';
-import { TiltCard3D } from '../../components/common/TiltCard3D';
-import { BioInnovation3DCanvas } from '../../components/3d/BioInnovation3DCanvas';
-import { 
-  Search, 
-  MapPin, 
-  Building2, 
-  Stethoscope, 
-  Pill, 
-  FlaskConical, 
-  ShieldCheck, 
-  ArrowRight, 
-  PhoneCall, 
-  Star, 
-  Calendar, 
-  CheckCircle2, 
-  Clock, 
-  Heart, 
-  Shield, 
-  Lock, 
-  Sparkles,
-  Zap,
-  Activity,
-  HeartPulse,
-  Layers,
-  Cpu,
-  Eye
-} from 'lucide-react';
+import { api } from '../../services/api';
+
+const ConnectedEcosystem3DCanvas = lazy(() =>
+  import('../../components/3d/ConnectedEcosystem3DCanvas').then((m) => ({
+    default: m.ConnectedEcosystem3DCanvas,
+  }))
+);
+
+const VoiceOrb3DCanvas = lazy(() =>
+  import('../../components/3d/VoiceOrb3DCanvas').then((m) => ({
+    default: m.VoiceOrb3DCanvas,
+  }))
+);
+
+const BENTO_FEATURES = [
+  {
+    id: 'voice-ai',
+    title: 'Multilingual AI Health Assistant',
+    tag: 'Live Gemini + Multi-Provider',
+    desc: 'Voice and text symptom guidance across English, Hindi, Telugu, Tamil, and Kannada with safety triage escalation.',
+    path: '/assistant',
+    span: 'lg:col-span-2',
+    icon: <Mic className="w-5 h-5 text-[#22D3EE]" />,
+    visual: 'Orb + Waveform • EN / HI / TE / TA / KN',
+  },
+  {
+    id: 'hospitals',
+    title: 'Hospital Discovery & Booking',
+    tag: 'Google Maps + Real API',
+    desc: 'Filter participating hospitals by department and location, then schedule consultations directly.',
+    path: '/hospitals',
+    span: '',
+    icon: <MapPin className="w-5 h-5 text-[#0D9488]" />,
+    visual: 'Geo Search • Specialty Filters',
+  },
+  {
+    id: 'ops',
+    title: 'Intelligent Hospital Management',
+    tag: 'OPD • IPD • 3D Bed Grid',
+    desc: 'Manage wards, ICU occupancy, operation theatres, smart queues, and housekeeping release gates.',
+    path: '/hospital',
+    span: '',
+    icon: <Hospital className="w-5 h-5 text-[#2563EB]" />,
+    visual: 'Bed Transactions & Smart Queues',
+  },
+  {
+    id: 'vision',
+    title: 'Medical Computer Vision',
+    tag: 'Clinician Review Gated',
+    desc: 'Image quality validation and structured clinician review workflow — never replacing qualified diagnosis.',
+    path: '/vision',
+    span: '',
+    icon: <ScanEye className="w-5 h-5 text-[#22D3EE]" />,
+    visual: 'Quality Gate + Zoom Viewer',
+  },
+  {
+    id: 'pharmacy',
+    title: 'Smart Pharmacy Automation',
+    tag: 'QR Stock Ledger',
+    desc: 'Batch expiry verification, atomic counter deduction, and unified participating pharmacy ordering.',
+    path: '/pharmacy',
+    span: '',
+    icon: <Pill className="w-5 h-5 text-[#16A34A]" />,
+    visual: 'QR Counter • Zero Negative Stock',
+  },
+  {
+    id: 'diagnostics',
+    title: 'Digital Diagnostic Reports',
+    tag: 'Private Storage',
+    desc: 'Track sample collection through analyte verification and authenticated PDF report publishing.',
+    path: '/laboratory',
+    span: '',
+    icon: <FlaskConical className="w-5 h-5 text-[#D97706]" />,
+    visual: 'Booked → Sample → Verified PDF',
+  },
+  {
+    id: 'phr',
+    title: 'Patient Health Records',
+    tag: 'ABHA Consent Linked',
+    desc: 'Unified clinical timeline linking prescriptions, test history, admissions, and caregiver consent controls.',
+    path: '/patient/records',
+    span: '',
+    icon: <FileText className="w-5 h-5 text-[#0D9488]" />,
+    visual: 'Longitudinal EHR Timeline',
+  },
+  {
+    id: 'multi-agent',
+    title: 'Healthcare Multi-Agent Assistant',
+    tag: '26 Agent Responsibilities',
+    desc: 'Controlled orchestration across symptom, appointment, pharmacy, lab, and operations agents with human approvals.',
+    path: '/assistant',
+    span: 'lg:col-span-2',
+    icon: <Bot className="w-5 h-5 text-[#2563EB]" />,
+    visual: 'Schema-Validated Tool Calls + Approval Cards',
+  },
+];
+
+const PATIENT_JOURNEY = [
+  { step: '01', title: 'Patient Registration', module: 'Firebase Auth + ABHA Profile', detail: 'Citizen verifies identity cleanly without privileged role self-assignment.' },
+  { step: '02', title: 'AI Symptom Assistance', module: 'HealthConnect AI', detail: 'Collects symptoms, duration, and red flags with preliminary next-step guidance.' },
+  { step: '03', title: 'Hospital Selection', module: 'Discovery & Maps', detail: 'Filters nearby participating hospitals by required specialty and department.' },
+  { step: '04', title: 'Appointment Booking', module: 'Atomic Slot Locking', detail: 'Prevents double booking while reserving the selected clinician slot.' },
+  { step: '05', title: 'Digital Queue', module: 'Smart Token Board', detail: 'Live token progression for OPD consultation, diagnostics, and pharmacy.' },
+  { step: '06', title: 'Doctor Consultation', module: 'Three-Panel Console', detail: 'Clinician reviews history, approves notes, and issues signed digital prescriptions.' },
+  { step: '07', title: 'Diagnostics', module: 'NABL Lab Workflow', detail: 'Sample collection, analyzer tracking, and private clinician-approved PDF reports.' },
+  { step: '08', title: 'Pharmacy', module: 'QR Inventory Ledger', detail: 'Verified prescription fulfilment with batch expiry check and stock deduction.' },
+  { step: '09', title: 'Follow-Up', module: 'Care Continuity', detail: 'Scheduled reminders, home care options, and updated longitudinal health records.' },
+];
 
 export const LandingPage: React.FC = () => {
-  const { setRole, setIsAiModalOpen } = useApp();
-  const navigate = useNavigate();
+  const { reducedMotion } = useApp();
+  const [activeJourneyIdx, setActiveJourneyIdx] = useState(0);
+  const [aiPreviewState, setAiPreviewState] = useState<'idle' | 'listening' | 'processing' | 'speaking'>('idle');
+  const [hospitalSearch, setHospitalSearch] = useState('');
+  const [deptFilter, setDeptFilter] = useState('All');
+  const [liveFacilities, setLiveFacilities] = useState<any[]>([]);
+  const heroRef = useRef<HTMLDivElement>(null);
 
-  const [searchCategory, setSearchCategory] = useState<'all' | 'doctors' | 'hospitals' | 'medicines' | 'diagnostics' | 'symptoms'>('all');
-  const [query, setQuery] = useState('');
-  const [city, setCity] = useState('All India');
+  useEffect(() => {
+    if (reducedMotion || !heroRef.current) return;
+    const ctx = gsap.context(() => {
+      gsap.from('.hero-stagger', {
+        y: 22,
+        opacity: 0,
+        duration: 0.65,
+        stagger: 0.1,
+        ease: 'power2.out',
+        clearProps: 'transform,opacity',
+      });
+    }, heroRef);
+    return () => ctx.revert();
+  }, [reducedMotion]);
 
-  const specialties = [
-    { name: 'Cardiology', count: '48+ Specialists', icon: '❤️' },
-    { name: 'Neurology', count: '32+ Specialists', icon: '🧠' },
-    { name: 'Pediatrics', count: '64+ Specialists', icon: '👶' },
-    { name: 'Orthopedics', count: '40+ Specialists', icon: '🦴' },
-    { name: 'Endocrinology', count: '28+ Specialists', icon: '🩸' },
-    { name: 'Oncology', count: '35+ Specialists', icon: '🎗️' },
-  ];
+  useEffect(() => {
+    api
+      .get('/hospital/discover-nearby?lat=17.4241&lng=78.4125&type=HOSPITAL')
+      .then((res: any) => {
+        if (res.success && Array.isArray(res.facilities)) {
+          setLiveFacilities(res.facilities.slice(0, 6));
+        }
+      })
+      .catch(() => {
+        // Fallback smoothly to local curated hospital showcase
+      });
+  }, []);
 
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (searchCategory === 'symptoms') {
-      navigate(query.trim() ? `/doctors?symptom=${encodeURIComponent(query.trim())}` : '/doctors');
-    } else if (searchCategory === 'doctors') {
-      navigate(query.trim() ? `/doctors?symptom=${encodeURIComponent(query.trim())}` : '/doctors');
-    } else if (searchCategory === 'hospitals') {
-      navigate('/hospitals');
-    } else if (searchCategory === 'medicines') {
-      navigate('/pharmacy/inventory');
-    } else if (searchCategory === 'diagnostics') {
-      navigate('/laboratory/catalog');
-    } else {
-      if (query.trim()) {
-        navigate(`/doctors?symptom=${encodeURIComponent(query.trim())}`);
-      } else {
-        navigate('/hospitals');
-      }
-    }
-  };
+  const displayedHospitals = (liveFacilities.length > 0 ? liveFacilities : mockHospitals).filter((h: any) => {
+    const q = hospitalSearch.trim().toLowerCase();
+    const nameMatch = !q || (h.name || '').toLowerCase().includes(q) || (h.city || '').toLowerCase().includes(q);
+    const deptMatch =
+      deptFilter === 'All' ||
+      (Array.isArray(h.specialties) && h.specialties.some((s: string) => s.toLowerCase().includes(deptFilter.toLowerCase()))) ||
+      (h.type || '').toLowerCase().includes(deptFilter.toLowerCase());
+    return nameMatch && deptMatch;
+  });
 
   return (
-    <div className="space-y-16 pb-16">
-      {/* 3D Bio-Innovation Hero Section */}
-      <section className="relative overflow-hidden bg-gradient-to-b from-teal-50/70 via-white to-slate-50 pt-8 pb-16 border-b border-slate-200/60 perspective-1000">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-            
-            {/* Left Column: Headlines, Unified Search & 3D Badges */}
-            <div className="lg:col-span-7 space-y-6 text-left">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-teal-100/80 text-teal-900 text-xs font-semibold tracking-wide border border-teal-200 shadow-xs">
-                <Sparkles className="w-3.5 h-3.5 text-teal-600 animate-spin" style={{ animationDuration: '6s' }} />
-                <span>Ayushman Bharat Digital Ecosystem (ABDM Ready)</span>
+    <div className="overflow-x-hidden">
+      {/* SECTION 2: FULL-VIEWPORT CINEMATIC HERO */}
+      <section
+        id="hero"
+        ref={heroRef}
+        className="relative min-h-screen pt-24 pb-16 flex items-center bg-gradient-to-br from-[#020617] via-[#071B33] to-[#0a2d47] text-white"
+      >
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_25%_20%,rgba(13,148,136,0.22),transparent_45%),radial-gradient(circle_at_80%_75%,rgba(34,211,238,0.14),transparent_45%)]"
+        />
+
+        <div className="relative z-10 max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-10">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+            <div className="lg:col-span-6 space-y-6">
+              <div className="hero-stagger inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#0D9488]/20 border border-[#22D3EE]/35 text-[#CCFBF1] text-[11px] font-bold tracking-[0.14em] uppercase">
+                <Sparkles className="w-3.5 h-3.5 text-[#22D3EE]" />
+                <span>AI-POWERED CONNECTED HEALTHCARE</span>
               </div>
 
-              <h1 className="text-3xl sm:text-5xl font-extrabold text-slate-900 tracking-tight leading-tight">
-                One Nation. <br />
-                <span className="text-teal-600 bg-clip-text text-transparent bg-gradient-to-r from-teal-600 to-sky-600">
-                  One Connected Healthcare
-                </span> Ecosystem.
+              <h1 className="hero-stagger font-display font-extrabold tracking-tight leading-[1.03] text-[38px] sm:text-[54px] lg:text-[68px] xl:text-[74px] text-white">
+                One Nation.{' '}
+                <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#22D3EE] via-[#CCFBF1] to-[#0D9488]">
+                  One Connected Healthcare Ecosystem.
+                </span>
               </h1>
 
-              <p className="text-sm sm:text-base text-slate-600 leading-relaxed max-w-xl">
-                Seamlessly discover top verified doctors, NABH hospitals, accredited diagnostic laboratories, and neighborhood pharmacies across India. Empowered by ABHA health IDs & 3D digital telemetry.
+              <p className="hero-stagger text-sm sm:text-lg text-slate-300 leading-relaxed max-w-2xl">
+                Connecting patients, doctors, hospitals, pharmacies and diagnostic centres through intelligent technology.
               </p>
 
-              {/* Universal Healthcare Search Bar */}
-              <div className="bg-white rounded-2xl shadow-3d-card border border-slate-200/90 p-2 sm:p-3 transform-style-3d hover:shadow-3d-float transition-all duration-300">
-                {/* Search Type Tabs */}
-                <div className="flex items-center gap-1 pb-3 mb-2 border-b border-slate-100 overflow-x-auto">
-                  {[
-                    { id: 'all', label: 'All Services' },
-                    { id: 'symptoms', label: 'By Symptoms', icon: <HeartPulse className="w-3.5 h-3.5 text-rose-500" /> },
-                    { id: 'doctors', label: 'Doctors', icon: <Stethoscope className="w-3.5 h-3.5" /> },
-                    { id: 'hospitals', label: 'Hospitals', icon: <Building2 className="w-3.5 h-3.5" /> },
-                    { id: 'diagnostics', label: 'Diagnostic Tests', icon: <FlaskConical className="w-3.5 h-3.5" /> },
-                    { id: 'medicines', label: 'Medicines', icon: <Pill className="w-3.5 h-3.5" /> },
-                  ].map(tab => (
-                    <button
-                      key={tab.id}
-                      onClick={() => setSearchCategory(tab.id as any)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all whitespace-nowrap ${
-                        searchCategory === tab.id
-                          ? 'bg-teal-600 text-white shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-                      }`}
-                    >
-                      {tab.icon}
-                      <span>{tab.label}</span>
-                    </button>
-                  ))}
-                </div>
-
-                {/* Search Inputs */}
-                <form onSubmit={handleSearchSubmit} className="grid grid-cols-1 md:grid-cols-12 gap-2">
-                  <div className="md:col-span-6 relative flex items-center">
-                    <Search className="w-4 h-4 text-slate-400 absolute left-3" />
-                    <input
-                      type="text"
-                      value={query}
-                      onChange={e => setQuery(e.target.value)}
-                      placeholder={
-                        searchCategory === 'symptoms'
-                          ? 'Describe symptoms (e.g. chest pain, high sugar, knee pain)...'
-                          : 'Specialty, Doctor name, Hospital, or Test...'
-                      }
-                      className="w-full pl-9 pr-3 py-2.5 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-teal-500 focus:bg-white transition-all"
-                    />
-                  </div>
-
-                  <div className="md:col-span-3 relative flex items-center">
-                    <MapPin className="w-4 h-4 text-slate-400 absolute left-3" />
-                    <select
-                      value={city}
-                      onChange={e => setCity(e.target.value)}
-                      className="w-full pl-9 pr-7 py-2.5 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-teal-500 focus:bg-white appearance-none cursor-pointer text-slate-700"
-                    >
-                      <option>All India</option>
-                      <option>Hyderabad</option>
-                      <option>Bengaluru</option>
-                      <option>Delhi NCR</option>
-                      <option>Chennai</option>
-                      <option>Mumbai</option>
-                      <option>Visakhapatnam</option>
-                    </select>
-                  </div>
-
-                  <div className="md:col-span-3">
-                    <button
-                      type="submit"
-                      className="w-full py-2.5 px-4 bg-teal-600 text-white font-semibold rounded-xl text-xs sm:text-sm btn-3d-primary flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <span>{searchCategory === 'symptoms' ? 'Match Specialists' : 'Search Providers'}</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
-                  </div>
-                </form>
+              <div className="hero-stagger flex flex-wrap items-center gap-3.5 pt-2">
+                <Link
+                  to="/experience"
+                  className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-[#0D9488] hover:bg-[#0F766E] text-white font-bold text-sm shadow-lg shadow-teal-900/40 transition-all"
+                >
+                  <span>Experience Live Demo</span>
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
+                <a
+                  href="#ecosystem"
+                  className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-white/10 hover:bg-white/20 text-white border border-white/20 font-semibold text-sm backdrop-blur-md transition-all"
+                >
+                  <span>Explore Our Ecosystem</span>
+                </a>
               </div>
 
-              {/* Symptom Quick Match Chips */}
-              <div className="flex flex-wrap items-center gap-1.5 text-xs pt-1">
-                <span className="font-bold text-slate-600 flex items-center gap-1 text-[11px] uppercase tracking-wider mr-1">
-                  <HeartPulse className="w-3.5 h-3.5 text-rose-500" />
-                  Quick Symptoms:
+              <div className="hero-stagger pt-4 flex flex-wrap items-center gap-4 text-xs text-slate-300">
+                <span className="inline-flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 text-[#22D3EE]" /> 28 Role Portals
                 </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-[#0D9488]" /> Consent &amp; RBAC Protected
+                </span>
+                <Link to="/emergency" className="inline-flex items-center gap-1.5 text-rose-300 hover:text-rose-200 font-semibold">
+                  <PhoneCall className="w-4 h-4" /> Public Emergency SOS (112/108)
+                </Link>
+              </div>
+            </div>
+
+            <div className="lg:col-span-6">
+              <Suspense
+                fallback={
+                  <div className="h-[430px] rounded-[24px] bg-[#071B33] border border-white/10 flex items-center justify-center text-xs text-slate-300">
+                    Loading Interactive 3D Ecosystem...
+                  </div>
+                }
+              >
+                <ConnectedEcosystem3DCanvas />
+              </Suspense>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* SECTION 3: HEALTHCARE PROBLEM & SOLUTION */}
+      <section className="py-20 bg-white dark:bg-[#071B33] border-b border-slate-200/80 dark:border-slate-800">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 space-y-12">
+          <div className="max-w-3xl space-y-3">
+            <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#0D9488]">
+              From Fragmented Silos to Connected Continuity
+            </span>
+            <h2 className="font-display text-2xl sm:text-4xl font-extrabold text-[#071B33] dark:text-white tracking-tight">
+              Replacing disconnected clinical paperwork with one verified network.
+            </h2>
+            <p className="text-sm text-[#64748B] dark:text-slate-300 leading-relaxed">
+              Every diagnostic order, queue token, bed state, and prescription stays synchronized across participating departments without manual re-entry.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+            <div className="rounded-2xl border border-rose-200/80 dark:border-rose-900/40 bg-rose-50/40 dark:bg-rose-950/15 p-6 space-y-4">
+              <div className="text-xs font-extrabold uppercase tracking-wider text-[#DC2626]">Fragmented Healthcare Challenges</div>
+              <div className="space-y-2.5">
                 {[
-                  { label: 'Chest Pain', query: 'Chest Pain' },
-                  { label: 'Fever & Chills', query: 'Fever & Chills' },
-                  { label: 'Severe Headache', query: 'Severe Headache' },
-                  { label: 'Knee Pain', query: 'Knee Pain' },
-                  { label: 'High Sugar', query: 'High Blood Sugar' },
-                  { label: 'Child Cough', query: 'Child Cough' },
-                ].map(s => (
-                  <Link
-                    key={s.label}
-                    to={`/doctors?symptom=${encodeURIComponent(s.query)}`}
-                    className="px-2.5 py-1 bg-white hover:bg-teal-50 hover:text-teal-700 hover:border-teal-300 text-slate-700 rounded-lg border border-slate-200 shadow-2xs text-[11px] font-medium transition-all"
-                  >
-                    {s.label}
-                  </Link>
+                  'Disconnected hospital systems across OPD, IPD, beds, and operation theatres',
+                  'Long patient queues without live token visibility across counters',
+                  'Scattered medical records shared only as paper printouts between visits',
+                  'Manual pharmacy inventory tracking prone to stockouts or expiry misses',
+                  'Delayed diagnostic reports without unified lab-to-doctor-to-patient handoff',
+                ].map((item) => (
+                  <div key={item} className="flex items-start gap-2.5 text-xs sm:text-sm text-[#071B33] dark:text-slate-200">
+                    <span className="w-2 h-2 rounded-full bg-[#DC2626] mt-1.5 shrink-0" />
+                    <span>{item}</span>
+                  </div>
                 ))}
               </div>
+            </div>
 
-              {/* Quick 3D Action Buttons */}
-              <div className="pt-2 flex flex-wrap items-center gap-3">
-                <Link
-                  to="/roles"
-                  className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl text-xs flex items-center gap-2 shadow-sm transition-all"
-                >
-                  <Layers className="w-4 h-4 text-teal-400" />
-                  <span>Preview 6 Role Portals</span>
-                </Link>
-                <Link
-                  to="/emergency"
-                  className="px-4 py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-semibold rounded-xl text-xs flex items-center gap-2 shadow-sm transition-all"
-                >
-                  <PhoneCall className="w-4 h-4 text-white" />
-                  <span>24x7 Emergency (112)</span>
-                </Link>
+            <div className="rounded-2xl border border-teal-200 dark:border-teal-800/60 bg-gradient-to-br from-[#CCFBF1]/45 via-white to-blue-50/60 dark:from-[#0D9488]/15 dark:via-[#020617] dark:to-[#071B33] p-6 space-y-4">
+              <div className="text-xs font-extrabold uppercase tracking-wider text-[#0D9488] dark:text-[#22D3EE]">
+                Bharat HealthConnect Unified Layer
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                {[
+                  { title: 'Live Bed & ICU Transactions', desc: 'Atomic allocation, transfer & housekeeping release gates' },
+                  { title: 'Smart Digital Queueing', desc: 'Synced tokens for OPD, diagnostic labs, billing & pharmacy' },
+                  { title: 'Role-Isolated EHR & PDF Reports', desc: 'Authenticated Cloud Storage with doctor review trails' },
+                  { title: 'QR Inventory & Offline Ledger', desc: 'Expiry checks, batch deduction, and verified receipts' },
+                ].map((sol) => (
+                  <div key={sol.title} className="p-3.5 rounded-xl bg-white/90 dark:bg-[#071B33]/90 border border-slate-200/80 dark:border-slate-700">
+                    <div className="font-bold text-[#071B33] dark:text-white">{sol.title}</div>
+                    <p className="text-[11px] text-[#64748B] dark:text-slate-300 mt-1">{sol.desc}</p>
+                  </div>
+                ))}
               </div>
             </div>
-
-            {/* Right Column: 3D Interactive Healthcare Mesh Canvas */}
-            <div className="lg:col-span-5 h-[440px] w-full">
-              <BioInnovation3DCanvas />
-            </div>
-
           </div>
         </div>
       </section>
 
-      {/* Popular Medical Specialties - 3D Tilt Cards */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between mb-6">
-          <div>
-            <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
-              Popular Medical Specialties
-              <span className="px-2.5 py-0.5 text-[10px] font-bold rounded-full bg-teal-50 text-teal-700 border border-teal-200">
-                Interactive 3D
+      {/* SECTION 4: INTERACTIVE BENTO GRID */}
+      <section id="ecosystem" className="py-20 bg-[#F8FAFC] dark:bg-[#020617]">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 space-y-10">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+            <div>
+              <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#0D9488]">
+                Modular Healthcare Architecture
               </span>
-            </h2>
-            <p className="text-xs text-slate-500 mt-1">
-              Consult with board-certified super-specialists across verified clinical departments
-            </p>
+              <h2 className="font-display text-2xl sm:text-4xl font-extrabold text-[#071B33] dark:text-white tracking-tight mt-1">
+                Intelligent modules built for clinical clarity.
+              </h2>
+            </div>
+            <Link to="/roles" className="text-xs font-bold text-[#0D9488] hover:underline inline-flex items-center gap-1">
+              <span>Inspect all 28 Role Dashboards</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
           </div>
-          <Link
-            to="/doctors"
-            className="text-xs font-semibold text-teal-600 hover:text-teal-700 flex items-center gap-1"
-          >
-            <span>All Specialties</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </Link>
-        </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-          {specialties.map(spec => (
-            <TiltCard3D key={spec.name} maxTilt={14} scale={1.05} className="rounded-2xl">
-              <Link
-                to="/doctors"
-                className="block p-4 rounded-2xl bg-white border border-slate-200/80 shadow-3d-card hover:shadow-3d-teal hover:border-teal-300 transition-all text-center group h-full"
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            {BENTO_FEATURES.map((item) => (
+              <motion.div
+                key={item.id}
+                whileHover={reducedMotion ? undefined : { y: -4 }}
+                transition={{ duration: 0.18 }}
+                className={`${item.span} bg-white dark:bg-[#071B33] rounded-[20px] border border-slate-200/90 dark:border-slate-700/80 p-5 shadow-card hover:shadow-elevated flex flex-col justify-between gap-4`}
               >
-                <div className="text-3xl mb-2 group-hover:scale-125 transition-transform translate-z-30 duration-300 drop-shadow-sm">
-                  {spec.icon}
-                </div>
-                <h4 className="text-sm font-bold text-slate-800 group-hover:text-teal-600 transition-colors translate-z-20">
-                  {spec.name}
-                </h4>
-                <p className="text-[11px] text-slate-400 mt-1 translate-z-10">{spec.count}</p>
-              </Link>
-            </TiltCard3D>
-          ))}
-        </div>
-      </section>
-
-      {/* Featured Hospitals Showcase - 3D Tilt Cards */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between mb-6">
-          <div>
-            <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-              Featured Hospitals & Medical Centers
-            </h2>
-            <p className="text-xs text-slate-500 mt-1">
-              NABH-accredited tertiary care hospitals with 24x7 trauma and emergency wings
-            </p>
-          </div>
-          <Link
-            to="/hospitals"
-            className="text-xs font-semibold text-teal-600 hover:text-teal-700 flex items-center gap-1"
-          >
-            <span>Explore All Hospitals</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </Link>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {mockHospitals.slice(0, 3).map(hospital => (
-            <TiltCard3D key={hospital.id} maxTilt={8} scale={1.02} className="rounded-2xl">
-              <div
-                className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-3d-card hover:shadow-3d-float transition-all flex flex-col justify-between h-full"
-              >
-                <div>
-                  <div className="relative h-44 overflow-hidden bg-slate-100">
-                    <img
-                      src={hospital.image}
-                      alt={hospital.name}
-                      className="w-full h-full object-cover hover:scale-105 transition-transform duration-300"
-                    />
-                    <div className="absolute top-3 left-3 flex gap-1.5 translate-z-20">
-                      <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-white/95 text-slate-800 shadow-sm">
-                        {hospital.type}
-                      </span>
-                      {hospital.ayushmanEmpanelled && (
-                        <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-teal-600 text-white shadow-sm">
-                          ABHA Empanelled
-                        </span>
-                      )}
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-[#020617] flex items-center justify-center">
+                      {item.icon}
                     </div>
-                    <div className="absolute bottom-3 right-3 px-2 py-0.5 rounded-full text-xs font-bold bg-slate-900/85 text-white flex items-center gap-1 shadow-sm translate-z-20">
-                      <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
-                      <span>{hospital.rating}</span>
-                    </div>
+                    <span className="px-2.5 py-0.5 rounded-full bg-[#CCFBF1] dark:bg-teal-950/60 text-teal-900 dark:text-[#22D3EE] text-[10px] font-bold">
+                      {item.tag}
+                    </span>
                   </div>
-
-                  <div className="p-5 space-y-3">
-                    <div>
-                      <h3 className="font-bold text-base text-slate-900 line-clamp-1">{hospital.name}</h3>
-                      <p className="text-xs text-slate-500 mt-1 flex items-center gap-1">
-                        <MapPin className="w-3.5 h-3.5 text-teal-600 flex-shrink-0" />
-                        <span>{hospital.city}, {hospital.state}</span>
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap gap-1">
-                      {hospital.specialties.slice(0, 3).map(s => (
-                        <span key={s} className="px-2 py-0.5 text-[11px] bg-slate-100 text-slate-700 rounded-md">
-                          {s}
-                        </span>
-                      ))}
-                    </div>
-
-                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-                      <span>Bed Capacity: <strong>{hospital.bedCapacity}</strong></span>
-                      <span className="text-emerald-600 font-semibold">{hospital.availableBedsDemo} Avail (Demo)</span>
-                    </div>
-                  </div>
+                  <h3 className="text-base font-bold text-[#071B33] dark:text-white">{item.title}</h3>
+                  <p className="text-xs text-[#64748B] dark:text-slate-300 leading-relaxed">{item.desc}</p>
                 </div>
 
-                <div className="p-5 pt-0">
+                <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">{item.visual}</span>
                   <Link
-                    to={`/hospitals/${hospital.id}`}
-                    className="w-full py-2.5 px-3 bg-teal-50 hover:bg-teal-100 text-teal-800 rounded-xl text-xs font-semibold flex items-center justify-center gap-1 transition-colors"
+                    to={item.path}
+                    className="inline-flex items-center gap-1 text-xs font-bold text-[#0D9488] dark:text-[#22D3EE] hover:underline shrink-0"
                   >
-                    <span>View Details & Doctors</span>
+                    <span>Open</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </Link>
                 </div>
-              </div>
-            </TiltCard3D>
-          ))}
+              </motion.div>
+            ))}
+          </div>
         </div>
       </section>
 
-      {/* Featured Doctors - 3D Tilt Cards */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between mb-6">
-          <div>
-            <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-              Verified Doctors & Medical Specialists
-            </h2>
-            <p className="text-xs text-slate-500 mt-1">
-              Connect with leading specialists for clinic appointments or secure tele-consultations
-            </p>
-          </div>
-          <Link
-            to="/doctors"
-            className="text-xs font-semibold text-teal-600 hover:text-teal-700 flex items-center gap-1"
-          >
-            <span>Browse All Doctors</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </Link>
-        </div>
+      {/* SECTION 5: SCROLL-DRIVEN PATIENT JOURNEY */}
+      <section id="journey" className="py-20 bg-white dark:bg-[#071B33] border-y border-slate-200/80 dark:border-slate-800">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
+            <div className="lg:col-span-5 lg:sticky lg:top-24 space-y-5">
+              <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#0D9488]">
+                Connected Care Flow
+              </span>
+              <h2 className="font-display text-2xl sm:text-4xl font-extrabold text-[#071B33] dark:text-white tracking-tight">
+                Nine clinical stages synchronized on one backbone.
+              </h2>
+              <p className="text-xs sm:text-sm text-[#64748B] dark:text-slate-300 leading-relaxed">
+                Select or scroll through each stage from registration to follow-up to inspect how data moves safely between portals.
+              </p>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {mockDoctors.slice(0, 3).map(doc => (
-            <TiltCard3D key={doc.id} maxTilt={8} scale={1.02} className="rounded-2xl">
-              <div
-                className="bg-white rounded-2xl border border-slate-200 p-5 shadow-3d-card hover:shadow-3d-float transition-all flex flex-col justify-between h-full"
-              >
-                <div className="space-y-4">
-                  <div className="flex items-start gap-4">
-                    <img
-                      src={doc.avatar}
-                      alt={doc.name}
-                      className="w-16 h-16 rounded-2xl object-cover border border-slate-200 shadow-sm"
-                    />
-                    <div>
-                      <div className="flex items-center gap-1.5">
-                        <h3 className="font-bold text-sm text-slate-900">{doc.name}</h3>
-                        {doc.verified && (
-                          <span title="Verified Medical License">
-                            <CheckCircle2 className="w-4 h-4 text-teal-600 flex-shrink-0" />
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs font-medium text-teal-700 mt-0.5">{doc.specialty}</p>
-                      <p className="text-[11px] text-slate-400 mt-0.5">{doc.qualification}</p>
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5 text-xs text-slate-600 bg-slate-50 p-3 rounded-xl border border-slate-100">
-                    <div className="flex justify-between">
-                      <span className="text-slate-400">Experience</span>
-                      <span className="font-semibold">{doc.experienceYears}+ Years</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-400">Languages</span>
-                      <span className="font-medium truncate max-w-[150px]">{doc.languages.join(', ')}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-400">Consultation Fee</span>
-                      <span className="font-bold text-slate-900">₹{doc.consultationFee}</span>
-                    </div>
-                  </div>
+              <div className="p-5 rounded-2xl bg-[#020617] text-white border border-slate-800 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#22D3EE]">
+                    Stage {PATIENT_JOURNEY[activeJourneyIdx].step}
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-[#0D9488]/25 text-[#CCFBF1] text-[10px] font-bold">
+                    {PATIENT_JOURNEY[activeJourneyIdx].module}
+                  </span>
                 </div>
+                <div className="text-lg font-bold">{PATIENT_JOURNEY[activeJourneyIdx].title}</div>
+                <p className="text-xs text-slate-300 leading-relaxed">{PATIENT_JOURNEY[activeJourneyIdx].detail}</p>
+                <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-[#0D9488] to-[#22D3EE] transition-all duration-300"
+                    style={{ width: `${((activeJourneyIdx + 1) / PATIENT_JOURNEY.length) * 100}%` }}
+                  />
+                </div>
+              </div>
+            </div>
 
-                <div className="pt-4 flex gap-2">
-                  <Link
-                    to="/doctors"
-                    className="flex-1 py-2 px-3 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-semibold text-center transition-colors btn-3d-primary"
-                  >
-                    Book Appointment
-                  </Link>
+            <div className="lg:col-span-7 space-y-3">
+              {PATIENT_JOURNEY.map((stage, idx) => {
+                const isActive = idx === activeJourneyIdx;
+                return (
                   <button
-                    onClick={() => setIsAiModalOpen(true)}
-                    className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition-colors btn-3d-white"
-                    title="Ask AI about this doctor"
+                    key={stage.step}
+                    type="button"
+                    onClick={() => setActiveJourneyIdx(idx)}
+                    onMouseEnter={() => setActiveJourneyIdx(idx)}
+                    className={`w-full text-left p-4 rounded-2xl border transition-all flex items-start gap-4 ${
+                      isActive
+                        ? 'bg-[#CCFBF1]/35 dark:bg-[#0D9488]/20 border-[#0D9488] shadow-sm'
+                        : 'bg-[#F8FAFC] dark:bg-[#020617]/60 border-slate-200 dark:border-slate-800 hover:border-slate-300'
+                    }`}
                   >
-                    <Sparkles className="w-4 h-4 text-teal-600" />
+                    <span
+                      className={`w-8 h-8 rounded-xl flex items-center justify-center text-xs font-extrabold shrink-0 ${
+                        isActive ? 'bg-[#0D9488] text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      {stage.step}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-sm font-bold text-[#071B33] dark:text-white">{stage.title}</span>
+                        <span className="text-[11px] font-semibold text-[#0D9488] dark:text-[#22D3EE]">{stage.module}</span>
+                      </div>
+                      <p className="text-xs text-[#64748B] dark:text-slate-300 mt-1">{stage.detail}</p>
+                    </div>
                   </button>
-                </div>
-              </div>
-            </TiltCard3D>
-          ))}
-        </div>
-      </section>
-
-      {/* 3D Bio-Innovation Telemetry Grid Section */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="bg-gradient-to-r from-slate-900 via-teal-950 to-slate-900 text-white rounded-3xl p-8 sm:p-10 shadow-3d-float relative overflow-hidden border border-teal-500/30">
-          <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-            <div className="lg:col-span-8 space-y-4">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-teal-500/20 text-teal-300 text-xs font-semibold border border-teal-500/30">
-                <Cpu className="w-3.5 h-3.5 text-teal-400" />
-                <span>3D Unified Health Grid Telemetry</span>
-              </div>
-              <h3 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-                Real-Time Bio-Innovation & Health Mesh
-              </h3>
-              <p className="text-xs sm:text-sm text-slate-300 max-w-2xl leading-relaxed">
-                Bharat HealthConnect connects clinical OPD queues, ICUs, phlebotomy pipelines, and pharmacy supply chains into a synchronized nationwide healthcare cloud under FHIR HL7 standards.
-              </p>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-4">
-                <div className="p-3 bg-white/5 backdrop-blur-md rounded-2xl border border-white/10 text-center">
-                  <div className="text-2xl font-black text-teal-400">99.98%</div>
-                  <div className="text-[11px] text-slate-400 font-medium">Gateway Uptime</div>
-                </div>
-                <div className="p-3 bg-white/5 backdrop-blur-md rounded-2xl border border-white/10 text-center">
-                  <div className="text-2xl font-black text-sky-400">1.2M+</div>
-                  <div className="text-[11px] text-slate-400 font-medium">ABHA IDs Linked</div>
-                </div>
-                <div className="p-3 bg-white/5 backdrop-blur-md rounded-2xl border border-white/10 text-center">
-                  <div className="text-2xl font-black text-emerald-400">&lt; 15 min</div>
-                  <div className="text-[11px] text-slate-400 font-medium">Avg OPD Triage</div>
-                </div>
-                <div className="p-3 bg-white/5 backdrop-blur-md rounded-2xl border border-white/10 text-center">
-                  <div className="text-2xl font-black text-amber-400">100%</div>
-                  <div className="text-[11px] text-slate-400 font-medium">DPDP Guarded</div>
-                </div>
-              </div>
-            </div>
-
-            <div className="lg:col-span-4 flex flex-col items-center justify-center space-y-3">
-              <Link
-                to="/roles"
-                className="w-full py-3 px-5 bg-teal-500 hover:bg-teal-400 text-slate-900 font-bold rounded-2xl text-center text-sm shadow-3d-teal transition-all flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <Eye className="w-4 h-4" />
-                <span>Launch Role Simulators</span>
-              </Link>
-              <Link
-                to="/patient"
-                className="w-full py-2.5 px-5 bg-white/10 hover:bg-white/20 text-white font-semibold rounded-2xl text-center text-xs border border-white/20 transition-all"
-              >
-                Open Patient Health Locker
-              </Link>
+                );
+              })}
             </div>
           </div>
         </div>
       </section>
 
-      {/* Diagnostic & Pharmacy Highlights */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {/* Diagnostic Card */}
-          <div className="bg-gradient-to-br from-teal-900 to-medblue-950 text-white rounded-3xl p-8 relative overflow-hidden shadow-3d-card border border-teal-500/20">
-            <div className="relative z-10 space-y-4 max-w-md">
-              <span className="px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-teal-500/20 text-teal-300 border border-teal-500/30">
-                NABL Accredited Diagnostics
+      {/* SECTION 6: AI TECHNOLOGY SHOWCASE */}
+      <section id="ai-tech" className="py-20 bg-[#020617] text-white">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+            <div className="lg:col-span-5 flex flex-col items-center">
+              <Suspense fallback={<div className="h-56 flex items-center text-xs text-slate-400">Loading 3D Voice Orb...</div>}>
+                <VoiceOrb3DCanvas state={aiPreviewState} size="lg" />
+              </Suspense>
+              <div className="mt-4 flex flex-wrap justify-center gap-2">
+                {(['idle', 'listening', 'processing', 'speaking'] as const).map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setAiPreviewState(st)}
+                    className={`px-3 py-1.5 rounded-xl text-[11px] font-bold capitalize transition-colors ${
+                      aiPreviewState === st ? 'bg-[#0D9488] text-white' : 'bg-white/10 text-slate-300 hover:bg-white/20'
+                    }`}
+                  >
+                    Preview: {st}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-2 text-[11px] text-slate-400 text-center max-w-xs">
+                Visual state preview only. Inside HealthConnect AI, listening activates exclusively when real microphone access is granted.
+              </p>
+            </div>
+
+            <div className="lg:col-span-7 space-y-6">
+              <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#22D3EE]">
+                HealthConnect AI &amp; Responsible Orchestration
               </span>
-              <h3 className="text-2xl font-bold tracking-tight">
-                Accurate Blood Tests & Scans with Home Collection
-              </h3>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                Book CBC, HbA1c, Thyroid, Lipid Profile, and Liver Function tests at subsidized INR rates. Certified phlebotomists, automated barcoding, and digital verified reports.
-              </p>
-              <div className="pt-2 flex items-center gap-3">
-                <Link
-                  to="/laboratory/catalog"
-                  className="px-4 py-2.5 bg-teal-500 hover:bg-teal-400 text-slate-900 text-xs font-bold rounded-xl transition-colors shadow-md"
-                >
-                  Explore Diagnostic Catalog
-                </Link>
-                <Link
-                  to="/laboratory/samples"
-                  className="text-xs font-medium text-teal-200 hover:underline"
-                >
-                  Track Sample Status →
-                </Link>
+              <h2 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight">
+                Multilingual AI guidance grounded by clinician oversight.
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                {[
+                  {
+                    badge: 'Live Backend',
+                    title: 'Multilingual Text & Speech Input',
+                    desc: 'Supports English, Hindi, Telugu, Tamil, and Kannada via configured Gemini primary and fallback AI gateway.',
+                  },
+                  {
+                    badge: 'Live Workflow',
+                    title: 'Multi-Agent Tool Orchestration',
+                    desc: 'Routes symptom, appointment, pharmacy, diagnostic, and ops queries through schema-checked tools with approval prompts.',
+                  },
+                  {
+                    badge: 'Safety Gated',
+                    title: 'Doctor-Reviewed Imaging Queue',
+                    desc: 'Validates image quality before clinician review; unvalidated automated medical diagnosis stays disabled.',
+                  },
+                  {
+                    badge: 'Verified Sources',
+                    title: 'Sanitized Clinical Grounding',
+                    desc: 'SearchApi.io retrieval prioritizes official WHO, ICMR, and government advisories with snippet sanitization.',
+                  },
+                ].map((card) => (
+                  <div key={card.title} className="p-4 rounded-2xl bg-white/5 border border-white/10 space-y-2">
+                    <span className="inline-block px-2 py-0.5 rounded bg-[#0D9488]/25 text-[#22D3EE] text-[10px] font-bold">
+                      {card.badge}
+                    </span>
+                    <div className="text-sm font-bold text-white">{card.title}</div>
+                    <p className="text-slate-300 leading-relaxed">{card.desc}</p>
+                  </div>
+                ))}
               </div>
-            </div>
-            <FlaskConical className="w-56 h-56 text-white/5 absolute -right-6 -bottom-6 pointer-events-none" />
-          </div>
 
-          {/* Pharmacy Card */}
-          <div className="bg-gradient-to-br from-slate-900 to-teal-950 text-white rounded-3xl p-8 relative overflow-hidden shadow-3d-card border border-teal-500/20">
-            <div className="relative z-10 space-y-4 max-w-md">
-              <span className="px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                Connected Smart Pharmacy
-              </span>
-              <h3 className="text-2xl font-bold tracking-tight">
-                Reliable Generic & Prescription Medicines
-              </h3>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                Automated inventory replenishment with registered distributors (Sun Pharma, Cipla, Dr. Reddy's). Threshold-based reorders, batch expiration alerts, and verified dispatch.
-              </p>
-              <div className="pt-2 flex items-center gap-3">
+              <div className="flex flex-wrap gap-3">
                 <Link
-                  to="/pharmacy/inventory"
-                  className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-900 text-xs font-bold rounded-xl transition-colors shadow-md"
+                  to="/assistant"
+                  className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-[#0D9488] hover:bg-[#0F766E] text-white text-xs font-bold"
                 >
-                  Manage Medicine Stock
+                  <Bot className="w-4 h-4" />
+                  <span>Launch HealthConnect AI</span>
                 </Link>
                 <Link
-                  to="/pharmacy/orders"
-                  className="text-xs font-medium text-emerald-200 hover:underline"
+                  to="/vision"
+                  className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold border border-white/15"
                 >
-                  View Purchase Orders →
+                  <ScanEye className="w-4 h-4" />
+                  <span>Open Medical Vision Queue</span>
                 </Link>
               </div>
             </div>
-            <Pill className="w-56 h-56 text-white/5 absolute -right-6 -bottom-6 pointer-events-none" />
           </div>
         </div>
       </section>
 
-      {/* How the Platform Works */}
-      <section className="bg-white py-16 border-y border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center max-w-2xl mx-auto mb-12">
-            <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
-              How Bharat HealthConnect Works
+      {/* SECTION 7: INTERACTIVE HOSPITAL DISCOVERY PREVIEW */}
+      <section id="hospitals-preview" className="py-20 bg-[#F8FAFC] dark:bg-[#071B33]">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 space-y-8">
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+            <div>
+              <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#0D9488]">
+                Participating Healthcare Network
+              </span>
+              <h2 className="font-display text-2xl sm:text-4xl font-extrabold text-[#071B33] dark:text-white tracking-tight mt-1">
+                Search participating hospitals and book directly.
+              </h2>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={hospitalSearch}
+                  onChange={(e) => setHospitalSearch(e.target.value)}
+                  placeholder="Search hospital or city..."
+                  className="pl-9 pr-3 py-2 rounded-xl bg-white dark:bg-[#020617] border border-slate-200 dark:border-slate-700 text-xs focus:outline-none focus:ring-2 focus:ring-[#0D9488]"
+                />
+              </div>
+              <select
+                value={deptFilter}
+                onChange={(e) => setDeptFilter(e.target.value)}
+                aria-label="Filter hospital specialty"
+                className="px-3 py-2 rounded-xl bg-white dark:bg-[#020617] border border-slate-200 dark:border-slate-700 text-xs font-semibold"
+              >
+                <option value="All">All Departments</option>
+                <option value="Cardiology">Cardiology</option>
+                <option value="Emergency">Emergency &amp; Trauma</option>
+                <option value="Neurology">Neurology</option>
+                <option value="Orthopedics">Orthopedics</option>
+              </select>
+              <Link to="/hospitals" className="px-4 py-2 rounded-xl bg-[#071B33] dark:bg-[#0D9488] text-white text-xs font-bold">
+                Full Map Discovery
+              </Link>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {displayedHospitals.slice(0, 6).map((hosp: any, idx: number) => (
+              <div
+                key={hosp.id || idx}
+                className="bg-white dark:bg-[#020617] rounded-2xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col justify-between gap-4 shadow-card"
+              >
+                <div className="space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-9 h-9 rounded-xl bg-[#CCFBF1] dark:bg-teal-950/60 text-[#0D9488] flex items-center justify-center shrink-0">
+                        <Building2 className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h3 className="text-sm font-bold text-[#071B33] dark:text-white">{hosp.name}</h3>
+                        <p className="text-[11px] text-slate-500">{hosp.city || hosp.address || 'Participating Facility'}</p>
+                      </div>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                      {hosp.source === 'LIVE_SEEDED' || hosp.id ? 'Verified Record' : 'Directory'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#64748B] dark:text-slate-300">
+                    {Array.isArray(hosp.specialties) ? hosp.specialties.slice(0, 3).join(' • ') : hosp.address || 'Multi-specialty inpatient & emergency wing'}
+                  </p>
+                </div>
+
+                <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800 text-xs">
+                  <span className="text-[11px] font-semibold text-[#0D9488] dark:text-[#22D3EE]">
+                    {typeof hosp.availableBeds === 'number' ? `${hosp.availableBeds} beds tracked` : 'Check live department desk'}
+                  </span>
+                  <Link
+                    to={hosp.id && String(hosp.id).startsWith('hosp') ? `/hospitals/${hosp.id}` : '/hospitals'}
+                    className="inline-flex items-center gap-1 font-bold text-[#2563EB] hover:underline"
+                  >
+                    <Calendar className="w-3.5 h-3.5" />
+                    <span>Book / Inspect</span>
+                  </Link>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* SECTION 8: TRUST & RESPONSIBLE AI */}
+      <section id="trust" className="py-20 bg-white dark:bg-[#020617] border-t border-slate-200/80 dark:border-slate-800">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 space-y-10">
+          <div className="max-w-2xl">
+            <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#0D9488]">
+              Architecture &amp; Safeguards
+            </span>
+            <h2 className="font-display text-2xl sm:text-4xl font-extrabold text-[#071B33] dark:text-white tracking-tight mt-1">
+              Trust, consent, and responsible clinical AI by design.
             </h2>
-            <p className="text-xs sm:text-sm text-slate-500 mt-2">
-              End-to-end digital health journey designed for every Indian citizen and healthcare institution
-            </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            <div className="p-6 rounded-2xl bg-slate-50 border border-slate-100 space-y-3 relative">
-              <div className="w-10 h-10 rounded-xl bg-teal-600 text-white font-extrabold flex items-center justify-center text-sm shadow">
-                1
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            {[
+              {
+                icon: <Users className="w-5 h-5 text-[#0D9488]" />,
+                title: 'Patient Consent Controls',
+                desc: 'Explicit consent toggles govern clinical record visibility and AI assistant data scope.',
+              },
+              {
+                icon: <ShieldCheck className="w-5 h-5 text-[#2563EB]" />,
+                title: '15-Role RBAC Isolation',
+                desc: 'Server-side middleware and Firestore rules isolate hospitals, pharmacies, labs, and administrative routes.',
+              },
+              {
+                icon: <Lock className="w-5 h-5 text-[#0D9488]" />,
+                title: 'Private Credential & PHI Hygiene',
+                desc: 'API keys stay strictly server-side; fallback AI providers never receive PHI without authorization.',
+              },
+              {
+                icon: <Stethoscope className="w-5 h-5 text-[#16A34A]" />,
+                title: 'Qualified Clinical Oversight',
+                desc: 'AI insights, lab releases, and imaging reviews always surface as decision-support awaiting doctor sign-off.',
+              },
+              {
+                icon: <Bot className="w-5 h-5 text-[#22D3EE]" />,
+                title: 'Transparent Responsible AI',
+                desc: 'No autonomous prescribing, no fabricated vision diagnoses, and independent deterministic SOS dispatch.',
+              },
+              {
+                icon: <Activity className="w-5 h-5 text-[#D97706]" />,
+                title: 'Firebase Auth & Auditable Actions',
+                desc: 'Verifies Firebase ID tokens with revocation checks and records sensitive administrative & bed transitions.',
+              },
+            ].map((trust) => (
+              <div
+                key={trust.title}
+                className="p-5 rounded-2xl bg-[#F8FAFC] dark:bg-[#071B33] border border-slate-200 dark:border-slate-800 space-y-2"
+              >
+                <div className="w-9 h-9 rounded-xl bg-white dark:bg-[#020617] border border-slate-200 dark:border-slate-700 flex items-center justify-center">
+                  {trust.icon}
+                </div>
+                <h3 className="text-sm font-bold text-[#071B33] dark:text-white">{trust.title}</h3>
+                <p className="text-xs text-[#64748B] dark:text-slate-300 leading-relaxed">{trust.desc}</p>
               </div>
-              <h4 className="text-base font-bold text-slate-900">Search & Find Care</h4>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Filter by verified medical specialty, Indian city, hospital bed availability, consultation fees, and spoken regional languages.
-              </p>
-            </div>
-
-            <div className="p-6 rounded-2xl bg-slate-50 border border-slate-100 space-y-3 relative">
-              <div className="w-10 h-10 rounded-xl bg-teal-600 text-white font-extrabold flex items-center justify-center text-sm shadow">
-                2
-              </div>
-              <h4 className="text-base font-bold text-slate-900">Instant Booking & Consent</h4>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Reserve live demo time slots without duplicate conflicts. Link your ABHA ID to grant temporary consent to your consulting doctor.
-              </p>
-            </div>
-
-            <div className="p-6 rounded-2xl bg-slate-50 border border-slate-100 space-y-3 relative">
-              <div className="w-10 h-10 rounded-xl bg-teal-600 text-white font-extrabold flex items-center justify-center text-sm shadow">
-                3
-              </div>
-              <h4 className="text-base font-bold text-slate-900">Unified Health Records</h4>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Access diagnostic lab reports, active prescriptions, and billing invoices in one secure encrypted repository accessible anywhere in India.
-              </p>
-            </div>
+            ))}
           </div>
         </div>
       </section>
 
-      {/* Emergency Section Callout */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="bg-rose-50 border border-rose-200 rounded-3xl p-6 sm:p-8 flex flex-col md:flex-row items-center justify-between gap-6">
-          <div className="space-y-2">
-            <div className="flex items-center gap-2">
-              <span className="w-3 h-3 rounded-full bg-rose-600 animate-pulse" />
-              <span className="text-xs font-bold uppercase tracking-wider text-rose-700">
-                24x7 Emergency & Trauma Response
-              </span>
-            </div>
-            <h3 className="text-xl sm:text-2xl font-bold text-slate-900">
-              Need Urgent Medical Assistance?
-            </h3>
-            <p className="text-xs text-slate-600 max-w-xl">
-              Access emergency contacts, find nearby trauma centers with available ICU demo beds, and trigger GPS routing immediately.
-            </p>
-          </div>
-          <div className="flex items-center gap-3">
-            <Link
-              to="/emergency"
-              className="px-6 py-3 bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-bold rounded-xl shadow-md transition-colors flex items-center gap-2"
-            >
-              <PhoneCall className="w-4 h-4" />
-              <span>Open Emergency Center</span>
-            </Link>
-          </div>
-        </div>
-      </section>
-
-      {/* Demo Role Switcher Hub Banner */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="bg-slate-900 text-white rounded-3xl p-8 sm:p-10 text-center space-y-6">
-          <span className="px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-teal-500/20 text-teal-300 border border-teal-500/30">
-            Interactive Product Demonstration
+      {/* SECTION 9: EVALUATOR EXPERIENCE CTA */}
+      <section className="py-20 bg-gradient-to-r from-[#020617] via-[#071B33] to-[#0D9488] text-white">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 text-center space-y-6">
+          <span className="inline-block px-3.5 py-1 rounded-full bg-white/10 border border-white/20 text-[11px] font-bold uppercase tracking-[0.14em] text-[#CCFBF1]">
+            Interactive Hackathon &amp; Judge Walkthrough
           </span>
-          <h2 className="text-2xl sm:text-3xl font-bold tracking-tight max-w-xl mx-auto">
-            Experience All 6 Healthcare Portals in Live Demo Mode
+          <h2 className="font-display text-3xl sm:text-5xl font-extrabold tracking-tight max-w-3xl mx-auto">
+            Experience the Future of Connected Healthcare.
           </h2>
-          <p className="text-xs sm:text-sm text-slate-400 max-w-lg mx-auto">
-            Preview patient scheduling, doctor consultation prescriptions, hospital operations, smart pharmacy auto-procurement, lab sample tracking, and central platform audits.
+          <p className="text-sm sm:text-base text-slate-200 max-w-2xl mx-auto">
+            Walk step-by-step through the 12-stage synthetic patient journey, 3D digital twin, and architecture overview in full-screen presentation mode.
           </p>
           <div className="pt-2">
             <Link
-              to="/roles"
-              className="px-6 py-3 bg-teal-500 hover:bg-teal-400 text-slate-950 font-bold rounded-xl text-sm transition-all shadow-lg inline-flex items-center gap-2"
+              to="/experience"
+              className="inline-flex items-center gap-2.5 px-8 py-4 rounded-2xl bg-white text-[#071B33] hover:bg-[#CCFBF1] font-extrabold text-sm shadow-2xl transition-all"
             >
-              <span>Explore All 6 Portals Now</span>
+              <Sparkles className="w-4 h-4 text-[#0D9488]" />
+              <span>Start Guided Evaluator Demo</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
           </div>

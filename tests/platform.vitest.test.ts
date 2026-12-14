@@ -17,6 +17,7 @@ describe('Bharat HealthConnect — Phase 9 Comprehensive Vitest Suite', () => {
     for (const dash of ALL_28_DASHBOARDS) {
       expect(declaredRoutes.has(dash.path), `Missing route in App.tsx for dashboard: ${dash.title} (${dash.path})`).toBe(true);
     }
+    expect(declaredRoutes.has('/experience'), 'Missing /experience guided evaluator route in App.tsx').toBe(true);
   });
 
   it('verifies all Sidebar navigation routes exist in App.tsx and no broken links exist in PharmacyInventoryPage', () => {
