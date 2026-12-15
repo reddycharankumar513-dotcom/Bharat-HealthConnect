@@ -4,16 +4,26 @@ import * as THREE from 'three';
 import { useApp } from '../../context/AppContext';
 import { Bot } from 'lucide-react';
 
-export type VoiceOrbState = 'idle' | 'listening' | 'processing' | 'speaking' | 'error' | 'emergency';
+export type VoiceOrbState =
+  | 'idle'
+  | 'connecting'
+  | 'listening'
+  | 'processing'
+  | 'speaking'
+  | 'muted'
+  | 'error'
+  | 'emergency';
 
 const STATE_CONFIG: Record<
   VoiceOrbState,
   { color: string; emissive: string; speed: number; label: string }
 > = {
   idle: { color: '#00D084', emissive: '#00D084', speed: 1.0, label: 'Ready' },
+  connecting: { color: '#22D3EE', emissive: '#2563EB', speed: 2.0, label: 'Connecting Audio' },
   listening: { color: '#22D3EE', emissive: '#22D3EE', speed: 3.2, label: 'Listening (Live Mic)' },
   processing: { color: '#2563EB', emissive: '#22D3EE', speed: 4.8, label: 'Orchestrating Agents' },
   speaking: { color: '#00D084', emissive: '#22D3EE', speed: 2.8, label: 'Speaking Response' },
+  muted: { color: '#475569', emissive: '#64748B', speed: 0.4, label: 'Microphone Muted' },
   error: { color: '#D97706', emissive: '#D97706', speed: 0.6, label: 'Mic / Network Notice' },
   emergency: { color: '#DC2626', emissive: '#DC2626', speed: 0.5, label: 'Emergency Escalation' },
 };

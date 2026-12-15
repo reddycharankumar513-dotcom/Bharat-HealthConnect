@@ -3,12 +3,13 @@ import { Link } from 'react-router-dom';
 import { api } from '../../services/api';
 import { useApp } from '../../context/AppContext';
 import { StatCard } from '../../components/common/StatCard';
-import { Ticket, Users, BedDouble, CreditCard, Clock, Megaphone, UserPlus, ArrowRight } from 'lucide-react';
+import { Ticket, Users, BedDouble, CreditCard, Clock, Megaphone, UserPlus, ArrowRight, Monitor, Minimize2 } from 'lucide-react';
 
 export const ReceptionistDashboard: React.FC = () => {
   const { authUser, showToast } = useApp();
   const [bedStats, setBedStats] = useState<any>(null);
   const [tokens, setTokens] = useState<any[]>([]);
+  const [tvDisplayMode, setTvDisplayMode] = useState(false);
   const [walkIn, setWalkIn] = useState({ patientName: '', patientPhone: '', department: 'Cardiology', queueType: 'OPD', priority: 'NORMAL' });
 
   const loadDesk = async () => {
@@ -44,6 +45,48 @@ export const ReceptionistDashboard: React.FC = () => {
     }
   };
 
+  if (tvDisplayMode) {
+    return (
+      <div className="fixed inset-0 z-50 bg-[#03090C] text-white p-6 sm:p-10 overflow-y-auto space-y-6">
+        <div className="flex items-center justify-between border-b border-slate-800 pb-4">
+          <div>
+            <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#00D084]">
+              Public Reception Waiting Area Display &bull; Patient Privacy Masked
+            </span>
+            <h1 className="font-display text-2xl sm:text-4xl font-extrabold mt-1">
+              OPD &amp; Service Counter Token Board
+            </h1>
+          </div>
+          <button
+            type="button"
+            onClick={() => setTvDisplayMode(false)}
+            className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold inline-flex items-center gap-1.5"
+          >
+            <Minimize2 className="w-4 h-4" />
+            <span>Exit Display Mode</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {tokens.slice(0, 12).map((t) => (
+            <div key={t.id} className="p-5 rounded-2xl bg-[#101C26] border border-slate-800 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-2xl font-black text-[#00D084]">{t.tokenNumber}</span>
+                <span className="px-2.5 py-0.5 rounded-full bg-[#2563EB]/20 text-[#22D3EE] text-[10px] font-bold">
+                  {t.status}
+                </span>
+              </div>
+              <div className="text-xs font-bold text-white">{t.department} &bull; {t.queueType}</div>
+              <div className="text-[11px] text-slate-400">
+                Counter: {t.counterNumber || 'OPD Reception'} &bull; Priority: {t.priority}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-8 pb-12">
       <div className="hospital-hero rounded-3xl p-6 sm:p-8 shadow-elevated flex flex-col lg:flex-row items-start lg:items-center justify-between gap-5 min-w-0">
@@ -58,6 +101,14 @@ export const ReceptionistDashboard: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap gap-3">
+          <button
+            type="button"
+            onClick={() => setTvDisplayMode(true)}
+            className="px-4 py-2.5 bg-white/15 hover:bg-white/25 text-white font-bold text-xs rounded-xl border border-white/20 flex items-center gap-1.5"
+          >
+            <Monitor className="w-4 h-4 text-[#22D3EE]" />
+            <span>Public Waiting Display</span>
+          </button>
           <Link to="/hospital/queues" className="px-4 py-2.5 bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs rounded-xl shadow-md flex items-center gap-1.5">
             <Ticket className="w-4 h-4" />
             <span>Full Queue Board</span>

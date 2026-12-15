@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
+import { api } from '../../services/api';
 import { Appointment } from '../../types';
 import { mockHospitals } from '../../data/mockHospitals';
 import { mockMedicalRecords, mockPrescriptions } from '../../data/mockRecords';
@@ -41,6 +42,35 @@ export const PatientDashboard: React.FC = () => {
   const [isBookingModalOpen, setIsBookingModalOpen] = useState(false);
   const [rescheduleAppointmentData, setRescheduleAppointmentData] = useState<Appointment | undefined>(undefined);
   const [cancelAppointmentId, setCancelAppointmentId] = useState<string | null>(null);
+  const [queueTokens, setQueueTokens] = useState<any[]>([]);
+
+  useEffect(() => {
+    api
+      .get('/queues/display')
+      .then((res: any) => {
+        if (res.success && Array.isArray(res.tokens)) setQueueTokens(res.tokens);
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleJoinQueue = async (apt: Appointment) => {
+    try {
+      const res: any = await api.post('/queues/generate', {
+        queueType: 'OPD',
+        department: apt.doctorName || 'Outpatient OPD',
+        patientName: patientProfile.name,
+        priority: 'NORMAL',
+      });
+      if (res.success && res.token) {
+        showToast(`Joined queue: Token ${res.token.tokenNumber} issued.`, 'success');
+        setQueueTokens((prev) => [res.token, ...prev]);
+        return;
+      }
+    } catch {
+      // Offline / demo fallback feedback
+    }
+    showToast(`Queue check-in opened for ${apt.doctorName}.`, 'info');
+  };
 
   // Medication checklist state
   const [takenMeds, setTakenMeds] = useState<Record<string, boolean>>({
@@ -125,27 +155,76 @@ export const PatientDashboard: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
+          <button
+            type="button"
+            onClick={() => {
+              setRescheduleAppointmentData(undefined);
+              setIsBookingModalOpen(true);
+            }}
+            className="p-3.5 rounded-xl bg-teal-50/70 dark:bg-teal-950/40 hover:bg-[#CCFBF1] border border-teal-200 dark:border-teal-800 transition-colors flex flex-col gap-1 text-left"
+          >
+            <div className="flex items-center justify-between w-full">
+              <Plus className="w-4 h-4 text-[#0D9488]" />
+              <ArrowRight className="w-3 h-3 text-[#0D9488]" />
+            </div>
+            <span className="font-bold text-[#080F20] dark:text-white mt-1">Book Appointment</span>
+            <span className="text-[10px] text-slate-500">Pick doctor &amp; slot</span>
+          </button>
+
           {[
-            { label: 'Nearby Hospitals', path: '/hospitals', sub: 'Discover & Map', icon: <Building2 className="w-4 h-4 text-[#0D9488]" /> },
-            { label: 'Live Queue Token', path: '/patient/queues', sub: 'OPD / Lab Wait', icon: <Clock className="w-4 h-4 text-[#2563EB]" /> },
-            { label: 'AI Health Copilot', path: '/assistant', sub: 'Voice & Text', icon: <Sparkles className="w-4 h-4 text-[#22D3EE]" /> },
-            { label: 'Diagnostic Reports', path: '/patient/reports', sub: 'Lab Timeline', icon: <FileCheck className="w-4 h-4 text-[#D97706]" /> },
-            { label: 'Order Medicines', path: '/patient/marketplace', sub: 'Pharmacies', icon: <Pill className="w-4 h-4 text-[#16A34A]" /> },
-            { label: 'Privacy & Consent', path: '/patient/profile', sub: 'ABHA Settings', icon: <Heart className="w-4 h-4 text-rose-600" /> },
+            { label: 'Find Hospitals', path: '/hospitals', sub: 'Map & Specialties', icon: <Building2 className="w-4 h-4 text-[#2563EB]" /> },
+            { label: 'Book Tests', path: '/laboratory/catalog', sub: 'Home / Lab Panel', icon: <FileCheck className="w-4 h-4 text-[#D97706]" /> },
+            { label: 'Order Medicines', path: '/patient/marketplace', sub: 'Pharmacies Nearby', icon: <Pill className="w-4 h-4 text-[#16A34A]" /> },
+            { label: 'View Medical Records', path: '/patient/records', sub: 'PHR & Prescriptions', icon: <FileText className="w-4 h-4 text-[#0D9488]" /> },
           ].map((act) => (
             <Link
               key={act.path}
               to={act.path}
-              className="p-3 rounded-xl bg-slate-50 dark:bg-[#020617] hover:bg-[#CCFBF1]/40 dark:hover:bg-teal-950/40 border border-slate-200/80 dark:border-slate-800 transition-colors flex flex-col gap-1"
+              className="p-3.5 rounded-xl bg-[#F5F7FA] dark:bg-[#080F20] hover:bg-white dark:hover:bg-[#101C26] border border-slate-200/80 dark:border-slate-800 transition-colors flex flex-col gap-1"
             >
               <div className="flex items-center justify-between">
                 {act.icon}
                 <ArrowRight className="w-3 h-3 text-slate-400" />
               </div>
-              <span className="font-bold text-[#071B33] dark:text-white mt-1">{act.label}</span>
+              <span className="font-bold text-[#080F20] dark:text-white mt-1">{act.label}</span>
               <span className="text-[10px] text-slate-500">{act.sub}</span>
             </Link>
           ))}
+
+          <button
+            type="button"
+            onClick={() => setIsAiModalOpen(true)}
+            className="p-3.5 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 hover:bg-blue-100/70 border border-blue-200 dark:border-blue-800 transition-colors flex flex-col gap-1 text-left"
+          >
+            <div className="flex items-center justify-between w-full">
+              <Sparkles className="w-4 h-4 text-[#2563EB]" />
+              <ArrowRight className="w-3 h-3 text-[#2563EB]" />
+            </div>
+            <span className="font-bold text-[#080F20] dark:text-white mt-1">Talk to AI Assistant</span>
+            <span className="text-[10px] text-slate-500">Multilingual Voice</span>
+          </button>
+        </div>
+
+        {/* Live Digital Queue Tracker Strip */}
+        <div className="p-3.5 rounded-xl bg-[#F5F7FA] dark:bg-[#080F20] border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-3">
+            <span className="px-2.5 py-1 rounded-lg bg-[#0D9488] text-white font-mono font-bold text-[11px]">
+              {queueTokens[0]?.tokenNumber ? `Token ${queueTokens[0].tokenNumber}` : 'No Active Token'}
+            </span>
+            <div>
+              <div className="font-bold text-[#080F20] dark:text-white">
+                Digital Queue Status: {queueTokens[0]?.status || 'Not Checked In'}
+              </div>
+              <div className="text-[11px] text-[#475569] dark:text-slate-400">
+                {queueTokens[0]
+                  ? `${queueTokens[0].queueType} • ${queueTokens[0].department} • Est. wait: ${queueTokens[0].estimatedWaitMins ?? '--'} mins`
+                  : 'Use "Join Queue" on an upcoming appointment below or open Smart Queues.'}
+              </div>
+            </div>
+          </div>
+          <Link to="/patient/queues" className="text-xs font-bold text-[#2563EB] hover:underline">
+            Open Queue Tracker →
+          </Link>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px]">
@@ -285,8 +364,15 @@ export const PatientDashboard: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* Reschedule & Cancel actions */}
-                    <div className="flex items-center gap-2 w-full sm:w-auto justify-end pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-200">
+                    {/* Reschedule, Join Queue & Cancel actions */}
+                    <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-200">
+                      <button
+                        type="button"
+                        onClick={() => handleJoinQueue(apt)}
+                        className="px-3 py-1.5 bg-[#0D9488] hover:bg-[#0F766E] text-white text-xs font-bold rounded-lg transition-colors"
+                      >
+                        Join Queue
+                      </button>
                       <button
                         onClick={() => handleOpenReschedule(apt)}
                         className="px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold rounded-lg border border-slate-200 shadow-2xs transition-colors"

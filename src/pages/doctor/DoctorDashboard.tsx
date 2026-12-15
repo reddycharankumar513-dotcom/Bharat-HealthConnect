@@ -1,8 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
+import { api } from '../../services/api';
 import { mockDoctors } from '../../data/mockDoctors';
-import { Appointment } from '../../types';
+import { mockDiagnosticTests } from '../../data/mockLabTests';
+import { mockMedicalRecords } from '../../data/mockRecords';
+import { Appointment, PrescriptionItem } from '../../types';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { DoctorConsultationModal } from './DoctorConsultationModal';
 import {
@@ -13,25 +16,52 @@ import {
   CheckCircle2,
   FileText,
   Activity,
-  Play,
-  ArrowRight,
   Search,
   Sparkles,
   ScanEye,
   FlaskConical,
   Pill,
   ShieldCheck,
+  Plus,
+  Trash2,
+  AlertTriangle,
+  Save,
+  XCircle,
 } from 'lucide-react';
 
+type ClinicalTab = 'consultation' | 'history' | 'reports' | 'diagnostics' | 'prescription' | 'followup';
+
 export const DoctorDashboard: React.FC = () => {
-  const { appointments } = useApp();
+  const { appointments, isAuthenticated, updateAppointmentStatus, showToast } = useApp();
   const doctor = mockDoctors[0];
 
   const [activeConsultation, setActiveConsultation] = useState<Appointment | null>(null);
   const [patientFilter, setPatientFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'PENDING' | 'COMPLETED'>('ALL');
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [aiReviewedNoteIds, setAiReviewedNoteIds] = useState<Record<string, boolean>>({});
+  const [centerTab, setCenterTab] = useState<ClinicalTab>('consultation');
+
+  // Interactive clinical & Rx state for the selected appointment
+  const [clinicalNotes, setClinicalNotes] = useState('');
+  const [medSearch, setMedSearch] = useState('');
+  const [rxItems, setRxItems] = useState<PrescriptionItem[]>([
+    {
+      id: 'rx-1',
+      medicineName: 'Paracetamol 650mg Tablet',
+      dosage: '1 Tablet',
+      frequency: 'SOS (max 3/day)',
+      duration: '3 Days',
+      instructions: 'Take after meals if fever > 100°F',
+    },
+  ]);
+  const [rxApprovedByDoc, setRxApprovedByDoc] = useState(false);
+  const [selectedLabs, setSelectedLabs] = useState<string[]>([]);
+  const [followUpDate, setFollowUpDate] = useState('');
+
+  // Right panel AI findings review status (Approve / Edit / Reject)
+  const [aiDecision, setAiDecision] = useState<Record<string, 'PENDING' | 'APPROVED' | 'EDITED' | 'REJECTED'>>({});
+  const [aiEditedText, setAiEditedText] = useState<Record<string, string>>({});
+  const [editingAi, setEditingAi] = useState(false);
 
   const doctorAppointments = useMemo(
     () => appointments.filter((a) => a.doctorId === doctor.id || a.doctorName.includes('Rajeshwar')),
@@ -68,82 +98,125 @@ export const DoctorDashboard: React.FC = () => {
   ).length;
   const completedCount = doctorAppointments.filter((a) => a.status === 'Completed').length;
 
+  const addRxRow = () => {
+    setRxItems((prev) => [
+      ...prev,
+      {
+        id: `rx-${Date.now()}`,
+        medicineName: medSearch.trim() || '',
+        dosage: '1 Tablet',
+        frequency: 'Once daily',
+        duration: '5 Days',
+        instructions: 'After meals',
+      },
+    ]);
+    setMedSearch('');
+  };
+
+  const updateRxField = (id: string, field: keyof PrescriptionItem, value: string) => {
+    setRxItems((prev) => prev.map((r) => (r.id === id ? { ...r, [field]: value } : r)));
+  };
+
+  const removeRxRow = (id: string) => {
+    setRxItems((prev) => prev.filter((r) => r.id !== id));
+  };
+
+  const handleSaveDraft = () => {
+    showToast(`Draft notes saved for ${activePatient?.patientName || 'active patient'}.`, 'info');
+  };
+
+  const handleCompleteInline = async () => {
+    if (!activePatient) return;
+    if (!rxApprovedByDoc && rxItems.some((r) => r.medicineName.trim())) {
+      showToast('Doctor approval checkbox is required before issuing prescription.', 'error');
+      setCenterTab('prescription');
+      return;
+    }
+
+    const summary = `${clinicalNotes || 'Clinical exam completed.'}\nRx: ${rxItems
+      .map((r) => r.medicineName)
+      .filter(Boolean)
+      .join(', ')}${selectedLabs.length ? `\nLabs: ${selectedLabs.join(', ')}` : ''}${
+      followUpDate ? `\nFollow-up: ${followUpDate}` : ''
+    }`;
+
+    if (isAuthenticated && !activePatient.id.startsWith('apt-')) {
+      const res = await api.patch(`/appointments/${activePatient.id}/status`, {
+        status: 'Completed',
+        clinicalNotes: summary,
+        diagnosis: clinicalNotes.slice(0, 120) || 'OPD Clinical Consultation',
+        prescriptions: rxItems,
+        labReferrals: selectedLabs,
+        followUpDate,
+      });
+      if (!res.success) {
+        showToast(res.message || 'Unable to commit consultation.', 'error');
+        return;
+      }
+    } else {
+      updateAppointmentStatus(activePatient.id, 'Completed', summary);
+    }
+    showToast(`Consultation finalized for ${activePatient.patientName}.`, 'success');
+  };
+
+  const currentDecision = activePatient ? aiDecision[activePatient.id] || 'PENDING' : 'PENDING';
+  const defaultInsight = activePatient
+    ? `Symptom context: ${activePatient.symptoms || 'Routine follow-up'}. Check known allergies before prescribing antibiotics or NSAIDs.`
+    : 'Select a patient from the queue to inspect AI-assisted clinical context.';
+
   return (
-    <div className="space-y-6 pb-12">
+    <div className="space-y-5 pb-12">
       {/* Header Banner */}
-      <div className="hospital-hero rounded-3xl p-6 sm:p-7 shadow-elevated flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5 min-w-0">
+      <div className="bg-white dark:bg-[#101C26] rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-subtle flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 min-w-0">
         <div className="flex items-center gap-4 min-w-0">
           <img
             src={doctor.avatar}
             alt={doctor.name}
-            className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl object-cover border-2 border-cyan-300/40 shadow-md shrink-0"
+            className="w-14 h-14 rounded-2xl object-cover border border-blue-200 dark:border-slate-700 shrink-0"
           />
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-cyan-400/20 text-[#22D3EE] border border-cyan-400/30">
-                Three-Panel Clinical Workspace
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-blue-50 dark:bg-blue-950/60 text-[#2563EB] dark:text-[#22D3EE] border border-blue-200 dark:border-blue-800">
+                Three-Panel Clinical Workstation
               </span>
-              <span className="text-xs text-slate-200">MCI-REG: 44102</span>
+              <span className="text-xs font-mono text-[#475569] dark:text-slate-400">MCI-REG: 44102</span>
             </div>
-            <h1 className="text-xl sm:text-2xl font-extrabold mt-1 truncate">{doctor.name}</h1>
-            <p className="text-xs text-slate-200 truncate">
-              Senior Consultant - {doctor.specialty} &bull; {doctor.hospitalName}
+            <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#080F20] dark:text-white mt-0.5 truncate">
+              {doctor.name}
+            </h1>
+            <p className="text-xs text-[#475569] dark:text-slate-400 truncate">
+              {doctor.specialty} &bull; {doctor.hospitalName} &bull; Queue: {scheduledCount} Scheduled / {inConsultationCount} Waiting / {completedCount} Done
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <Link
             to="/doctor/inpatients"
-            className="px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white font-semibold text-xs rounded-xl border border-white/15 transition-colors flex items-center gap-1.5"
+            className="px-3.5 py-2 bg-[#F5F7FA] dark:bg-[#080F20] border border-slate-200 dark:border-slate-700 text-[#080F20] dark:text-white font-bold text-xs rounded-xl flex items-center gap-1.5"
           >
-            <Activity className="w-3.5 h-3.5 text-[#22D3EE]" />
+            <Activity className="w-3.5 h-3.5 text-[#0D9488]" />
             <span>Ward Rounds</span>
           </Link>
           <Link
             to="/doctor/appointments"
-            className="px-4 py-2 bg-[#0D9488] hover:bg-[#0F766E] text-white font-bold text-xs rounded-xl shadow-sm transition-colors flex items-center gap-1.5"
+            className="px-4 py-2 bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs rounded-xl flex items-center gap-1.5"
           >
             <Calendar className="w-4 h-4" />
-            <span>Full OPD Queue ({doctorAppointments.length})</span>
+            <span>Full Schedule</span>
           </Link>
         </div>
       </div>
 
-      {/* Quick Metrics Row */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <div className="bg-white dark:bg-[#071B33] p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-card">
-          <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Scheduled</span>
-          <div className="text-2xl font-bold text-[#071B33] dark:text-white mt-1">{scheduledCount}</div>
-          <span className="text-[11px] text-[#0D9488] font-medium">Pending consultations</span>
-        </div>
-        <div className="bg-white dark:bg-[#071B33] p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-card">
-          <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Checked In</span>
-          <div className="text-2xl font-bold text-[#2563EB] mt-1">{inConsultationCount}</div>
-          <span className="text-[11px] text-[#2563EB] font-medium">Waiting at OPD desk</span>
-        </div>
-        <div className="bg-white dark:bg-[#071B33] p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-card">
-          <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Completed</span>
-          <div className="text-2xl font-bold text-[#16A34A] mt-1">{completedCount}</div>
-          <span className="text-[11px] text-[#16A34A] font-medium">Prescriptions signed</span>
-        </div>
-        <div className="bg-white dark:bg-[#071B33] p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-card">
-          <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Consultation Queue</span>
-          <div className="text-2xl font-bold text-[#071B33] dark:text-white mt-1">{doctorAppointments.length}</div>
-          <span className="text-[11px] text-slate-500 font-medium">Assigned today</span>
-        </div>
-      </div>
-
-      {/* THREE-PANEL CLINICAL WORKSPACE */}
+      {/* THREE-PANEL WORKSTATION */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* LEFT PANEL: Patient Queue, Search & Status */}
-        <section className="lg:col-span-4 bg-white dark:bg-[#071B33] rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-card space-y-3">
+        {/* LEFT PANEL: Patient Queue & Token Status */}
+        <section className="lg:col-span-3 bg-white dark:bg-[#101C26] rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-subtle space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-[#071B33] dark:text-white flex items-center gap-2">
-              <Users className="w-4 h-4 text-[#0D9488]" />
-              <span>OPD Patient Queue</span>
+            <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#2563EB] flex items-center gap-1.5">
+              <Users className="w-3.5 h-3.5" />
+              <span>Patient Queue ({filteredQueue.length})</span>
             </h2>
-            <span className="text-[11px] font-semibold text-slate-500">{filteredQueue.length} shown</span>
           </div>
 
           <div className="relative">
@@ -152,21 +225,21 @@ export const DoctorDashboard: React.FC = () => {
               type="text"
               value={patientFilter}
               onChange={(e) => setPatientFilter(e.target.value)}
-              placeholder="Filter patient or symptom..."
-              className="w-full pl-8 pr-3 py-2 rounded-xl bg-slate-50 dark:bg-[#020617] border border-slate-200 dark:border-slate-700 text-xs focus:outline-none focus:ring-2 focus:ring-[#0D9488]"
+              placeholder="Search patient or symptom..."
+              className="w-full pl-8 pr-3 py-2 rounded-xl bg-[#F5F7FA] dark:bg-[#080F20] border border-slate-200 dark:border-slate-700 text-xs"
             />
           </div>
 
-          <div className="flex gap-1.5 text-[11px]">
+          <div className="flex gap-1 text-[10px]">
             {(['ALL', 'PENDING', 'COMPLETED'] as const).map((f) => (
               <button
                 key={f}
                 type="button"
                 onClick={() => setStatusFilter(f)}
-                className={`px-2.5 py-1 rounded-lg font-bold transition-colors ${
+                className={`flex-1 py-1 rounded-lg font-bold ${
                   statusFilter === f
-                    ? 'bg-[#0D9488] text-white'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                    ? 'bg-[#2563EB] text-white'
+                    : 'bg-[#F5F7FA] dark:bg-[#080F20] text-[#475569] dark:text-slate-300'
                 }`}
               >
                 {f}
@@ -174,218 +247,399 @@ export const DoctorDashboard: React.FC = () => {
             ))}
           </div>
 
-          <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1">
-            {filteredQueue.length === 0 ? (
-              <div className="p-6 text-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-xl">
-                No matching patients in queue.
-              </div>
-            ) : (
-              filteredQueue.map((apt) => {
-                const isSelected = activePatient?.id === apt.id;
-                return (
-                  <button
-                    key={apt.id}
-                    type="button"
-                    onClick={() => setSelectedId(apt.id)}
-                    className={`w-full text-left p-3 rounded-xl border transition-all space-y-1 ${
-                      isSelected
-                        ? 'bg-[#CCFBF1]/45 dark:bg-teal-950/50 border-[#0D9488] shadow-2xs'
-                        : 'bg-slate-50 dark:bg-[#020617]/60 border-slate-200/80 dark:border-slate-800 hover:border-slate-300'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-xs text-[#071B33] dark:text-white truncate">{apt.patientName}</span>
-                      <StatusBadge status={apt.status} />
-                    </div>
-                    <div className="flex items-center gap-2 text-[11px] text-slate-500">
-                      <Clock className="w-3 h-3 text-[#0D9488]" />
-                      <span>{apt.timeSlot}</span>
-                      <span>&bull;</span>
-                      <span>{apt.type}</span>
-                    </div>
-                    <p className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
-                      {apt.symptoms || 'Routine follow-up consultation'}
-                    </p>
-                  </button>
-                );
-              })
-            )}
+          <div className="space-y-2 max-h-[490px] overflow-y-auto pr-1">
+            {filteredQueue.map((apt, idx) => {
+              const isSelected = activePatient?.id === apt.id;
+              return (
+                <button
+                  key={apt.id}
+                  type="button"
+                  onClick={() => setSelectedId(apt.id)}
+                  className={`w-full text-left p-3 rounded-xl border transition-all space-y-1 ${
+                    isSelected
+                      ? 'bg-blue-50/70 dark:bg-blue-950/40 border-[#2563EB]'
+                      : 'bg-[#F5F7FA] dark:bg-[#080F20] border-slate-200/80 dark:border-slate-800 hover:border-slate-300'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="font-mono text-[10px] font-bold text-[#2563EB]">OPD-{101 + idx}</span>
+                    <StatusBadge status={apt.status} />
+                  </div>
+                  <div className="font-bold text-xs text-[#080F20] dark:text-white truncate">{apt.patientName}</div>
+                  <div className="flex items-center gap-1.5 text-[10px] text-slate-500">
+                    <Clock className="w-3 h-3 text-[#0D9488]" />
+                    <span>{apt.timeSlot} &bull; {apt.type}</span>
+                  </div>
+                </button>
+              );
+            })}
           </div>
         </section>
 
-        {/* CENTER PANEL: Consultation Workspace, Notes & Prescription Action */}
-        <section className="lg:col-span-5 bg-white dark:bg-[#071B33] rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-card space-y-4">
-          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-            <div>
-              <span className="text-[10px] font-bold uppercase tracking-wider text-[#0D9488]">
-                Active Clinical Chart
-              </span>
-              <h2 className="text-base font-bold text-[#071B33] dark:text-white">
-                {activePatient ? activePatient.patientName : 'Select a patient from OPD Queue'}
-              </h2>
-            </div>
-            {activePatient && <StatusBadge status={activePatient.status} />}
-          </div>
-
+        {/* CENTER PANEL: Tabbed Consultation, History, Reports, Diagnostics, Rx Editor, Follow-Up */}
+        <section className="lg:col-span-6 bg-white dark:bg-[#101C26] rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-subtle space-y-4">
           {activePatient ? (
-            <div className="space-y-4 text-xs">
-              <div className="grid grid-cols-2 gap-3">
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#020617] border border-slate-200/80 dark:border-slate-800">
-                  <span className="text-[10px] font-bold uppercase text-slate-400 block">Visit Slot</span>
-                  <span className="font-bold text-[#071B33] dark:text-white mt-0.5 block">
-                    {activePatient.date} &bull; {activePatient.timeSlot}
-                  </span>
+            <>
+              {/* Patient Header Strip */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-base font-bold text-[#080F20] dark:text-white">{activePatient.patientName}</h2>
+                    <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                      MRN: #{activePatient.id.slice(0, 8)}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#475569] dark:text-slate-400">
+                    {activePatient.date} &bull; {activePatient.timeSlot} &bull; {activePatient.type}
+                  </p>
                 </div>
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#020617] border border-slate-200/80 dark:border-slate-800">
-                  <span className="text-[10px] font-bold uppercase text-slate-400 block">Consultation Mode</span>
-                  <span className="font-bold text-[#071B33] dark:text-white mt-0.5 block">{activePatient.type}</span>
+                <div className="px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-[11px] font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1">
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+                  <span>Allergies: Penicillin, Sulfa</span>
                 </div>
               </div>
 
-              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#020617] border border-slate-200/80 dark:border-slate-800 space-y-1">
-                <div className="font-bold text-[#071B33] dark:text-white flex items-center gap-1.5">
-                  <Stethoscope className="w-3.5 h-3.5 text-[#0D9488]" />
-                  <span>Presenting Symptoms &amp; Intake Notes</span>
+              {/* 6 Clinical Workspace Tabs */}
+              <div className="flex flex-wrap gap-1.5 text-[11px] border-b border-slate-100 dark:border-slate-800 pb-3">
+                {[
+                  { id: 'consultation', label: 'Consultation' },
+                  { id: 'history', label: 'Medical History' },
+                  { id: 'reports', label: 'Reports' },
+                  { id: 'diagnostics', label: 'Diagnostics' },
+                  { id: 'prescription', label: 'Prescription' },
+                  { id: 'followup', label: 'Follow-up' },
+                ].map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setCenterTab(t.id as ClinicalTab)}
+                    className={`px-3 py-1.5 rounded-xl font-bold transition-colors ${
+                      centerTab === t.id
+                        ? 'bg-[#2563EB] text-white'
+                        : 'bg-[#F5F7FA] dark:bg-[#080F20] text-[#475569] dark:text-slate-300 hover:bg-slate-200/70'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Tab Content */}
+              {centerTab === 'consultation' && (
+                <div className="space-y-3 text-xs">
+                  <div className="p-3 rounded-xl bg-[#F5F7FA] dark:bg-[#080F20] border border-slate-200/80 dark:border-slate-800">
+                    <span className="text-[10px] font-bold uppercase text-slate-400 block">Chief Complaint</span>
+                    <p className="font-semibold text-[#080F20] dark:text-white mt-0.5">
+                      {activePatient.symptoms || 'Routine outpatient assessment'}
+                    </p>
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-[#080F20] dark:text-white block mb-1">
+                      Clinical Examination &amp; Diagnosis Notes
+                    </label>
+                    <textarea
+                      rows={4}
+                      value={clinicalNotes}
+                      onChange={(e) => setClinicalNotes(e.target.value)}
+                      placeholder="Enter subjective symptoms, vitals assessment, and provisional clinical notes..."
+                      className="w-full p-3 rounded-xl bg-[#F5F7FA] dark:bg-[#080F20] border border-slate-200 dark:border-slate-700 text-xs"
+                    />
+                  </div>
                 </div>
-                <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                  {activePatient.symptoms || 'Patient booked for scheduled clinical assessment and medication review.'}
-                </p>
-              </div>
+              )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <Link
-                  to="/laboratory"
-                  className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#0D9488] flex items-center justify-between text-xs font-semibold text-[#071B33] dark:text-slate-200"
-                >
-                  <span className="inline-flex items-center gap-2">
-                    <FlaskConical className="w-4 h-4 text-[#D97706]" />
-                    Diagnostic Referrals
-                  </span>
-                  <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
-                </Link>
-                <Link
-                  to="/doctor/availability"
-                  className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#0D9488] flex items-center justify-between text-xs font-semibold text-[#071B33] dark:text-slate-200"
-                >
-                  <span className="inline-flex items-center gap-2">
-                    <Clock className="w-4 h-4 text-[#2563EB]" />
-                    Follow-Up Slots
-                  </span>
-                  <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
-                </Link>
-              </div>
+              {centerTab === 'history' && (
+                <div className="space-y-2.5 text-xs">
+                  {mockMedicalRecords.slice(0, 3).map((rec) => (
+                    <div key={rec.id} className="p-3 rounded-xl bg-[#F5F7FA] dark:bg-[#080F20] border border-slate-200 dark:border-slate-800">
+                      <div className="flex justify-between font-bold">
+                        <span>{rec.title}</span>
+                        <span className="text-[10px] text-slate-500">{rec.date}</span>
+                      </div>
+                      <p className="text-[11px] text-[#475569] dark:text-slate-400 mt-1">{rec.summary}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
 
-              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
-                {activePatient.status !== 'Completed' ? (
+              {centerTab === 'reports' && (
+                <div className="space-y-2 text-xs">
+                  <div className="p-4 rounded-xl bg-[#F5F7FA] dark:bg-[#080F20] border border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                    <div>
+                      <div className="font-bold">Diagnostic &amp; Imaging Results</div>
+                      <p className="text-[11px] text-slate-500">Review lab analytes or open the Medical Computer Vision queue.</p>
+                    </div>
+                    <Link to="/vision" className="px-3 py-1.5 rounded-lg bg-[#2563EB] text-white font-bold text-[11px]">
+                      Open Imaging
+                    </Link>
+                  </div>
+                </div>
+              )}
+
+              {centerTab === 'diagnostics' && (
+                <div className="space-y-2 text-xs">
+                  <div className="font-bold text-[#080F20] dark:text-white">Select Diagnostic Lab Referrals</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-52 overflow-y-auto">
+                    {mockDiagnosticTests.slice(0, 6).map((test) => {
+                      const checked = selectedLabs.includes(test.name);
+                      return (
+                        <button
+                          key={test.id}
+                          type="button"
+                          onClick={() =>
+                            setSelectedLabs((p) => (checked ? p.filter((x) => x !== test.name) : [...p, test.name]))
+                          }
+                          className={`p-2.5 rounded-xl border text-left transition-colors ${
+                            checked
+                              ? 'bg-blue-50 dark:bg-blue-950/50 border-[#2563EB] font-bold'
+                              : 'bg-[#F5F7FA] dark:bg-[#080F20] border-slate-200 dark:border-slate-800'
+                          }`}
+                        >
+                          <div className="truncate">{test.name}</div>
+                          <div className="text-[10px] text-slate-500">{test.category}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {centerTab === 'prescription' && (
+                <div className="space-y-3 text-xs">
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={medSearch}
+                      onChange={(e) => setMedSearch(e.target.value)}
+                      placeholder="Search or enter medicine formulation..."
+                      className="flex-1 p-2 rounded-xl bg-[#F5F7FA] dark:bg-[#080F20] border border-slate-200 dark:border-slate-700"
+                    />
+                    <button
+                      type="button"
+                      onClick={addRxRow}
+                      className="px-3 py-2 rounded-xl bg-[#0D9488] text-white font-bold inline-flex items-center gap-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Add
+                    </button>
+                  </div>
+
+                  <div className="space-y-2 max-h-56 overflow-y-auto">
+                    {rxItems.map((row) => (
+                      <div key={row.id} className="p-2.5 rounded-xl bg-[#F5F7FA] dark:bg-[#080F20] border border-slate-200 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                        <input
+                          value={row.medicineName}
+                          onChange={(e) => updateRxField(row.id, 'medicineName', e.target.value)}
+                          placeholder="Medicine name"
+                          className="sm:col-span-4 p-1.5 rounded-lg bg-white dark:bg-[#101C26] border border-slate-200 dark:border-slate-700 font-semibold"
+                        />
+                        <input
+                          value={row.dosage}
+                          onChange={(e) => updateRxField(row.id, 'dosage', e.target.value)}
+                          placeholder="Dosage"
+                          className="sm:col-span-2 p-1.5 rounded-lg bg-white dark:bg-[#101C26] border border-slate-200 dark:border-slate-700"
+                        />
+                        <input
+                          value={row.frequency}
+                          onChange={(e) => updateRxField(row.id, 'frequency', e.target.value)}
+                          placeholder="Frequency"
+                          className="sm:col-span-3 p-1.5 rounded-lg bg-white dark:bg-[#101C26] border border-slate-200 dark:border-slate-700"
+                        />
+                        <input
+                          value={row.duration}
+                          onChange={(e) => updateRxField(row.id, 'duration', e.target.value)}
+                          placeholder="Days"
+                          className="sm:col-span-2 p-1.5 rounded-lg bg-white dark:bg-[#101C26] border border-slate-200 dark:border-slate-700"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => removeRxRow(row.id)}
+                          aria-label="Remove medicine"
+                          className="sm:col-span-1 text-rose-600 flex justify-center"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  <label className="flex items-center gap-2 pt-1 cursor-pointer font-semibold text-[#080F20] dark:text-white">
+                    <input
+                      type="checkbox"
+                      checked={rxApprovedByDoc}
+                      onChange={(e) => setRxApprovedByDoc(e.target.checked)}
+                      className="rounded text-[#0D9488]"
+                    />
+                    <span>I verify medication dosage, allergies, and approve this e-Prescription</span>
+                  </label>
+                </div>
+              )}
+
+              {centerTab === 'followup' && (
+                <div className="space-y-3 text-xs">
+                  <label className="font-bold text-[#080F20] dark:text-white block">Schedule Next Follow-Up Date</label>
+                  <input
+                    type="date"
+                    value={followUpDate}
+                    onChange={(e) => setFollowUpDate(e.target.value)}
+                    className="p-2.5 rounded-xl bg-[#F5F7FA] dark:bg-[#080F20] border border-slate-200 dark:border-slate-700"
+                  />
+                </div>
+              )}
+
+              {/* Bottom Clinical Action Bar */}
+              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleSaveDraft}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-bold inline-flex items-center gap-1"
+                  >
+                    <Save className="w-3.5 h-3.5" /> Save Draft
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCenterTab('diagnostics')}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-bold inline-flex items-center gap-1"
+                  >
+                    <FlaskConical className="w-3.5 h-3.5 text-[#2563EB]" /> Request Lab
+                  </button>
                   <button
                     type="button"
                     onClick={() => setActiveConsultation(activePatient)}
-                    className="w-full sm:w-auto px-5 py-2.5 bg-[#0D9488] hover:bg-[#0F766E] text-white rounded-xl text-xs font-bold shadow-xs flex items-center justify-center gap-1.5 transition-colors"
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-bold inline-flex items-center gap-1"
                   >
-                    <Play className="w-3.5 h-3.5 fill-white" />
-                    <span>Open Prescription &amp; Clinical Notes Editor</span>
+                    <Pill className="w-3.5 h-3.5 text-[#0D9488]" /> Full Rx Modal
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCenterTab('followup')}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-bold"
+                  >
+                    Follow-up
+                  </button>
+                </div>
+
+                {activePatient.status !== 'Completed' ? (
+                  <button
+                    type="button"
+                    onClick={handleCompleteInline}
+                    className="px-4 py-2 rounded-xl bg-[#0D9488] hover:bg-[#0F766E] text-white font-bold inline-flex items-center gap-1.5"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>Complete Consultation</span>
                   </button>
                 ) : (
-                  <span className="text-xs font-bold text-[#16A34A] bg-emerald-50 dark:bg-emerald-950/40 px-3.5 py-2 rounded-xl border border-emerald-200 dark:border-emerald-800 flex items-center gap-1.5">
-                    <CheckCircle2 className="w-4 h-4" />
-                    Consultation Signed &amp; Completed
+                  <span className="px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 font-bold">
+                    Completed ✓
                   </span>
                 )}
-                <Link to="/doctor/telemedicine" className="text-xs font-bold text-[#2563EB] hover:underline">
-                  Telemedicine Room →
-                </Link>
               </div>
-            </div>
+            </>
           ) : (
-            <div className="p-8 text-center text-xs text-slate-400">
-              No appointments assigned in this queue view.
-            </div>
+            <div className="p-8 text-center text-xs text-slate-400">No appointments in OPD queue.</div>
           )}
         </section>
 
-        {/* RIGHT PANEL: AI Clinical Context & Clinician Review Guardrails */}
-        <section className="lg:col-span-3 bg-white dark:bg-[#071B33] rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-card space-y-3">
+        {/* RIGHT PANEL: AI Clinical Insights with Approve / Edit / Reject Controls */}
+        <section className="lg:col-span-3 bg-white dark:bg-[#101C26] rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-subtle space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-[#071B33] dark:text-white flex items-center gap-1.5">
-              <Sparkles className="w-4 h-4 text-[#22D3EE]" />
-              <span>AI Clinical Context</span>
+            <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#2563EB] flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-[#0D9488]" />
+              <span>AI Clinical Insights</span>
             </h2>
-            <span className="px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 text-[10px] font-bold">
-              Doctor Gated
+            <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-bold">
+              {currentDecision}
             </span>
           </div>
 
-          <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#020617] border border-slate-200/80 dark:border-slate-800 text-[11px] space-y-2">
-            <div className="flex items-center gap-1.5 font-bold text-[#071B33] dark:text-white">
+          <div className="p-3 rounded-xl bg-[#F5F7FA] dark:bg-[#080F20] border border-slate-200 dark:border-slate-800 text-[11px] space-y-2">
+            <div className="flex items-center gap-1.5 font-bold text-[#080F20] dark:text-white">
               <ShieldCheck className="w-3.5 h-3.5 text-[#0D9488]" />
-              <span>Decision-Support Policy</span>
+              <span>Preliminary AI Context (Clinician Review Required)</span>
             </div>
-            <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-              AI summaries assist documentation only. Prescriptions, diagnostic referrals, and imaging sign-offs require explicit clinician review.
-            </p>
+            {editingAi && activePatient ? (
+              <textarea
+                rows={3}
+                value={aiEditedText[activePatient.id] ?? defaultInsight}
+                onChange={(e) =>
+                  setAiEditedText((p) => ({ ...p, [activePatient.id]: e.target.value }))
+                }
+                className="w-full p-2 rounded-lg bg-white dark:bg-[#101C26] border border-slate-300 dark:border-slate-700 text-[11px]"
+              />
+            ) : (
+              <p className="text-[#475569] dark:text-slate-300 leading-relaxed">
+                {activePatient ? aiEditedText[activePatient.id] || defaultInsight : defaultInsight}
+              </p>
+            )}
+
+            {activePatient && (
+              <div className="grid grid-cols-3 gap-1.5 pt-1 text-[10px]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingAi(false);
+                    setAiDecision((p) => ({ ...p, [activePatient.id]: 'APPROVED' }));
+                    showToast('AI insight verified by clinician.', 'success');
+                  }}
+                  className="py-1.5 rounded-lg bg-[#16A34A] text-white font-bold"
+                >
+                  Approve
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingAi((e) => !e);
+                    setAiDecision((p) => ({ ...p, [activePatient.id]: 'EDITED' }));
+                  }}
+                  className="py-1.5 rounded-lg bg-[#2563EB] text-white font-bold"
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingAi(false);
+                    setAiDecision((p) => ({ ...p, [activePatient.id]: 'REJECTED' }));
+                    showToast('AI consideration dismissed by clinician.', 'info');
+                  }}
+                  className="py-1.5 rounded-lg bg-rose-600 text-white font-bold inline-flex items-center justify-center gap-0.5"
+                >
+                  <XCircle className="w-3 h-3" /> Reject
+                </button>
+              </div>
+            )}
           </div>
 
-          {activePatient && (
-            <div className="p-3 rounded-xl bg-[#CCFBF1]/35 dark:bg-teal-950/30 border border-[#0D9488]/30 text-[11px] space-y-2">
-              <div className="font-bold text-[#071B33] dark:text-white">Pre-Visit Intake Summary</div>
-              <p className="text-slate-700 dark:text-slate-200">
-                Patient: <strong>{activePatient.patientName}</strong> &bull; Reason: {activePatient.symptoms || 'Follow-up'}
-              </p>
-              <button
-                type="button"
-                onClick={() =>
-                  setAiReviewedNoteIds((prev) => ({
-                    ...prev,
-                    [activePatient.id]: !prev[activePatient.id],
-                  }))
-                }
-                className={`w-full py-1.5 rounded-lg font-bold transition-colors ${
-                  aiReviewedNoteIds[activePatient.id]
-                    ? 'bg-[#16A34A] text-white'
-                    : 'bg-white dark:bg-[#071B33] border border-slate-200 dark:border-slate-700 text-[#071B33] dark:text-white'
-                }`}
-              >
-                {aiReviewedNoteIds[activePatient.id] ? 'Clinician Reviewed ✓' : 'Mark Context Reviewed'}
-              </button>
-            </div>
-          )}
-
-          <div className="space-y-2 pt-1">
+          <div className="space-y-2 pt-1 text-xs">
             <Link
               to="/vision"
-              className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-[#020617] hover:border-[#0D9488] border border-slate-200/80 dark:border-slate-800 text-xs font-semibold"
+              className="flex items-center justify-between p-2.5 rounded-xl bg-[#F5F7FA] dark:bg-[#080F20] border border-slate-200 dark:border-slate-800 font-semibold hover:border-[#2563EB]"
             >
               <span className="inline-flex items-center gap-2">
-                <ScanEye className="w-4 h-4 text-[#2563EB]" />
-                Medical Vision Queue
+                <ScanEye className="w-4 h-4 text-[#2563EB]" /> Medical Vision Findings
               </span>
-              <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
             </Link>
             <Link
               to="/assistant"
-              className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-[#020617] hover:border-[#0D9488] border border-slate-200/80 dark:border-slate-800 text-xs font-semibold"
+              className="flex items-center justify-between p-2.5 rounded-xl bg-[#F5F7FA] dark:bg-[#080F20] border border-slate-200 dark:border-slate-800 font-semibold hover:border-[#0D9488]"
             >
               <span className="inline-flex items-center gap-2">
-                <FileText className="w-4 h-4 text-[#0D9488]" />
-                Multi-Agent AI Copilot
+                <Stethoscope className="w-4 h-4 text-[#0D9488]" /> AI Clinical Copilot
               </span>
-              <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
             </Link>
             <Link
-              to="/doctor/appointments"
-              className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-[#020617] hover:border-[#0D9488] border border-slate-200/80 dark:border-slate-800 text-xs font-semibold"
+              to="/doctor/telemedicine"
+              className="flex items-center justify-between p-2.5 rounded-xl bg-[#F5F7FA] dark:bg-[#080F20] border border-slate-200 dark:border-slate-800 font-semibold hover:border-[#2563EB]"
             >
               <span className="inline-flex items-center gap-2">
-                <Pill className="w-4 h-4 text-[#16A34A]" />
-                Appointments &amp; e-Rx
+                <FileText className="w-4 h-4 text-[#16A34A]" /> Telemedicine Room
               </span>
-              <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
             </Link>
           </div>
         </section>
       </div>
 
-      {/* Consultation Modal */}
+      {/* Preserved Full Consultation Modal */}
       <DoctorConsultationModal
         isOpen={!!activeConsultation}
         onClose={() => setActiveConsultation(null)}

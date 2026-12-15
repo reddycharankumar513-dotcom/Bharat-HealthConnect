@@ -40,24 +40,33 @@ interface DemoStep {
 const DEMO_STEPS: DemoStep[] = [
   {
     num: 1,
-    title: 'Multilingual AI Voice & Symptom Intake',
+    title: 'Synthetic Patient Registration',
+    portal: 'Patient Onboarding (Isolated Demo)',
+    modeTag: 'ISOLATED SYNTHETIC DEMO',
+    explanation: 'Registers a synthetic citizen profile with patient consent toggles while blocking self-assigned clinical/admin roles.',
+    actionLabel: 'Register Synthetic Patient',
+    resultNote: 'Synthetic Patient ID BHC-PAT-DEMO01 initialized in isolated evaluator memory.',
+  },
+  {
+    num: 2,
+    title: 'Multilingual AI Voice Interaction',
     portal: 'Patient • HealthConnect AI',
     modeTag: 'ISOLATED SYNTHETIC DEMO',
-    explanation: 'Synthetic citizen speaks or types mild fever and fatigue in Hindi/English. HealthConnect AI gathers duration and highlights general next steps without diagnosing.',
+    explanation: 'Synthetic citizen speaks or types mild fever and fatigue in Hindi/English. HealthConnect AI gathers duration without autonomous diagnosis.',
     actionLabel: 'Simulate Symptom Intake',
     resultNote: 'Synthetic Intake Logged: Duration 2 days, Severity Mild, Suggested Department: General Medicine / Cardiology screen.',
   },
   {
-    num: 2,
+    num: 3,
     title: 'Participating Hospital Discovery',
-    portal: 'Public Discovery & Maps',
+    portal: 'Public 40/60 Discovery & Maps',
     modeTag: 'LIVE NON-DESTRUCTIVE API',
     explanation: 'Queries real backend endpoint GET /api/hospital/discover-nearby to retrieve participating facilities around Hyderabad without modifying database state.',
     actionLabel: 'Query Live Hospital API',
     resultNote: 'Live participating facilities loaded from Cloud Firestore / Maps service.',
   },
   {
-    num: 3,
+    num: 4,
     title: 'Appointment Booking Confirmation',
     portal: 'Patient Portal',
     modeTag: 'ISOLATED SYNTHETIC DEMO',
@@ -66,85 +75,112 @@ const DEMO_STEPS: DemoStep[] = [
     resultNote: 'Synthetic Booking BHC-DEMO-408 confirmed for 10:30 AM (Isolated Demo Memory).',
   },
   {
-    num: 4,
-    title: 'Digital OPD Queue Token Issued',
+    num: 5,
+    title: 'Digital Queue Token Generation',
     portal: 'Reception & Smart Queue',
     modeTag: 'ISOLATED SYNTHETIC DEMO',
-    explanation: 'Generates digital queue token OPD-104 displayed simultaneously on patient view and hospital waiting screen.',
+    explanation: 'Generates digital queue token OPD-104 displayed simultaneously on patient view and masked public waiting screen.',
     actionLabel: 'Issue Token OPD-104',
     resultNote: 'Token OPD-104 issued • Estimated wait updated on demonstration display.',
   },
   {
-    num: 5,
-    title: 'Doctor Reviews Patient Record',
-    portal: 'Doctor Three-Panel Console',
+    num: 6,
+    title: 'Doctor Consultation & Clinical Review',
+    portal: 'Doctor Three-Panel Workstation',
     modeTag: 'ISOLATED SYNTHETIC DEMO',
-    explanation: 'Clinician reviews consenting synthetic history, allergies (Penicillin alert), and intake notes inside the 3-panel consultation console.',
+    explanation: 'Clinician reviews consenting synthetic history, allergies (Penicillin alert), and AI insights inside the 3-panel consultation console.',
     actionLabel: 'Mark Chart Reviewed',
     resultNote: 'Clinician Sign-Off Recorded: Allergies checked, physical vitals correlated.',
   },
   {
-    num: 6,
+    num: 7,
     title: 'Diagnostic Test Request Created',
     portal: 'Doctor → Diagnostic Lab',
     modeTag: 'ISOLATED SYNTHETIC DEMO',
-    explanation: 'Clinician orders Complete Blood Count & Fasting Lipid Panel directly into the connected laboratory sample queue.',
+    explanation: 'Clinician orders Complete Blood Count & Fasting Lipid Panel directly into the connected laboratory Kanban queue.',
     actionLabel: 'Send Synthetic Lab Order',
-    resultNote: 'Lab Requisition LAB-DEMO-92 created • Sample Barcode generated.',
+    resultNote: 'Lab Requisition LAB-DEMO-92 created • Assigned to Test Requested column.',
   },
   {
-    num: 7,
-    title: 'Laboratory Publishes Synthetic Report',
-    portal: 'Diagnostic Laboratory',
+    num: 8,
+    title: 'Laboratory Sample Tracking',
+    portal: 'Diagnostic Laboratory Kanban',
     modeTag: 'ISOLATED SYNTHETIC DEMO',
-    explanation: 'Lab technician transitions sample through Collected → Processing → Verified Report Upload with clinician visibility.',
+    explanation: 'Sample moves across Sample Collected and Testing in Progress with barcoded chain-of-custody.',
+    actionLabel: 'Advance Sample Stage',
+    resultNote: 'Barcode SMPL-992 tracked cleanly into Testing in Progress.',
+  },
+  {
+    num: 9,
+    title: 'Synthetic Report Verification',
+    portal: 'Diagnostic Lab Verification',
+    modeTag: 'ISOLATED SYNTHETIC DEMO',
+    explanation: 'Lab verifies analyte ranges and publishes synthetic PDF report to authorized doctor & patient portals.',
     actionLabel: 'Publish Synthetic PDF Report',
     resultNote: 'Report Status: AVAILABLE_TO_PATIENT (Synthetic Reference Range Panel).',
   },
   {
-    num: 8,
-    title: 'Demonstration Prescription Signed',
+    num: 10,
+    title: 'Doctor-Reviewed Demonstration Prescription',
     portal: 'Doctor e-Rx Editor',
     modeTag: 'ISOLATED SYNTHETIC DEMO',
-    explanation: 'Doctor issues signed demonstration prescription (Paracetamol 650mg SOS, 5-day course) synced to pharmacy eligibility.',
+    explanation: 'Doctor issues signed demonstration prescription synced to participating pharmacy fulfilment.',
     actionLabel: 'Sign Demo Prescription',
     resultNote: 'Synthetic e-Rx RX-DEMO-71 signed with MCI verification tag.',
   },
   {
-    num: 9,
-    title: 'Pharmacy Verifies & Fulfils Prescription',
-    portal: 'Smart Pharmacy Desk',
+    num: 11,
+    title: 'Pharmacy QR & Batch Verification',
+    portal: 'Smart Pharmacy Scanner',
     modeTag: 'ISOLATED SYNTHETIC DEMO',
-    explanation: 'Participating pharmacist verifies synthetic Rx and confirms batch expiry date before dispensing.',
-    actionLabel: 'Verify Batch & Dispense',
-    resultNote: 'Batch #BN-2027-A verified non-expired • Offline demonstration receipt generated.',
+    explanation: 'Pharmacist scans batch QR/barcode to validate expiry and prescription eligibility.',
+    actionLabel: 'Verify Batch QR',
+    resultNote: 'Batch #BN-2027-A verified non-expired & non-recalled.',
   },
   {
-    num: 10,
-    title: 'QR Scan Updates Demonstration Stock',
-    portal: 'Pharmacy QR Inventory',
+    num: 12,
+    title: 'Prescription Fulfilment & Offline Receipt',
+    portal: 'Pharmacy POS Checkout',
     modeTag: 'ISOLATED SYNTHETIC DEMO',
-    explanation: 'Simulates QR/barcode confirmation deduct-on-sale transaction strictly on isolated demonstration stock.',
-    actionLabel: 'Run QR Stock Deduction',
+    explanation: 'Completes demonstration counter checkout and generates offline cash/UPI receipt (no Razorpay).',
+    actionLabel: 'Confirm Fulfilment',
+    resultNote: 'Prescription RX-DEMO-71 marked fulfilled with offline bill receipt.',
+  },
+  {
+    num: 13,
+    title: 'Atomic Inventory Stock Deduction',
+    portal: 'Pharmacy Inventory Ledger',
+    modeTag: 'ISOLATED SYNTHETIC DEMO',
+    explanation: 'Deducts dispensed quantity inside isolated evaluator state and checks low-stock threshold.',
+    actionLabel: 'Update Demo Stock',
     resultNote: 'Isolated Demo Stock Updated: 120 units → 118 units (Zero real inventory touched).',
   },
   {
-    num: 11,
-    title: 'Patient Receives Connected Notification',
+    num: 14,
+    title: 'Supplier Reorder Purchase Request',
+    portal: 'Medical Supplier Procurement',
+    modeTag: 'ISOLATED SYNTHETIC DEMO',
+    explanation: 'Triggers synthetic replenishment PO to wholesale supplier after low-stock threshold alert.',
+    actionLabel: 'Create Synthetic PO',
+    resultNote: 'Synthetic Purchase Order PO-DEMO-304 queued for supplier approval.',
+  },
+  {
+    num: 15,
+    title: 'Patient Notification Delivery',
     portal: 'Patient Notifications',
     modeTag: 'ISOLATED SYNTHETIC DEMO',
-    explanation: 'Sends structured update for report availability and medication pickup inside the isolated evaluator session.',
+    explanation: 'Sends structured update for verified diagnostic report and medication pickup inside evaluator session.',
     actionLabel: 'Dispatch Demo Notice',
     resultNote: 'Synthetic Notification Delivered: Lab report ready & pharmacy order dispensed.',
   },
   {
-    num: 12,
-    title: 'Hospital Command Center Updated',
-    portal: 'Hospital Admin Telemetry',
+    num: 16,
+    title: 'Hospital Command Center Telemetry',
+    portal: 'Hospital Admin Operations',
     modeTag: 'ISOLATED SYNTHETIC DEMO',
-    explanation: 'Reflects completed synthetic consultation, queue closure, and pharmacy fulfilment inside the operational monitor.',
-    actionLabel: 'Complete Evaluator Cycle',
-    resultNote: 'Full 12-stage connected patient cycle completed cleanly in isolated evaluator sandbox.',
+    explanation: 'Reflects completed synthetic consultation, queue closure, and stock turnover in the hospital command center.',
+    actionLabel: 'Complete 16-Step Cycle',
+    resultNote: 'Full 16-stage connected healthcare cycle completed cleanly in isolated evaluator sandbox.',
   },
 ];
 
@@ -168,7 +204,7 @@ export const ExperienceDemoPage: React.FC = () => {
     setRunningStep(true);
     try {
       let note = step.resultNote;
-      if (step.num === 2) {
+      if (step.num === 3) {
         try {
           const res: any = await api.get('/hospital/discover-nearby?lat=17.4241&lng=78.4125&type=HOSPITAL');
           if (res.success && Array.isArray(res.facilities)) {
@@ -178,7 +214,7 @@ export const ExperienceDemoPage: React.FC = () => {
         } catch {
           note = 'Live API unreachable offline — synthetic facility list shown.';
         }
-      } else if (step.num === 10) {
+      } else if (step.num === 13) {
         setDemoStock((s) => (s === 120 ? 118 : s));
       }
       setCompletedSteps((prev) => ({ ...prev, [step.num]: note }));
@@ -213,7 +249,7 @@ export const ExperienceDemoPage: React.FC = () => {
               Bharat HealthConnect Interactive Walkthrough
             </h1>
             <p className="text-xs sm:text-sm text-slate-300 max-w-3xl">
-              Step through all 12 interconnected stages, inspect live API endpoints vs. isolated synthetic steps, explore our 3D digital twin, and review Responsible AI safeguards.
+              Step through all 16 interconnected stages, inspect live API endpoints vs. isolated synthetic steps, explore our 3D digital twin, and review Responsible AI safeguards.
             </p>
           </div>
 
@@ -240,8 +276,8 @@ export const ExperienceDemoPage: React.FC = () => {
         {/* Evaluator Section Navigation */}
         <div className="flex flex-wrap gap-2 pt-2 border-t border-white/10 text-xs">
           {[
-            { id: 'guided', label: 'Start Guided Demo (12 Steps)' },
-            { id: 'explore', label: 'Explore Independently' },
+            { id: 'guided', label: 'Start Guided Demo (16 Steps)' },
+            { id: 'explore', label: 'Explore Modules' },
             { id: 'roles', label: 'Role-Based Demonstration' },
             { id: 'architecture', label: 'Project Architecture & 3D Twin' },
             { id: 'responsible-ai', label: 'Responsible AI Overview' },

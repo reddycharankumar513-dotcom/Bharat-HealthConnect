@@ -105,7 +105,8 @@ export const LabDashboard: React.FC = () => {
     }
   };
 
-  const [viewMode, setViewMode] = useState<'kanban' | 'analytics'>('kanban');
+  const [viewMode, setViewMode] = useState<'kanban' | 'table' | 'analytics'>('kanban');
+  const [selectedBooking, setSelectedBooking] = useState<any | null>(null);
 
   const kanbanColumns = [
     {
@@ -178,12 +179,21 @@ export const LabDashboard: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => setViewMode('analytics')}
+              onClick={() => setViewMode('table')}
               className={`px-3 py-1.5 rounded-lg font-bold ${
-                viewMode === 'analytics' ? 'bg-[#2563EB] text-white' : 'text-slate-600 dark:text-slate-300'
+                viewMode === 'table' ? 'bg-[#2563EB] text-white' : 'text-slate-600 dark:text-slate-300'
               }`}
             >
-              Pipeline Chart
+              Table View
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('analytics')}
+              className={`px-3 py-1.5 rounded-lg font-bold ${
+                viewMode === 'analytics' ? 'bg-slate-800 text-white' : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              Analytics
             </button>
           </div>
           <button
@@ -211,71 +221,149 @@ export const LabDashboard: React.FC = () => {
       </div>
 
       {viewMode === 'kanban' ? (
-        <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5 gap-4 items-start">
-          {kanbanColumns.map((col) => (
-            <div
-              key={col.id}
-              className={`rounded-2xl bg-white dark:bg-[#101C26] border border-slate-200 dark:border-slate-800 border-t-4 ${col.accent} p-3.5 space-y-3 shadow-subtle min-h-[320px]`}
-            >
-              <div className="flex items-center justify-between">
-                <h2 className="text-xs font-extrabold text-[#080F20] dark:text-white">{col.title}</h2>
-                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${col.badge}`}>
-                  {col.items.length}
-                </span>
-              </div>
+        <div className={`grid grid-cols-1 gap-4 items-start ${selectedBooking ? 'xl:grid-cols-12' : ''}`}>
+          <div className={`${selectedBooking ? 'xl:col-span-9' : ''} grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5 gap-3 items-start`}>
+            {kanbanColumns.map((col) => (
+              <div
+                key={col.id}
+                className={`rounded-2xl bg-white dark:bg-[#101C26] border border-slate-200 dark:border-slate-800 border-t-4 ${col.accent} p-3.5 space-y-3 shadow-subtle min-h-[320px]`}
+              >
+                <div className="flex items-center justify-between">
+                  <h2 className="text-xs font-extrabold text-[#080F20] dark:text-white">{col.title}</h2>
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${col.badge}`}>
+                    {col.items.length}
+                  </span>
+                </div>
 
-              <div className="space-y-2.5">
-                {col.items.length === 0 ? (
-                  <div className="p-4 text-center text-[11px] text-slate-400 border border-dashed border-slate-200 dark:border-slate-700 rounded-xl">
-                    No tests in this stage
-                  </div>
-                ) : (
-                  col.items.map((b) => (
-                    <div
-                      key={b.id}
-                      className="p-3 rounded-xl bg-[#F5F7FA] dark:bg-[#080F20] border border-slate-200/80 dark:border-slate-800 space-y-2 text-xs"
-                    >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="font-mono text-[10px] font-bold text-[#2563EB]">{b.bookingRef}</span>
-                        <StatusBadge status={b.status} />
-                      </div>
-                      <div className="font-bold text-[#080F20] dark:text-white leading-snug">{b.testName}</div>
-                      <div className="text-[11px] text-[#475569] dark:text-slate-400">
-                        {b.patientName} &bull; {b.collectionType}
-                      </div>
-                      <div className="flex flex-wrap gap-1.5 pt-1">
-                        {liveBookings.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => setAnalyteBooking(b)}
-                            className="px-2 py-1 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-[10px] font-bold inline-flex items-center gap-1"
-                          >
-                            <ListPlus className="w-3 h-3" /> Analytes
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => setUploadModalBooking(b)}
-                          className="px-2 py-1 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[10px] font-bold inline-flex items-center gap-1"
-                        >
-                          <UploadCloud className="w-3 h-3" /> PDF
-                        </button>
-                        {b.status === 'Processing' && (
-                          <button
-                            type="button"
-                            onClick={() => setApprovalModalBooking(b)}
-                            className="px-2 py-1 rounded-lg bg-amber-600 text-white text-[10px] font-bold inline-flex items-center gap-1"
-                          >
-                            <ShieldCheck className="w-3 h-3" /> Verify
-                          </button>
-                        )}
-                      </div>
+                <div className="space-y-2.5">
+                  {col.items.length === 0 ? (
+                    <div className="p-4 text-center text-[11px] text-slate-400 border border-dashed border-slate-200 dark:border-slate-700 rounded-xl">
+                      No tests in this stage
                     </div>
-                  ))
-                )}
+                  ) : (
+                    col.items.map((b) => (
+                      <div
+                        key={b.id}
+                        onClick={() => setSelectedBooking(b)}
+                        className={`p-3 rounded-xl border space-y-2 text-xs cursor-pointer transition-colors ${
+                          selectedBooking?.id === b.id
+                            ? 'bg-violet-50/70 dark:bg-violet-950/40 border-violet-500'
+                            : 'bg-[#F5F7FA] dark:bg-[#080F20] border-slate-200/80 dark:border-slate-800 hover:border-violet-300'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-mono text-[10px] font-bold text-[#2563EB]">{b.bookingRef}</span>
+                          <StatusBadge status={b.status} />
+                        </div>
+                        <div className="font-bold text-[#080F20] dark:text-white leading-snug">{b.testName}</div>
+                        <div className="text-[11px] text-[#475569] dark:text-slate-400">
+                          {b.patientName} &bull; {b.collectionType}
+                        </div>
+                        <div className="flex flex-wrap gap-1.5 pt-1" onClick={(e) => e.stopPropagation()}>
+                          {liveBookings.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setAnalyteBooking(b)}
+                              className="px-2 py-1 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-[10px] font-bold inline-flex items-center gap-1"
+                            >
+                              <ListPlus className="w-3 h-3" /> Analytes
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setUploadModalBooking(b)}
+                            className="px-2 py-1 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[10px] font-bold inline-flex items-center gap-1"
+                          >
+                            <UploadCloud className="w-3 h-3" /> PDF
+                          </button>
+                          {b.status === 'Processing' && (
+                            <button
+                              type="button"
+                              onClick={() => setApprovalModalBooking(b)}
+                              className="px-2 py-1 rounded-lg bg-amber-600 text-white text-[10px] font-bold inline-flex items-center gap-1"
+                            >
+                              <ShieldCheck className="w-3 h-3" /> Verify
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            ))}
+          </div>
+
+          {selectedBooking && (
+            <aside className="xl:col-span-3 bg-white dark:bg-[#101C26] rounded-2xl border border-violet-300 dark:border-violet-800 p-4 shadow-card space-y-3 text-xs">
+              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2">
+                <span className="font-mono font-bold text-violet-700 dark:text-violet-300">{selectedBooking.bookingRef}</span>
+                <button type="button" onClick={() => setSelectedBooking(null)} className="text-[11px] text-slate-400 hover:text-slate-700">
+                  Close
+                </button>
+              </div>
+              <div>
+                <div className="font-bold text-sm text-[#080F20] dark:text-white">{selectedBooking.testName}</div>
+                <div className="text-[#475569] dark:text-slate-400 mt-0.5">Patient: {selectedBooking.patientName}</div>
+                <div className="text-[11px] text-slate-500">Barcode: {selectedBooking.sampleBarcode || 'Pending Phlebotomy'}</div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-[#F5F7FA] dark:bg-[#080F20] space-y-1 text-[11px]">
+                <div className="font-bold text-[#2563EB]">Sample Lifecycle</div>
+                <div>Schedule: {selectedBooking.scheduledDate} {selectedBooking.scheduledTime}</div>
+                <div>Status: <strong>{selectedBooking.status}</strong></div>
+              </div>
+              <div className="flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={() => setUploadModalBooking(selectedBooking)}
+                  className="w-full py-2 rounded-xl bg-[#2563EB] text-white font-bold"
+                >
+                  Upload Verified PDF Report
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    showToast(`Re-test sample request flagged for ${selectedBooking.bookingRef}.`, 'info');
+                  }}
+                  className="w-full py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-bold"
+                >
+                  Request Sample Re-Test
+                </button>
+              </div>
+            </aside>
+          )}
+        </div>
+      ) : viewMode === 'table' ? (
+        <div className="bg-white dark:bg-[#101C26] rounded-2xl border border-slate-200 dark:border-slate-800 shadow-subtle overflow-x-auto">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead className="bg-[#F5F7FA] dark:bg-[#080F20] text-[#475569] uppercase text-[10px]">
+              <tr>
+                <th className="px-4 py-3 font-bold">Ref</th>
+                <th className="px-4 py-3 font-bold">Test</th>
+                <th className="px-4 py-3 font-bold">Patient</th>
+                <th className="px-4 py-3 font-bold">Status</th>
+                <th className="px-4 py-3 font-bold text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {normalizedBookings.map((b) => (
+                <tr key={b.id} className="hover:bg-[#F5F7FA]/70 dark:hover:bg-[#080F20]/40">
+                  <td className="px-4 py-3 font-mono font-bold text-[#2563EB]">{b.bookingRef}</td>
+                  <td className="px-4 py-3 font-bold">{b.testName}</td>
+                  <td className="px-4 py-3">{b.patientName}</td>
+                  <td className="px-4 py-3"><StatusBadge status={b.status} /></td>
+                  <td className="px-4 py-3 text-right space-x-2">
+                    <button type="button" onClick={() => setSelectedBooking(b)} className="text-violet-700 font-bold hover:underline">
+                      Inspect
+                    </button>
+                    <button type="button" onClick={() => setUploadModalBooking(b)} className="text-[#2563EB] font-bold hover:underline">
+                      Upload PDF
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       ) : (
         <div className="space-y-6">

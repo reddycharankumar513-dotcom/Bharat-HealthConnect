@@ -31,6 +31,9 @@ export const MedicalVisionDashboard: React.FC = () => {
   const [selectedScan, setSelectedScan] = useState<any | null>(null);
   const [zoom, setZoom] = useState(1);
   const [panX, setPanX] = useState(0);
+  const [brightness, setBrightness] = useState(100);
+  const [contrast, setContrast] = useState(100);
+  const [fullscreenViewer, setFullscreenViewer] = useState(false);
   const [sideBySide, setSideBySide] = useState(true);
 
   const loadVision = async () => {
@@ -179,10 +182,19 @@ export const MedicalVisionDashboard: React.FC = () => {
               onClick={() => {
                 setZoom(1);
                 setPanX(0);
+                setBrightness(100);
+                setContrast(100);
               }}
               className="px-2.5 py-1.5 rounded-lg bg-[#080F20] border border-slate-700 hover:border-[#22D3EE] text-white font-bold inline-flex items-center gap-1"
             >
-              <RotateCcw className="w-3.5 h-3.5" /> Reset
+              <RotateCcw className="w-3.5 h-3.5" /> Fit / Reset
+            </button>
+            <button
+              type="button"
+              onClick={() => setFullscreenViewer((f) => !f)}
+              className="px-2.5 py-1.5 rounded-lg bg-[#080F20] border border-slate-700 hover:border-[#22D3EE] text-white font-bold"
+            >
+              {fullscreenViewer ? 'Normal View' : 'Full Viewer'}
             </button>
             <button
               type="button"
@@ -198,13 +210,16 @@ export const MedicalVisionDashboard: React.FC = () => {
         </div>
 
         <div className={`grid gap-4 ${sideBySide ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'}`}>
-          <div className="rounded-2xl bg-[#03090C] border border-slate-800 h-72 overflow-hidden flex items-center justify-center relative">
+          <div className={`rounded-2xl bg-[#03090C] border border-slate-800 ${fullscreenViewer ? 'h-[480px]' : 'h-72'} overflow-hidden flex items-center justify-center relative`}>
             {imageBase64 ? (
               <img
                 src={imageBase64}
                 alt={fileName || 'Uploaded medical scan preview'}
                 className="max-h-full max-w-full object-contain transition-transform duration-150"
-                style={{ transform: `scale(${zoom}) translateX(${panX}px)` }}
+                style={{
+                  transform: `scale(${zoom}) translateX(${panX}px)`,
+                  filter: `brightness(${brightness}%) contrast(${contrast}%)`,
+                }}
               />
             ) : (
               <div className="text-center p-6 text-xs text-slate-400 space-y-2">
@@ -235,6 +250,52 @@ export const MedicalVisionDashboard: React.FC = () => {
               <p className="text-slate-300">
                 Clinician Notes: <strong className="text-white">{selectedScan?.clinicalNotes || 'Awaiting qualified doctor review.'}</strong>
               </p>
+              <div className="grid grid-cols-2 gap-3 pt-1">
+                <div>
+                  <label className="text-[10px] font-bold uppercase text-slate-400 block mb-1">
+                    Brightness ({brightness}%)
+                  </label>
+                  <input
+                    type="range"
+                    min={60}
+                    max={150}
+                    value={brightness}
+                    onChange={(e) => setBrightness(Number(e.target.value))}
+                    className="w-full"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold uppercase text-slate-400 block mb-1">
+                    Contrast ({contrast}%)
+                  </label>
+                  <input
+                    type="range"
+                    min={60}
+                    max={150}
+                    value={contrast}
+                    onChange={(e) => setContrast(Number(e.target.value))}
+                    className="w-full"
+                  />
+                </div>
+              </div>
+              {selectedScan && isClinician && (
+                <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => handleDoctorReview(selectedScan.id)}
+                    className="px-3 py-1.5 rounded-lg bg-[#00D084] text-[#03090C] font-bold text-[11px]"
+                  >
+                    Approve Clinical Quality
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => showToast(`Requested repeat imaging / re-check for ${selectedScan.fileName}.`, 'info')}
+                    className="px-3 py-1.5 rounded-lg bg-rose-600 text-white font-bold text-[11px]"
+                  >
+                    Reject / Repeat Scan
+                  </button>
+                </div>
+              )}
               {zoom > 1 && (
                 <div className="pt-2">
                   <label className="text-[10px] font-bold uppercase text-slate-400 block mb-1">Horizontal Pan</label>

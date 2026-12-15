@@ -88,6 +88,8 @@ export const MultiAgentAssistantPage: React.FC = () => {
   const [input, setInput] = useState('');
   const [streamStatus, setStreamStatus] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
+  const [connectingMic, setConnectingMic] = useState(false);
+  const [micMuted, setMicMuted] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [audioLevel, setAudioLevel] = useState(0);
@@ -196,6 +198,7 @@ export const MultiAgentAssistantPage: React.FC = () => {
       return;
     }
 
+    setConnectingMic(true);
     // Start real Web Audio API RMS metering only if user grants microphone access
     try {
       if (navigator.mediaDevices?.getUserMedia) {
@@ -226,6 +229,7 @@ export const MultiAgentAssistantPage: React.FC = () => {
       }
     } catch {
       stopWebAudioMonitor();
+      setConnectingMic(false);
       setVoiceError('Microphone permission denied. Switch to text input or grant browser mic permission.');
       return;
     }
@@ -234,7 +238,11 @@ export const MultiAgentAssistantPage: React.FC = () => {
       const rec = new SpeechRec();
       recognitionRef.current = rec;
       rec.lang = language === 'hi' ? 'hi-IN' : language === 'te' ? 'te-IN' : language === 'ta' ? 'ta-IN' : language === 'kn' ? 'kn-IN' : 'en-IN';
-      rec.onstart = () => setListening(true);
+      rec.onstart = () => {
+        setConnectingMic(false);
+        setMicMuted(false);
+        setListening(true);
+      };
       rec.onresult = (e: any) => {
         const t = e.results?.[0]?.[0]?.transcript || '';
         setInput((p) => (p ? `${p} ${t}` : t));
@@ -405,11 +413,15 @@ export const MultiAgentAssistantPage: React.FC = () => {
       ? 'error'
       : streamStatus
         ? 'processing'
-        : listening
-          ? 'listening'
-          : speaking
-            ? 'speaking'
-            : 'idle';
+        : micMuted
+          ? 'muted'
+          : connectingMic
+            ? 'connecting'
+            : listening
+              ? 'listening'
+              : speaking
+                ? 'speaking'
+                : 'idle';
 
   return (
     <div
@@ -460,6 +472,22 @@ export const MultiAgentAssistantPage: React.FC = () => {
                     <span>Stop / Cancel</span>
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextMuted = !micMuted;
+                    setMicMuted(nextMuted);
+                    if (nextMuted && listening) handleStopAudioAndSpeech();
+                  }}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                    micMuted
+                      ? 'bg-slate-700 text-amber-300 border-amber-400/40'
+                      : 'bg-white/10 text-slate-200 border-white/15 hover:bg-white/20'
+                  }`}
+                >
+                  {micMuted ? <MicOff className="w-3 h-3" /> : <Mic className="w-3 h-3" />}
+                  <span>{micMuted ? 'Mic Muted' : 'Mute Mic'}</span>
+                </button>
                 {voiceError && (
                   <button
                     type="button"
