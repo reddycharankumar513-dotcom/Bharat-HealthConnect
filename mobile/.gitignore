@@ -5,6 +5,8 @@ web-build/
 android/
 ios/
 _tmp_*/
+*.apk
+*.aab
 *.jks
 *.p8
 *.p12
