@@ -166,6 +166,14 @@ uvicorn main:app --host 0.0.0.0 --port 8000
 
 See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for the complete 28-dashboard rollout matrix, Firebase security rules (`firestore.rules` & `storage.rules`), offline billing policy, and integration credential states.
 
+### Phase-2 Verification & Engineering Documentation
+- [FINAL_PHASE2_VERIFICATION.md](FINAL_PHASE2_VERIFICATION.md) — Official requirement traceability, observed pass/fail matrix & remaining blockers
+- [ONE_PAGE_ARCHITECTURE.md](ONE_PAGE_ARCHITECTURE.md) — System architecture Mermaid diagram & security guarantees
+- [TEST_RESULTS.md](TEST_RESULTS.md) & [PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md) — Automated suites, `73.67%` backend coverage & latency benchmarks
+- [FHIR_INTEGRATION.md](FHIR_INTEGRATION.md) — HL7 FHIR R4 resource mapping & live `hapi.fhir.org/baseR4` round-trip proof
+- [ACCESSIBILITY_REPORT.md](ACCESSIBILITY_REPORT.md) — Multilingual (`en-IN`/`hi-IN`/`te-IN`), Chrome 360px `0px` overflow & Lighthouse 91–96 accessibility scores
+- [AI_EVALUATION_REPORT.md](AI_EVALUATION_REPORT.md) & [DEMO_SCRIPT_3MIN.md](DEMO_SCRIPT_3MIN.md) — 30-question orchestrator eval (`PENDING_FACULTY_REVIEW`) & 3-minute evaluation walkthrough
+
 ---
 
 ## 📁 Project Architecture

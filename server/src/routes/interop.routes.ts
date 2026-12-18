@@ -117,6 +117,7 @@ function buildFhirR4Bundle(patient: any) {
   // Encounter resources (from consultations)
   for (const con of patient.consultations || []) {
     entries.push({
+      fullUrl: `https://bharathealthconnect.in/fhir/Encounter/${con.id}`,
       resource: {
         resourceType: 'Encounter',
         id: con.id,
@@ -132,7 +133,9 @@ function buildFhirR4Bundle(patient: any) {
 
   // MedicationRequest resources
   for (const rx of patient.prescriptionRecords || []) {
+    const dosages = (rx.items || []).map((i: any) => ({ text: `${i.dosage} — ${i.frequency} for ${i.duration}` }));
     entries.push({
+      fullUrl: `https://bharathealthconnect.in/fhir/MedicationRequest/${rx.id}`,
       resource: {
         resourceType: 'MedicationRequest',
         id: rx.id,
@@ -144,7 +147,7 @@ function buildFhirR4Bundle(patient: any) {
         medicationCodeableConcept: {
           text: (rx.items || []).map((i: any) => `${i.medicineName} (${i.dosage})`).join(', ') || rx.diagnosis
         },
-        dosageInstruction: (rx.items || []).map((i: any) => ({ text: `${i.dosage} — ${i.frequency} for ${i.duration}` }))
+        ...(dosages.length > 0 ? { dosageInstruction: dosages } : {})
       }
     });
   }
@@ -158,6 +161,7 @@ function buildFhirR4Bundle(patient: any) {
       obsRefsByReport[rep.id].push(`Observation/${obsId}`);
       const numericVal = parseFloat(String(r.observedValue));
       entries.push({
+        fullUrl: `https://bharathealthconnect.in/fhir/Observation/${obsId}`,
         resource: {
           resourceType: 'Observation',
           id: obsId,
@@ -178,10 +182,12 @@ function buildFhirR4Bundle(patient: any) {
 
   for (const vs of patient.vitalSigns || []) {
     if (vs.systolicBp != null && vs.diastolicBp != null) {
+      const bpId = `vital-bp-${vs.id}`;
       entries.push({
+        fullUrl: `https://bharathealthconnect.in/fhir/Observation/${bpId}`,
         resource: {
           resourceType: 'Observation',
-          id: `vital-bp-${vs.id}`,
+          id: bpId,
           status: 'final',
           category: [{ coding: [{ system: 'http://terminology.hl7.org/CodeSystem/observation-category', code: 'vital-signs' }] }],
           code: { text: 'Blood Pressure' },
@@ -195,7 +201,9 @@ function buildFhirR4Bundle(patient: any) {
 
   // DiagnosticReport resources
   for (const rep of patient.diagnosticReports || []) {
+    const refObjs = (obsRefsByReport[rep.id] || []).map((ref) => ({ reference: ref }));
     entries.push({
+      fullUrl: `https://bharathealthconnect.in/fhir/DiagnosticReport/${rep.id}`,
       resource: {
         resourceType: 'DiagnosticReport',
         id: rep.id,
@@ -204,7 +212,7 @@ function buildFhirR4Bundle(patient: any) {
         subject: { reference: `Patient/${patient.id}` },
         effectiveDateTime: rep.reportDate,
         conclusion: rep.summaryNotes,
-        result: (obsRefsByReport[rep.id] || []).map((ref) => ({ reference: ref }))
+        ...(refObjs.length > 0 ? { result: refObjs } : {})
       }
     });
   }
@@ -212,6 +220,7 @@ function buildFhirR4Bundle(patient: any) {
   // Immunization resources
   for (const vac of patient.vaccinationRecords || []) {
     entries.push({
+      fullUrl: `https://bharathealthconnect.in/fhir/Immunization/${vac.id}`,
       resource: {
         resourceType: 'Immunization',
         id: vac.id,
@@ -226,14 +235,18 @@ function buildFhirR4Bundle(patient: any) {
 
   // Generic clinical notes (MedicalRecords) mapped to DocumentReference for round-trip import/export fidelity
   for (const rec of patient.medicalRecords || []) {
+    const parsedRecDate = rec.recordDate && !Number.isNaN(Date.parse(rec.recordDate))
+      ? new Date(rec.recordDate).toISOString()
+      : new Date().toISOString();
     entries.push({
+      fullUrl: `https://bharathealthconnect.in/fhir/DocumentReference/${rec.id}`,
       resource: {
         resourceType: 'DocumentReference',
         id: rec.id,
         status: 'current',
         type: { text: rec.recordType || 'CLINICAL_NOTE' },
         subject: { reference: `Patient/${patient.id}` },
-        date: rec.recordDate,
+        date: parsedRecDate,
         description: rec.title,
         content: [{ attachment: { contentType: 'text/plain', title: rec.summary, data: Buffer.from(rec.details || rec.summary || '', 'utf-8').toString('base64') } }]
       }
@@ -546,10 +559,12 @@ async function handleHapiExchange(req: AuthenticatedRequest, res: Response) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 6000);
   try {
-    const resp = await fetch(`${FHIR_BASE_URL}`, {
+    const bundleType = fhirBundle.type === 'transaction-response' ? 'collection' : fhirBundle.type;
+    const targetUrl = bundleType === 'transaction' || bundleType === 'batch' ? `${FHIR_BASE_URL}` : `${FHIR_BASE_URL}/Bundle`;
+    const resp = await fetch(targetUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/fhir+json', Accept: 'application/fhir+json' },
-      body: JSON.stringify({ ...fhirBundle, type: 'transaction-response' === fhirBundle.type ? 'collection' : fhirBundle.type }),
+      body: JSON.stringify({ ...fhirBundle, type: bundleType }),
       signal: controller.signal
     });
     clearTimeout(timer);

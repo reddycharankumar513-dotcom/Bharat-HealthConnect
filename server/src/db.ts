@@ -443,6 +443,48 @@ async function hydrateDoc(
   return result;
 }
 
+async function queryCollectionByEqualities(
+  meta: FirestoreModelMeta,
+  filters: Array<[string, any]>,
+  txState?: TxOverlayState,
+  limitN?: number
+): Promise<Record<string, any>[] | null> {
+  if (txState) return null;
+  const fsDb = getFirestoreDb();
+  if (!fsDb) return null;
+  const reqStore = requestCacheAls.getStore();
+  if (reqStore?.collections.has(meta.collection)) {
+    const cached = reqStore.collections.get(meta.collection)!;
+    return cached.filter((d) => filters.every(([k, v]) => d[k] === v));
+  }
+  let q: any = fsDb.collection(meta.collection);
+  for (const [k, v] of filters) {
+    q = q.where(k, '==', v);
+  }
+  if (limitN != null) q = q.limit(limitN);
+  const snap = await q.get();
+  return snap.docs.map((d: any) => fromFirestoreValue({ id: d.id, ...d.data() }));
+}
+
+async function fetchSingleDocById(
+  meta: FirestoreModelMeta,
+  docId: string,
+  txState?: TxOverlayState
+): Promise<Record<string, any> | null> {
+  if (txState) return null;
+  const reqStore = requestCacheAls.getStore();
+  if (reqStore?.collections.has(meta.collection)) {
+    return reqStore.collections.get(meta.collection)!.find((d) => d.id === docId) || null;
+  }
+  const fsDb = getFirestoreDb();
+  if (!fsDb) {
+    const mem = getMemoryCollection(meta.collection).get(docId);
+    return mem ? cloneRecord(mem) : null;
+  }
+  const snap = await fsDb.collection(meta.collection).doc(docId).get();
+  return snap.exists ? fromFirestoreValue({ id: snap.id, ...snap.data() }) : null;
+}
+
 async function hydrateRelationField(
   modelKey: string,
   doc: Record<string, any>,
@@ -457,8 +499,16 @@ async function hydrateRelationField(
     const fkVal = doc[rel.fkField];
     if (fkVal == null) return null;
     const tgtMeta = FIRESTORE_SCHEMA_META[rel.targetModel];
-    const tgtDocs = await loadAllCollectionDocs(tgtMeta, txState);
-    const parent = tgtDocs.find((d) => d[rel.targetKey] === fkVal) || null;
+    let parent: Record<string, any> | null = null;
+    if (!txState && rel.targetKey === 'id') {
+      parent = await fetchSingleDocById(tgtMeta, String(fkVal), txState);
+    } else if (!txState) {
+      const matched = await queryCollectionByEqualities(tgtMeta, [[rel.targetKey, fkVal]], txState, 1);
+      parent = matched?.[0] ?? null;
+    } else {
+      const tgtDocs = await loadAllCollectionDocs(tgtMeta, txState);
+      parent = tgtDocs.find((d) => d[rel.targetKey] === fkVal) || null;
+    }
     const subInclude = typeof relOpt === 'object' ? relOpt.include : undefined;
     const subSelect = typeof relOpt === 'object' ? relOpt.select : undefined;
     return hydrateDoc(rel.targetModel, parent, subInclude, subSelect, txState);
@@ -467,8 +517,14 @@ async function hydrateRelationField(
   if (meta.hasMany[relName]) {
     const rel = meta.hasMany[relName];
     const chMeta = FIRESTORE_SCHEMA_META[rel.targetModel];
-    let chDocs = await loadAllCollectionDocs(chMeta, txState);
-    chDocs = chDocs.filter((d) => d[rel.fkField] === doc[rel.targetKey]);
+    let chDocs: Record<string, any>[] | null = null;
+    if (!txState && doc[rel.targetKey] != null) {
+      chDocs = await queryCollectionByEqualities(chMeta, [[rel.fkField, doc[rel.targetKey]]], txState);
+    }
+    if (!chDocs) {
+      const all = await loadAllCollectionDocs(chMeta, txState);
+      chDocs = all.filter((d) => d[rel.fkField] === doc[rel.targetKey]);
+    }
 
     if (typeof relOpt === 'object' && relOpt.where) {
       const kept = [];
@@ -552,11 +608,36 @@ async function checkUniqueConstraints(
   excludeDocId: string | null,
   txState?: TxOverlayState
 ): Promise<void> {
-  if (meta.uniqueFields.length === 0 && meta.compoundUniques.length === 0) return;
+  const nonIdUniques = meta.uniqueFields.filter((u) => u !== 'id');
+  if (nonIdUniques.length === 0 && meta.compoundUniques.length === 0) return;
+
+  if (!txState && getFirestoreDb()) {
+    for (const uField of nonIdUniques) {
+      const val = candidate[uField];
+      if (val === undefined || val === null) continue;
+      const hits = await queryCollectionByEqualities(meta, [[uField, val]], undefined, 2);
+      if (hits?.some((d) => d.id !== excludeDocId)) {
+        const err: any = new Error(`Unique constraint failed on the fields: (\`${uField}\`)`);
+        err.code = 'P2002';
+        throw err;
+      }
+    }
+    for (const cols of meta.compoundUniques) {
+      const hasAll = cols.every((c) => candidate[c] !== undefined && candidate[c] !== null);
+      if (!hasAll) continue;
+      const hits = await queryCollectionByEqualities(meta, cols.map((c) => [c, candidate[c]] as [string, any]), undefined, 2);
+      if (hits?.some((d) => d.id !== excludeDocId)) {
+        const err: any = new Error(`Unique constraint failed on the fields: (${cols.map((c) => `\`${c}\``).join(',')})`);
+        err.code = 'P2002';
+        throw err;
+      }
+    }
+    return;
+  }
+
   const existingDocs = await loadAllCollectionDocs(meta, txState);
 
-  for (const uField of meta.uniqueFields) {
-    if (uField === 'id') continue;
+  for (const uField of nonIdUniques) {
     const val = candidate[uField];
     if (val === undefined || val === null) continue;
     const conflict = existingDocs.find((d) => d.id !== excludeDocId && d[uField] === val);
@@ -617,15 +698,17 @@ function createModelDelegate(modelKey: string, txState?: TxOverlayState) {
       // Fast single-document lookup by primary ID when not inside an overlay tx
       if (!txState && typeof args.where.id === 'string' && Object.keys(args.where).length === 1) {
         assertVercelFirebaseConfigured();
-        const fsDb = getFirestoreDb();
-        if (fsDb) {
-          const snap = await fsDb.collection(meta.collection).doc(args.where.id).get();
-          if (!snap.exists) return null;
-          const doc = fromFirestoreValue({ id: snap.id, ...snap.data() });
-          return hydrateDoc(modelKey, doc, args.include, args.select, txState);
+        const doc = await fetchSingleDocById(meta, args.where.id, txState);
+        return doc ? hydrateDoc(modelKey, doc, args.include, args.select, txState) : null;
+      }
+      if (!txState && Object.keys(args.where).length === 1) {
+        const [[wk, wv]] = Object.entries(args.where);
+        if (wv !== null && (typeof wv === 'string' || typeof wv === 'number' || typeof wv === 'boolean')) {
+          const hit = await queryCollectionByEqualities(meta, [[wk, wv]], txState, 1);
+          if (hit) {
+            return hit[0] ? hydrateDoc(modelKey, hit[0], args.include, args.select, txState) : null;
+          }
         }
-        const memDoc = getMemoryCollection(meta.collection).get(args.where.id);
-        return memDoc ? hydrateDoc(modelKey, cloneRecord(memDoc), args.include, args.select, txState) : null;
       }
       const docs = await loadAllCollectionDocs(meta, txState);
       for (const d of docs) {
@@ -637,6 +720,36 @@ function createModelDelegate(modelKey: string, txState?: TxOverlayState) {
     },
 
     async findFirst(args: any = {}) {
+      if (!txState && args.where && typeof args.where === 'object') {
+        const entries = Object.entries(args.where);
+        if (entries.length === 1 && entries[0][0] === 'OR' && Array.isArray(entries[0][1])) {
+          const orBranches = entries[0][1].filter(
+            (b: any) => b && typeof b === 'object' && Object.keys(b).length === 1 && typeof Object.values(b)[0] === 'string'
+          );
+          if (orBranches.length === entries[0][1].length && orBranches.length > 0 && getFirestoreDb()) {
+            const branchResults = await Promise.all(
+              orBranches.map((b: any) => {
+                const [[bk, bv]] = Object.entries(b);
+                return queryCollectionByEqualities(meta, [[bk, bv]], txState, 1);
+              })
+            );
+            const firstHit = branchResults.flat().find(Boolean);
+            return firstHit ? hydrateDoc(modelKey, firstHit, args.include, args.select, txState) : null;
+          }
+        }
+        const flatEq = entries.filter(
+          ([k, v]) => k !== 'OR' && k !== 'AND' && k !== 'NOT' && !meta.belongsTo[k] && !meta.hasMany[k] && v !== null && (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean')
+        );
+        if (flatEq.length === entries.length && flatEq.length > 0) {
+          const hits = await queryCollectionByEqualities(meta, flatEq as [string, any][], txState, args.orderBy ? undefined : 1);
+          if (hits) {
+            let filtered = hits;
+            if (args.orderBy) filtered = sortDocs(filtered, args.orderBy);
+            if (args.skip) filtered = filtered.slice(Number(args.skip));
+            return filtered[0] ? hydrateDoc(modelKey, filtered[0], args.include, args.select, txState) : null;
+          }
+        }
+      }
       const docs = await loadAllCollectionDocs(meta, txState);
       let filtered: Record<string, any>[] = [];
       for (const d of docs) {
@@ -651,11 +764,23 @@ function createModelDelegate(modelKey: string, txState?: TxOverlayState) {
     },
 
     async findMany(args: any = {}) {
-      const docs = await loadAllCollectionDocs(meta, txState);
-      let filtered: Record<string, any>[] = [];
-      for (const d of docs) {
-        if (await matchesWhere(modelKey, d, args.where, txState)) {
-          filtered.push(d);
+      let preFiltered: Record<string, any>[] | null = null;
+      if (!txState && args.where && typeof args.where === 'object') {
+        const entries = Object.entries(args.where);
+        const flatEq = entries.filter(
+          ([k, v]) => k !== 'OR' && k !== 'AND' && k !== 'NOT' && !meta.belongsTo[k] && !meta.hasMany[k] && v !== null && (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean')
+        );
+        if (flatEq.length === entries.length && flatEq.length > 0) {
+          preFiltered = await queryCollectionByEqualities(meta, flatEq as [string, any][], txState);
+        }
+      }
+      let filtered: Record<string, any>[] = preFiltered ?? [];
+      if (!preFiltered) {
+        const docs = await loadAllCollectionDocs(meta, txState);
+        for (const d of docs) {
+          if (await matchesWhere(modelKey, d, args.where, txState)) {
+            filtered.push(d);
+          }
         }
       }
       if (args.orderBy) {
@@ -715,12 +840,16 @@ function createModelDelegate(modelKey: string, txState?: TxOverlayState) {
     },
 
     async update(args: any) {
-      const docs = await loadAllCollectionDocs(meta, txState);
       let existing: Record<string, any> | null = null;
-      for (const d of docs) {
-        if (await matchesWhere(modelKey, d, args.where, txState)) {
-          existing = d;
-          break;
+      if (!txState && typeof args.where?.id === 'string' && Object.keys(args.where).length === 1) {
+        existing = await fetchSingleDocById(meta, args.where.id, txState);
+      } else {
+        const docs = await loadAllCollectionDocs(meta, txState);
+        for (const d of docs) {
+          if (await matchesWhere(modelKey, d, args.where, txState)) {
+            existing = d;
+            break;
+          }
         }
       }
       if (!existing) {

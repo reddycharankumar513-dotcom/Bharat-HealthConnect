@@ -1,37 +1,34 @@
 # Bharat HealthConnect — Automated & Live Test Results
 
-**Execution Date:** 2026-12-18 (Phase-2 Complete Suite)  
-**Environment:** Windows host (`Node.js v24.13.1`, Java 17), offline Firestore-semantics memory store + live API provider HTTP verification via `server/.env`.
+**Execution Date:** 2026-12-18  
+**Environment:** Windows host (`Node.js v24.13.1`, `JDK 17.0.17`), Chromium Playwright + Google Lighthouse v13.9.0, live HAPI FHIR R4 (`https://hapi.fhir.org/baseR4`), and deployed Vercel + Cloud Firestore (`https://bharat-healthconnect.vercel.app/`).
 
 ---
 
 ## 1. Automated Test Suites
 
-| Suite | Command | Total | Passed | Failed | Skipped | Notes |
+| Suite | Command | Total | Passed | Failed | Skipped | Observed Details |
 |---|---|---|---|---|---|---|
-| **Server Integration & Phase-2 Suite** | `npm --prefix server test` | 43 | **43** | 0 | 0 | Executed in memory-store fallback mode across `integration.test.ts` (38 subtests) + `phase2.test.ts` (5 subtests: R1 `/api/v1/*` 4-role workflow, R2 Curated RAG + refusal, R3 FHIR R4 Export/Import/HAPI validation + duplicate check, R4 HTTP 429 sliding-window limiter + ownership/consent guards). |
-| **Vitest Unit & HTTP E2E Suite** | `npm run test:unit` / `npm run test:e2e` | 6 | **6** | 0 | 0 | Verified all 28 dashboard routes, 45+ Sidebar links, all 15 RBAC mappings, 0 secret leaks, live Express HTTP E2E flows, and `en-IN`/`hi-IN`/`te-IN` i18n dictionary coverage. |
-| **AI 30-Question Evaluation Runner** | `npm --prefix server run eval30` | 30 | **30** (Automated) | 0 | 0 | Generated `AI_EVALUATION.csv` & `AI_EVALUATION_REPORT.md`; medical faculty scoring explicitly marked `PENDING_FACULTY_REVIEW`. |
-| **Backend Test Coverage** | `npm run test:coverage` | — | **73.98%** Lines | — | — | Measured via `node --test --experimental-test-coverage`: 73.98% line, 56.79% branch, 65.94% function across executed backend files. |
-| **HTTP Latency Benchmark** | `npm run test:performance` | 8 endpoints (240 req) | **8/8 < 500ms** | 0 | — | P95 latencies **2.89 ms – 6.11 ms** (0% error rate) documented in [PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md). |
-| **Server TypeScript Compile** | `npm --prefix server run build` | — | **Pass** | — | — | Exit code `0` (`tsc` CommonJS output `server/dist/`). |
-| **Frontend Linter (`oxlint`)** | `npx oxlint --quiet` | 186 files | **Pass** | 0 errors | — | Exit code `0` (`0` errors). |
-| **Frontend Production Build** | `npm run build` | — | **Pass** | — | — | Exit code `0` (`tsc -b && vite build`). |
-| **Dependency Security Audit** | `npm audit` (root & `server/`) | — | **Pass** | — | — | `0` vulnerabilities reported in baseline security audit. |
+| **Server Integration & Phase-2 Suite** | `npm --prefix server test` | 43 | **43** | 0 | 0 | Executed in memory-store fallback (`integration.test.ts` 38 subtests + `phase2.test.ts` 5 subtests: R1 `/api/v1/*`, R2 RAG + refusal, R3 FHIR + duplicates, R4 HTTP 429 & RBAC). |
+| **Vitest Unit & HTTP E2E Suite** | `npm run test:unit` | 6 | **6** | 0 | 0 | All 28 dashboard routes, 45+ Sidebar links, 15 RBAC roles, 0 secret leaks, live HTTP E2E, `en-IN`/`hi-IN`/`te-IN` dictionary keys. |
+| **AI 30-Question Orchestrator Eval** | `npm --prefix server run eval30` | 30 | **30** (Automated) | 0 | 0 | Executed through live `orchestrateUserRequest` (10/10 Red Flag 112/108, 10/10 Report Unit Guard, 10/10 Curated RAG). Faculty scoring stays `PENDING_FACULTY_REVIEW`. |
+| **Backend Line Coverage** | `npm run test:coverage` | — | **73.67%** Lines | — | — | `73.67%` line, `58.11%` branch, `64.78%` function coverage across executed files (target `> 60%`). |
+| **Chrome Playwright 360px Audit** | Chrome `360x780` viewport inspect | 10 routes | **10 / 10** (`0px` overflow) | 0 | 0 | `/`, `/login`, `/hospitals`, `/doctors`, `/emergency`, `/patient`, `/patient/appointments`, `/patient/records`, `/patient/report-analyzer`, `/assistant`. |
+| **Google Lighthouse Accessibility** | `lighthouse` v13.9.0 Mobile | 4 critical pages | **91 – 96 / 100** | 0 | 0 | `/` **96**, `/login` **91**, `/emergency` **91**, `/hospitals` **92**. |
+| **Local Express Latency Benchmark** | `npm run test:performance` | 8 endpoints (240 req) | **8 / 8 < 500ms** | 0 | — | Avg `0.69ms–1.97ms`, P95 `0.91ms–3.49ms` (`0%` error rate). |
+| **Lint & Production Builds** | `oxlint --quiet`, `tsc -b && vite build`, `server/scripts/build.js` | — | **Pass (`0` errors)** | — | — | Root build, server build, and `oxlint --quiet` (0 errors, 435 warnings). |
 
 ---
 
-## 2. Live External API & Production Checks
+## 2. Live External Integration & Production Checks
 
-| Target | Test Method | Observed Output | Status |
+| Target | Verification Executed | Observed Result | Status |
 |---|---|---|---|
-| **Google Gemini** | Live Vercel `POST /api/admin/integrations/gemini/test` | HTTP `200`, `ok: true`, verified model discovery on Vercel runtime | **Working** |
-| **OpenAI** | Live Vercel `POST /api/admin/integrations/openai/test` | HTTP `200`, `ok: true`, verified model discovery on Vercel runtime | **Working** |
-| **Anthropic** | Live Vercel `POST /api/admin/integrations/anthropic/test` | HTTP `200`, `ok: true`, verified model discovery on Vercel runtime | **Working** |
-| **Groq** | Live Vercel `POST /api/admin/integrations/groq/test` | HTTP `200`, `ok: true`, verified model discovery on Vercel runtime | **Working** |
-| **SearchApi.io** | Live Vercel `POST /api/admin/integrations/search/test` | HTTP `200`, `ok: true`, `sampleCount: 2`, `latencyMs: 4001` | **Working** |
-| **Google Maps Platform** | Live Vercel `POST /api/admin/integrations/google_maps/test` & `/api/hospital/discover-nearby` | HTTP `200`, `routesApiActive: true` (`latencyMs: 251`), `geocodingActive: false` (GCP Billing required for Geocoding API); nearby discovery returns `10` facilities | **Partially Working** |
-| **Production Vercel Health & Firebase Admin** | HTTP GET `/api/health` & `POST /api/admin/integrations/firebase/test` | HTTP `200`, `firebase.configured: true`, `mode: "CLOUD_FIRESTORE_LIVE"`, `projectId: "gen-lang-client-0992758110"`, `databaseId: "ai-studio-e558d172-4a1d-4adc-b601-616d44a2dcdb"`, `initError: null` | **Working** |
-| **Production Vercel Auth & Seed** | `npm --prefix server run seed` + `POST /api/auth/login` | `seed` exited `0`; `patient@bharathealth.in` (`200`, `PATIENT` -> `/patient`) & `admin@bharathealth.in` (`200`, `CENTRAL_ADMIN` -> `/admin`) | **Working** |
-| **Firebase Emulator Suite** | `npx firebase-tools emulators:exec` | Blocked: host has Java 17; `firebase-tools` v15.37 requires JDK 21+ | **Not Tested** |
-| **Playwright Browser E2E** | Headless browser inspection | Playwright browser suite not installed/run on this host | **Not Tested** |
+| **HAPI FHIR R4 (`hapi.fhir.org/baseR4`)** | Export -> `$validate` -> `POST /Bundle` -> `GET /Bundle/:id` -> Duplicate-Safe Import | `$validate`: HTTP `200`, `valid: true`; Exchange: HTTP `200`, `remoteHttpStatus: 201`, **`remoteId: "1164324"`**; Retrieve: HTTP `200` (`7` entries); Import 1 -> `4` imported / `2` skipped; Duplicate Import 2 -> `0` imported / `6` skipped | **Pass (Live Verified)** |
+| **HTTP 429 Sliding-Window Rate Limiter** | Live burst test (65 sequential requests against production Express limiter) + live Vercel header check | Vercel `/api/health` returned `X-RateLimit-Limit: 240`, `X-RateLimit-Remaining: 239`; Express `authRateLimiter` (60/15m) enforced HTTP **`429`** starting at request #60 (`Retry-After: 899`) | **Pass** |
+| **Live Vercel R1 Cross-Role Flow** | `patient` Book -> `409` Dup Block -> `doctor` Consult+Rx+Lab -> `pharmacy` Dispense -> `409` Double-Dispense -> `lab` Publish | Book `201` (`apptId=354f8e1c-...`), Dup `409`, Consult `201` (`rxId=48edeb45-...`), Dispense `200` (`Dolo 650 Tablet`, `remainingBatchQty: 17`), Double-dispense `409`, Lab `201` | **Pass (Cloud Firestore Live)** |
+| **Live Vercel R4 Consent & RBAC** | Patient -> `/admin/audit-logs`; Consent Revoke -> Doctor read -> Consent Restore -> Doctor read | Patient->Admin `403`, Doctor after Revoke `403`, Doctor after Restore `200`, Admin Audit Logs `total=96` real entries | **Pass (Live Verified)** |
+| **Live Vercel Deployed Latency** | Sequential warm measurements on `https://bharat-healthconnect.vercel.app/api` | `/api/health` **448.3ms**, `/api/hospitals` **403.9ms**, `/api/admin/audit-logs` **687.0ms**, `/api/v1/appointments/doctors` **1138.2ms**, `/api/v1/fhir/patient/:id` **3054.9ms**, `/api/v1/patients/:id/records` **6499.3ms**; post-optimization re-check currently rate-capped by Firestore Spark 50k/day quota | **Partial (`429 QuotaExceeded` on Spark plan after tests)** |
+| **Firebase Emulator Suite** | `firebase-tools` local check | Host has **JDK 17.0.17**; `firebase-tools` v15.37 requires **JDK 21+** | **Blocked (Host JDK 17)** |
+| **Clinical Faculty Grading (R2)** | `AI_EVALUATION.csv` + `AIInsightsHubPage.tsx` Workbench | Automated checks 30/30; clinical faculty grades not fabricated | **Pending External Review** |
+| **4-Member Git Verification** | `git shortlog -sn --all` | Shows `33  24b11ai195charan` only; 3 teammates' commits absent | **Blocked / Pending** |
