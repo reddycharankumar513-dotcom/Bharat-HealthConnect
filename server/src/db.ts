@@ -402,22 +402,41 @@ async function hydrateDoc(
   // If `select` is provided, extract scalar fields and handle relation selects recursively
   if (select && typeof select === 'object') {
     const selected: Record<string, any> = {};
-    for (const [k, v] of Object.entries(select)) {
-      if (!v) continue;
-      if (meta.belongsTo[k] || meta.hasMany[k]) {
-        const hydrated = await hydrateRelationField(modelKey, doc, k, v, txState);
-        selected[k] = hydrated;
-      } else {
-        selected[k] = result[k];
+    const entries = Object.entries(select).filter(([, v]) => Boolean(v));
+    if (!txState) {
+      await Promise.all(
+        entries.map(async ([k, v]) => {
+          if (meta.belongsTo[k] || meta.hasMany[k]) {
+            selected[k] = await hydrateRelationField(modelKey, doc, k, v, txState);
+          } else {
+            selected[k] = result[k];
+          }
+        })
+      );
+    } else {
+      for (const [k, v] of entries) {
+        if (meta.belongsTo[k] || meta.hasMany[k]) {
+          selected[k] = await hydrateRelationField(modelKey, doc, k, v, txState);
+        } else {
+          selected[k] = result[k];
+        }
       }
     }
     return selected;
   }
 
   if (include && typeof include === 'object') {
-    for (const [relName, relOpt] of Object.entries(include)) {
-      if (!relOpt) continue;
-      result[relName] = await hydrateRelationField(modelKey, doc, relName, relOpt, txState);
+    const entries = Object.entries(include).filter(([, relOpt]) => Boolean(relOpt));
+    if (!txState) {
+      await Promise.all(
+        entries.map(async ([relName, relOpt]) => {
+          result[relName] = await hydrateRelationField(modelKey, doc, relName, relOpt, txState);
+        })
+      );
+    } else {
+      for (const [relName, relOpt] of entries) {
+        result[relName] = await hydrateRelationField(modelKey, doc, relName, relOpt, txState);
+      }
     }
   }
 
