@@ -1,0 +1,32 @@
+import { Router } from 'express';
+import appointmentRoutes from './appointment.routes.js';
+import pharmacyRoutes from './pharmacy.routes.js';
+import labRoutes from './lab.routes.js';
+import recordsRoutes from './records.routes.js';
+import interopRoutes from './interop.routes.js';
+
+const router = Router();
+
+// Versioned REST surface for Phase-2 R1 & R3 requirements
+router.use('/appointments', appointmentRoutes);
+router.use('/consultations', (req, res, next) => {
+  req.url = req.url === '/' ? '/consultations' : `/consultations${req.url}`;
+  appointmentRoutes(req, res, next);
+});
+router.use('/prescriptions', (req, res, next) => {
+  req.url = req.url === '/' ? '/prescriptions' : `/prescriptions${req.url}`;
+  appointmentRoutes(req, res, next);
+});
+router.use('/pharmacy', pharmacyRoutes);
+router.use('/labs', labRoutes);
+router.use('/records', recordsRoutes);
+router.use('/fhir', interopRoutes);
+router.use('/interoperability', interopRoutes);
+
+// Direct /api/v1/patients/:id/records mount
+router.get('/patients/:id/records', (req, res, next) => {
+  req.url = `/patients/${req.params.id}/records`;
+  recordsRoutes(req, res, next);
+});
+
+export default router;

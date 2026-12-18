@@ -110,13 +110,35 @@ The backend uses **Google Cloud Firestore** directly via the Firebase Admin SDK 
 npm run seed
 ```
 
-### 3. Run Integration Tests
-
-Run the automated integration test suite validating QR code lookup, confirmed sales, stock deduction, expiry prevention, and diagnostic report uploads:
+### 3. One-Command Setup, Tests, Coverage & Docker (Phase-2)
 
 ```bash
+# Copy environment templates and build backend server
+npm run setup
+
+# Run all 43 backend integration + Phase-2 clinical workflow tests
 npm test
+
+# Run frontend unit & HTTP E2E tests (Vitest)
+npm run test:unit
+
+# Generate backend line/branch/function coverage report (74.12% line coverage)
+npm run test:coverage
+
+# Run 30-request-per-endpoint HTTP API latency benchmark (writes PERFORMANCE_REPORT.md)
+npm run test:performance
+
+# Run curated 30-question clinical RAG + red-flag evaluation (writes AI_EVALUATION.csv)
+npm --prefix server run eval30
+
+# Optional Docker multi-service launch (+ optional HAPI FHIR R4 container)
+docker compose up --build
+# With local HAPI FHIR server:
+docker compose --profile fhir up --build
 ```
+
+**Phase-2 Engineering Deliverables:**  
+[ARCHITECTURE.md](ARCHITECTURE.md) | [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) | [API_DOCUMENTATION.md](API_DOCUMENTATION.md) | [FHIR_INTEGRATION.md](FHIR_INTEGRATION.md) | [RAG_ARCHITECTURE.md](RAG_ARCHITECTURE.md) | [AI_EVALUATION_REPORT.md](AI_EVALUATION_REPORT.md) | [SECURITY_AUDIT.md](SECURITY_AUDIT.md) | [PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md) | [TEST_COVERAGE_REPORT.md](TEST_COVERAGE_REPORT.md) | [ACCESSIBILITY_REPORT.md](ACCESSIBILITY_REPORT.md) | [DEMO_GUIDE.md](DEMO_GUIDE.md) | [PHASE2_AUDIT.md](PHASE2_AUDIT.md) | [PHASE2_TRACKER.md](PHASE2_TRACKER.md) | [REQUIREMENT_TRACEABILITY_MATRIX.md](REQUIREMENT_TRACEABILITY_MATRIX.md) | [TEAM_CONTRIBUTIONS.md](TEAM_CONTRIBUTIONS.md)
 
 ### 4. Start the Application
 

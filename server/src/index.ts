@@ -28,6 +28,7 @@ import emergencyRoutes from './routes/emergency.routes.js';
 import bloodbankRoutes from './routes/bloodbank.routes.js';
 import { homeCareRouter, rentalsRouter, vaccinationsRouter, familyRouter } from './routes/ecosystem.routes.js';
 import interopRoutes from './routes/interop.routes.js';
+import v1Routes from './routes/v1.routes.js';
 import operationsRoutes from './routes/operations.routes.js';
 import { ensureFirestoreSeeded } from './seedFirestore.js';
 import { getFirebaseDiagnostics, isFirebaseAdminConfigured } from './services/firebaseAdmin.js';
@@ -140,6 +141,7 @@ app.use('/api/vaccinations', vaccinationsRouter);
 app.use('/api/family', familyRouter);
 app.use('/api/interoperability', interopRoutes);
 app.use('/api/operations', operationsRoutes);
+app.use('/api/v1', v1Routes);
 
 // Billing, Payments & Finance Routes (v1 supported)
 app.use('/api/billing', billingRoutes);
@@ -151,17 +153,22 @@ app.use('/api/v1/insurance', insuranceRoutes);
 app.use('/api/finance', financeRoutes);
 app.use('/api/v1/finance', financeRoutes);
 
-// Error Handling Middleware
+// Error Handling Middleware (Sanitized in production to prevent stack/path leakage)
 app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+  const status = err.status || err.statusCode || 500;
   console.error('Unhandled server error:', err);
-  res.status(err.status || 500).json({
+  const safeMessage =
+    process.env.NODE_ENV === 'production' && status >= 500
+      ? 'Internal server error occurred. Please contact support with your request timestamp.'
+      : err.message || 'Internal server error occurred.';
+  res.status(status).json({
     success: false,
-    message: err.message || 'Internal server error occurred.'
+    message: safeMessage
   });
 });
 
-// Start Server (only if not running in serverless environment like Vercel)
-if (process.env.VERCEL !== '1') {
+// Start Server (only if executed directly outside serverless & test harnesses)
+if (process.env.VERCEL !== '1' && process.env.NODE_ENV !== 'test') {
   app.listen(PORT, () => {
     console.log(`=======================================================`);
     console.log(`🏥 Bharat HealthConnect API Server`);

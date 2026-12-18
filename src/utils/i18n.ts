@@ -1,39 +1,217 @@
 import { Language } from '../types';
 
+export const SPEECH_LANG_MAP: Record<Language, string> = {
+  en: 'en-IN',
+  hi: 'hi-IN',
+  te: 'te-IN',
+  ta: 'ta-IN',
+  kn: 'kn-IN',
+};
+
 export const UI_TRANSLATIONS: Record<Language, Record<string, string>> = {
   en: {
-    tagline: 'One Nation. One Connected Healthcare Ecosystem.',
-    emergency: 'Emergency SOS (112 / 108)',
+    tagline: 'One Nation. One Healthcare Ecosystem.',
+    hospitals: 'Hospitals',
+    doctors: 'Doctors',
+    diagnostics: 'Diagnostics',
+    pharmacy: 'Pharmacy',
+    emergency: 'Emergency SOS (108/112)',
+    emergencyShort: 'SOS',
+    aiAssistant: 'AI Assistant',
+    search: 'Search...',
+    signIn: 'Sign In',
+    signOut: 'Sign Out',
     findDoctors: 'Find Doctors',
-    pharmacy: 'Medicine Marketplace',
-    telemedicine: 'Telemedicine Consult',
+    telemedicine: 'Telemedicine',
+    hospitalWingMenu: 'Hospital Wing Menu',
+    patientDashboard: 'Patient Health Command',
+    aiCopilot: 'AI Multi-Agent Copilot',
+    myAppointments: 'My Appointments',
+    liveQueueTokens: 'Live Queue Tokens',
+    medicalRecords: 'Medical Records',
+    aiReportAnalyzer: 'AI Report Analyzer',
+    upcomingAppointments: 'Upcoming Appointments',
+    bookAppointment: 'Book Appointment',
+    quickActions: 'Quick Care Actions',
+    loginHeading: 'Sign in to Bharat HealthConnect',
+    emailOrPhone: 'Email or Phone Number',
+    passwordLabel: 'Password',
+    listenSummary: 'Listen',
+    stopSpeaking: 'Stop Audio',
+    speechUnsupported: 'Speech output is not supported in this browser.',
+    guideTour: 'Guide Tour',
+    drugNameNotice: 'Medicine names are shown in standard clinical English for dispensing safety.',
   },
   hi: {
-    tagline: 'एक राष्ट्र। एक जुड़ा हुआ स्वास्थ्य सेवा तंत्र।',
-    emergency: 'आपातकालीन सहायता (112 / 108)',
+    tagline: 'एक राष्ट्र. एक स्वास्थ्य तंत्र.',
+    hospitals: 'अस्पताल',
+    doctors: 'डॉक्टर',
+    diagnostics: 'जांच केंद्र',
+    pharmacy: 'फार्मेसी',
+    emergency: 'आपातकालीन SOS (108/112)',
+    emergencyShort: 'SOS',
+    aiAssistant: 'AI सहायक',
+    search: 'खोजें...',
+    signIn: 'लॉगिन करें',
+    signOut: 'लॉगआउट',
     findDoctors: 'डॉक्टर खोजें',
-    pharmacy: 'दवा बाज़ार',
-    telemedicine: 'टेलीमेडिसिन परामर्श',
+    telemedicine: 'टेलीमेडिसिन',
+    hospitalWingMenu: 'अस्पताल मेनू',
+    patientDashboard: 'रोगी स्वास्थ्य डैशबोर्ड',
+    aiCopilot: 'AI स्वास्थ्य सहायक',
+    myAppointments: 'मेरी अपॉइंटमेंट्स',
+    liveQueueTokens: 'लाइव कतार टोकन',
+    medicalRecords: 'मेडिकल रिकॉर्ड',
+    aiReportAnalyzer: 'AI रिपोर्ट विश्लेषक',
+    upcomingAppointments: 'आगामी अपॉइंटमेंट्स',
+    bookAppointment: 'अपॉइंटमेंट बुक करें',
+    quickActions: 'त्वरित स्वास्थ्य सेवाएं',
+    loginHeading: 'भारत हेल्थकनेक्ट में साइन इन करें',
+    emailOrPhone: 'ईमेल या फ़ोन नंबर',
+    passwordLabel: 'पासवर्ड',
+    listenSummary: 'सुनें',
+    stopSpeaking: 'रोकें',
+    speechUnsupported: 'इस ब्राउज़र में वॉइस प्लेबैक उपलब्ध नहीं है।',
+    guideTour: 'गाइड टूर',
+    drugNameNotice: 'दवाओं के नाम सुरक्षित वितरण के लिए मानक अंग्रेज़ी में दिखाए जाते हैं।',
   },
   te: {
-    tagline: 'ఒక దేశం. ఒక అనుసంధానిత ఆరోగ్య సంరక్షణ వ్యవస్థ.',
-    emergency: 'అత్యవసర సహాయం (112 / 108)',
-    findDoctors: 'వైద్యులను కనుగొనండి',
-    pharmacy: 'మందుల మార్కెట్‌ప్లేస్',
-    telemedicine: 'టెలిమెడిసిన్ సంప్రదింపు',
+    tagline: 'ఒక దేశం. ఒకే ఆరోగ్య వ్యవస్థ.',
+    hospitals: 'ఆసుపత్రులు',
+    doctors: 'వైద్యులు',
+    diagnostics: 'ల్యాబ్ పరీక్షలు',
+    pharmacy: 'ఫార్మసీ',
+    emergency: 'అత్యవసర SOS (108/112)',
+    emergencyShort: 'SOS',
+    aiAssistant: 'AI సహాయకుడు',
+    search: 'వెతకండి...',
+    signIn: 'లాగిన్',
+    signOut: 'లాగౌట్',
+    findDoctors: 'డాక్టర్లను కనుగొనండి',
+    telemedicine: 'టెలిమెడిసిన్',
+    hospitalWingMenu: 'ఆసుపత్రి మెనూ',
+    patientDashboard: 'రోగి ఆరోగ్య డ్యాష్‌బోర్డ్',
+    aiCopilot: 'AI ఆరోగ్య సహాయకుడు',
+    myAppointments: 'నా అపాయింట్‌మెంట్లు',
+    liveQueueTokens: 'లైవ్ క్యూ టోకెన్లు',
+    medicalRecords: 'వైద్య రికార్డులు',
+    aiReportAnalyzer: 'AI రిపోర్ట్ విశ్లేషణ',
+    upcomingAppointments: 'రాబోయే అపాయింట్‌మెంట్లు',
+    bookAppointment: 'అపాయింట్‌మెంట్ బుక్ చేయండి',
+    quickActions: 'త్వరిత ఆరోగ్య సేవలు',
+    loginHeading: 'భారత్ హెల్త్‌కనెక్ట్‌లోకి సైన్ ఇన్ చేయండి',
+    emailOrPhone: 'ఈమెయిల్ లేదా ఫోన్ నంబర్',
+    passwordLabel: 'పాస్‌వర్డ్',
+    listenSummary: 'వినండి',
+    stopSpeaking: 'ఆపండి',
+    speechUnsupported: 'ఈ బ్రౌజర్‌లో వాయిస్ ప్లేబ్యాక్ అందుబాటులో లేదు.',
+    guideTour: 'గైడ్ టూర్',
+    drugNameNotice: 'మందుల పేర్లు సురక్షిత పంపిణీ కోసం ప్రామాణిక ఆంగ్లంలో చూపబడతాయి.',
   },
   ta: {
-    tagline: 'ஒரே நாடு. ஒரே இணைக்கப்பட்ட சுகாதார கட்டமைப்பு.',
-    emergency: 'அவசர உதவி (112 / 108)',
-    findDoctors: 'மருத்துவர்களை கண்டறியவும்',
-    pharmacy: 'மருந்து சந்தை',
-    telemedicine: 'தொலைமருத்துவ ஆலோசனை',
+    tagline: 'ஒரே நாடு. ஒரே சுகாதார அமைப்பு.',
+    hospitals: 'மருத்துவமனைகள்',
+    doctors: 'மருத்துவர்கள்',
+    diagnostics: 'ஆய்வகங்கள்',
+    pharmacy: 'மருந்தகம்',
+    emergency: 'அவசர SOS (108/112)',
+    emergencyShort: 'SOS',
+    aiAssistant: 'AI உதவியாளர்',
+    search: 'தேடு...',
+    signIn: 'உள்நுழைக',
+    signOut: 'வெளியேறு',
+    findDoctors: 'மருத்துவர்களைத் தேடு',
+    telemedicine: 'தொலைமருத்துவம்',
+    hospitalWingMenu: 'மருத்துவமனை மெனு',
+    patientDashboard: 'நோயாளர் முகப்பு',
+    aiCopilot: 'AI உதவியாளர்',
+    myAppointments: 'என் சந்திப்புகள்',
+    liveQueueTokens: 'நேரடி வரிசை எண்',
+    medicalRecords: 'மருத்துவ பதிவுகள்',
+    aiReportAnalyzer: 'AI அறிக்கை பகுப்பாய்வு',
+    upcomingAppointments: 'வரவிருக்கும் சந்திப்புகள்',
+    bookAppointment: 'சந்திப்பு முன்பதிவு',
+    quickActions: 'விரைவு சேவைகள்',
+    loginHeading: 'பாரத் ஹெல்த்கனெக்டில் உள்நுழையவும்',
+    emailOrPhone: 'மின்னஞ்சல் அல்லது தொலைபேசி',
+    passwordLabel: 'கடவுச்சொல்',
+    listenSummary: 'கேள்',
+    stopSpeaking: 'நிறுத்து',
+    speechUnsupported: 'இந்த உலாவியில் குரல் வசதி இல்லை.',
+    guideTour: 'வழிகாட்டி',
+    drugNameNotice: 'மருந்துப் பெயர்கள் பாதுகாப்புக்காக ஆங்கிலத்தில் காட்டப்படுகின்றன.',
   },
   kn: {
-    tagline: 'ಒಂದು ರಾಷ್ಟ್ರ. ಒಂದು ಸಂಪರ್ಕಿತ ಆರೋಗ್ಯ ಸೇವಾ ವ್ಯವಸ್ಥೆ.',
-    emergency: 'ತುರ್ತು ಸಹಾಯ (112 / 108)',
+    tagline: 'ಒಂದು ರಾಷ್ಟ್ರ. ಒಂದು ಆರೋಗ್ಯ ವ್ಯವಸ್ಥೆ.',
+    hospitals: 'ಆಸ್ಪತ್ರೆಗಳು',
+    doctors: 'ವೈದ್ಯರು',
+    diagnostics: 'ಪ್ರಯೋಗಾಲಯಗಳು',
+    pharmacy: 'ಫಾರ್ಮಸಿ',
+    emergency: 'ತುರ್ತು SOS (108/112)',
+    emergencyShort: 'SOS',
+    aiAssistant: 'AI ಸಹಾಯಕ',
+    search: 'ಹುಡುಕಿ...',
+    signIn: 'ಸೈನ್ ಇನ್',
+    signOut: 'ಸೈನ್ ಔಟ್',
     findDoctors: 'ವೈದ್ಯರನ್ನು ಹುಡುಕಿ',
-    pharmacy: 'ಔಷಧ ಮಾರುಕಟ್ಟೆ',
-    telemedicine: 'ಟೆಲಿಮೆಡಿಸಿನ್ ಸಮಾಲೋಚನೆ',
+    telemedicine: 'ಟೆಲಿಮೆಡಿಸಿನ್',
+    hospitalWingMenu: 'ಆಸ್ಪತ್ರೆ ಮೆನು',
+    patientDashboard: 'ರೋಗಿ ಆರೋಗ್ಯ ಡ್ಯಾಶ್‌ಬೋರ್ಡ್',
+    aiCopilot: 'AI ಆರೋಗ್ಯ ಸಹಾಯಕ',
+    myAppointments: 'ನನ್ನ ನೇಮಕಾತಿಗಳು',
+    liveQueueTokens: 'ಲೈವ್ ಕ್ಯೂ ಟೋಕನ್',
+    medicalRecords: 'ವೈದ್ಯಕೀಯ ದಾಖಲೆಗಳು',
+    aiReportAnalyzer: 'AI ವರದಿ ವಿಶ್ಲೇಷಕ',
+    upcomingAppointments: 'ಮುಂಬರುವ ನೇಮಕಾತಿಗಳು',
+    bookAppointment: 'ನೇಮಕಾತಿ ಕಾಯ್ದಿರಿಸಿ',
+    quickActions: 'ತ್ವರಿತ ಸೇವೆಗಳು',
+    loginHeading: 'ಭಾರತ್ ಹೆಲ್ತ್‌ಕನೆಕ್ಟ್‌ಗೆ ಸೈನ್ ಇನ್ ಮಾಡಿ',
+    emailOrPhone: 'ಇಮೇಲ್ ಅಥವಾ ಫೋನ್ ಸಂಖ್ಯೆ',
+    passwordLabel: 'ಪಾಸ್‌ವರ್ಡ್',
+    listenSummary: 'ಕೇಳಿ',
+    stopSpeaking: 'ನಿಲ್ಲಿಸಿ',
+    speechUnsupported: 'ಈ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಧ್ವನಿ ಸೌಲಭ್ಯ ಲಭ್ಯವಿಲ್ಲ.',
+    guideTour: 'ಮಾರ್ಗದರ್ಶಿ',
+    drugNameNotice: 'ಔಷಧಿ ಹೆಸರುಗಳನ್ನು ಸುರಕ್ಷತೆಗಾಗಿ ಇಂಗ್ಲಿಷ್‌ನಲ್ಲಿ ತೋರಿಸಲಾಗಿದೆ.',
   },
 };
+
+export const t = (key: string, lang: Language = 'en'): string => {
+  return UI_TRANSLATIONS[lang]?.[key] ?? UI_TRANSLATIONS.en[key] ?? key;
+};
+
+export function speakClinicalText(
+  text: string,
+  lang: Language = 'en',
+  rate = 1.0,
+  onEnd?: () => void
+): boolean {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    onEnd?.();
+    return false;
+  }
+  try {
+    window.speechSynthesis.cancel();
+    const cleanText = text.replace(/[*_`#>\[\]]/g, ' ').replace(/\s+/g, ' ').trim();
+    const utterance = new SpeechSynthesisUtterance(cleanText);
+    utterance.lang = SPEECH_LANG_MAP[lang] || 'en-IN';
+    utterance.rate = Math.min(1.5, Math.max(0.7, rate));
+    const voices = window.speechSynthesis.getVoices?.() || [];
+    const targetPrefix = (SPEECH_LANG_MAP[lang] || 'en-IN').split('-')[0];
+    const matched = voices.find((v) => v.lang.toLowerCase().startsWith(targetPrefix));
+    if (matched) utterance.voice = matched;
+    utterance.onend = () => onEnd?.();
+    utterance.onerror = () => onEnd?.();
+    window.speechSynthesis.speak(utterance);
+    return true;
+  } catch {
+    onEnd?.();
+    return false;
+  }
+}
+
+export function stopClinicalSpeech(): void {
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    window.speechSynthesis.cancel();
+  }
+}

@@ -16,10 +16,14 @@ import {
 
 export const PatientMedicalRecordsPage: React.FC = () => {
   const { patientProfile, showToast } = useApp();
-  const [activeTab, setActiveTab] = useState<'records' | 'prescriptions' | 'consent' | 'audit'>('records');
+  const [activeTab, setActiveTab] = useState<'records' | 'prescriptions' | 'consent' | 'fhir' | 'audit'>('records');
   const [phr, setPhr] = useState<any>(null);
   const [consents, setConsents] = useState<any[]>([]);
   const [doctors, setDoctors] = useState<any[]>([]);
+  const [fhirBundleJson, setFhirBundleJson] = useState('');
+  const [fhirImportJson, setFhirImportJson] = useState('');
+  const [fhirValidationNote, setFhirValidationNote] = useState('');
+  const [fhirLoading, setFhirLoading] = useState(false);
   const [newRecord, setNewRecord] = useState({ title: '', summary: '', recordType: 'CLINICAL_NOTE', doctorName: '', hospitalName: '' });
   const [showAddForm, setShowAddForm] = useState(false);
 
@@ -65,6 +69,59 @@ export const PatientMedicalRecordsPage: React.FC = () => {
     if (res.success) {
       showToast('Consent revoked immediately', 'warning');
       loadData();
+    }
+  };
+
+  const handleExportFhir = async () => {
+    const pid = phr?.id || patientProfile.id;
+    if (!pid) return;
+    setFhirLoading(true);
+    try {
+      const res = await api.get(`/v1/fhir/patient/${pid}`);
+      if (res.success && res.fhirBundle) {
+        const formatted = JSON.stringify(res.fhirBundle, null, 2);
+        setFhirBundleJson(formatted);
+        setFhirImportJson(formatted);
+        showToast(`HL7 FHIR R4 Bundle exported (${res.fhirBundle.total || 0} resources)`, 'success');
+      } else {
+        showToast(res.message || 'Unable to export FHIR bundle', 'error');
+      }
+    } finally {
+      setFhirLoading(false);
+    }
+  };
+
+  const handleValidateFhir = async () => {
+    try {
+      const parsed = JSON.parse(fhirImportJson || fhirBundleJson || '{}');
+      const res = await api.post('/v1/fhir/hapi/validate', { fhirBundle: parsed });
+      if (res.success) {
+        setFhirValidationNote(`Validated (${res.validationSource}) against ${res.fhirBaseUrl}`);
+        showToast('FHIR R4 Bundle passed structural validation', 'success');
+      } else {
+        setFhirValidationNote(`Validation issues: ${(res.issues || []).join('; ')}`);
+        showToast('FHIR R4 validation reported issues', 'warning');
+      }
+    } catch {
+      showToast('Enter valid FHIR R4 Bundle JSON first', 'error');
+    }
+  };
+
+  const handleImportFhir = async () => {
+    try {
+      const parsed = JSON.parse(fhirImportJson);
+      setFhirLoading(true);
+      const res = await api.post('/v1/fhir/import', { fhirBundle: parsed });
+      if (res.success) {
+        showToast(res.message || 'FHIR R4 records imported cleanly', 'success');
+        loadData();
+      } else {
+        showToast(res.message || 'FHIR import failed', 'error');
+      }
+    } catch {
+      showToast('Invalid JSON pasted in FHIR Import field', 'error');
+    } finally {
+      setFhirLoading(false);
     }
   };
 
@@ -150,6 +207,7 @@ export const PatientMedicalRecordsPage: React.FC = () => {
           { id: 'records', label: `Clinical Timeline (${records.length + reports.length})` },
           { id: 'prescriptions', label: `Digital Prescriptions (${prescriptions.length})` },
           { id: 'consent', label: `Consent Manager (${consents.filter(c => c.status === 'ACTIVE').length} Active)` },
+          { id: 'fhir', label: 'HL7 FHIR R4 Exchange' },
           { id: 'audit', label: `Who Accessed My Records (${accessLogs.length})` }
         ].map(t => (
           <button
@@ -276,6 +334,72 @@ export const PatientMedicalRecordsPage: React.FC = () => {
                 </div>
               );
             })}
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'fhir' && (
+        <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-card space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base font-bold text-slate-900">HL7 FHIR R4 Interoperable Exchange</h3>
+              <p className="text-xs text-slate-500">
+                Export Patient, Encounter, Condition, MedicationRequest, DiagnosticReport, Observation & Immunization R4 resources or import external bundles safely with duplicate detection.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                onClick={handleExportFhir}
+                disabled={fhirLoading}
+                className="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>{fhirLoading ? 'Generating...' : 'Export FHIR R4 Bundle'}</span>
+              </button>
+              <button
+                onClick={handleValidateFhir}
+                disabled={!fhirBundleJson && !fhirImportJson}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold disabled:opacity-40"
+              >
+                Validate HAPI R4
+              </button>
+            </div>
+          </div>
+
+          {fhirValidationNote && (
+            <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-medium">
+              {fhirValidationNote}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <label className="text-xs font-bold text-slate-700 block">Exported FHIR R4 Bundle JSON Preview</label>
+              <textarea
+                readOnly
+                value={fhirBundleJson}
+                rows={10}
+                placeholder="Click 'Export FHIR R4 Bundle' to preview your NDHM/HL7 FHIR R4 collection..."
+                className="w-full p-3 bg-slate-50 border border-slate-200 rounded-2xl font-mono text-[11px]"
+              />
+            </div>
+            <div className="space-y-2">
+              <label className="text-xs font-bold text-slate-700 block">Import External HL7 FHIR R4 Bundle JSON</label>
+              <textarea
+                value={fhirImportJson}
+                onChange={(e) => setFhirImportJson(e.target.value)}
+                rows={10}
+                placeholder='Paste {"resourceType":"Bundle","entry":[...]} to validate & import...'
+                className="w-full p-3 bg-white border border-slate-200 rounded-2xl font-mono text-[11px]"
+              />
+              <button
+                onClick={handleImportFhir}
+                disabled={!fhirImportJson || fhirLoading}
+                className="px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-xl text-xs font-bold disabled:opacity-40"
+              >
+                Import Bundle (Duplicate-Safe)
+              </button>
+            </div>
           </div>
         </div>
       )}

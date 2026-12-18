@@ -485,4 +485,195 @@ router.post('/batches/qr-generate', authenticateToken, requireRole(['PHARMACIST'
   }
 });
 
+// GET /api/pharmacy/prescriptions - Doctor-signed electronic prescriptions awaiting or completed verification
+router.get('/prescriptions', authenticateToken, requireRole(['PHARMACIST', 'PHARMACY_ADMIN', 'DOCTOR', 'PATIENT', 'CENTRAL_ADMIN']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const where: Record<string, unknown> = {};
+    if (req.user!.role === 'PATIENT') {
+      const p = await db.patientProfile.findUnique({ where: { userId: req.user!.id } });
+      if (!p) { res.json({ success: true, prescriptions: [] }); return; }
+      where.patientId = p.id;
+    } else if (req.user!.role === 'DOCTOR') {
+      const d = await db.doctorProfile.findUnique({ where: { userId: req.user!.id } });
+      if (!d) { res.json({ success: true, prescriptions: [] }); return; }
+      where.doctorId = d.id;
+    }
+    const prescriptions = await db.prescription.findMany({
+      where,
+      include: {
+        items: true,
+        patient: { include: { user: { select: { id: true, fullName: true, phone: true, abhaId: true } } } },
+        doctor: { include: { user: { select: { fullName: true } } } }
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 50
+    });
+    res.json({ success: true, prescriptions });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Failed to retrieve prescriptions for pharmacy review.' });
+  }
+});
+
+// POST /api/pharmacy/prescriptions/:id/dispense - Atomic Rx verification, expiry check, FEFO stock deduction & double-dispense prevention
+router.post('/prescriptions/:id/dispense', authenticateToken, requireRole(['PHARMACIST', 'PHARMACY_ADMIN', 'CENTRAL_ADMIN']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const { id } = req.params;
+  const requestedQtyPerItem = Math.max(1, parseInt(String(req.body?.quantityPerItem || 1), 10) || 1);
+
+  try {
+    const today = new Date().toISOString().split('T')[0];
+
+    const outcome = await db.$transaction(async (tx) => {
+      const rx = await tx.prescription.findUnique({
+        where: { id },
+        include: {
+          items: true,
+          patient: { include: { user: true } },
+          doctor: { include: { user: true } }
+        }
+      });
+
+      if (!rx) {
+        throw Object.assign(new Error('Electronic prescription not found.'), { statusCode: 404 });
+      }
+      if (rx.status === 'DISPENSED') {
+        throw Object.assign(new Error(`Prescription ${rx.prescriptionNumber} has already been dispensed. Double dispensing is blocked.`), { statusCode: 409 });
+      }
+      if (!rx.items || rx.items.length === 0) {
+        throw Object.assign(new Error('Prescription contains no medication line items.'), { statusCode: 400 });
+      }
+
+      const targetPharmacy = req.user!.pharmacyId
+        ? await tx.pharmacy.findUnique({ where: { id: req.user!.pharmacyId } })
+        : await tx.pharmacy.findFirst({ where: { verificationStatus: 'VERIFIED' } });
+
+      if (!targetPharmacy) {
+        throw Object.assign(new Error('No verified pharmacy entity associated with staff account.'), { statusCode: 400 });
+      }
+
+      const dispensedLines: Array<{ medicineName: string; batchNumber: string; quantityDeducted: number; remainingBatchQty: number }> = [];
+      const allMeds = await tx.medicine.findMany();
+
+      for (const item of rx.items) {
+        const needle = item.medicineName.toLowerCase().split(' ')[0];
+        const matchedMed =
+          allMeds.find((m) => m.name.toLowerCase() === item.medicineName.toLowerCase()) ||
+          allMeds.find((m) => m.name.toLowerCase().includes(needle) || m.genericName.toLowerCase().includes(needle));
+
+        if (!matchedMed) {
+          throw Object.assign(new Error(`Medicine '${item.medicineName}' is not mapped in verified pharmacy formulary.`), { statusCode: 404 });
+        }
+
+        const candidateBatches = await tx.medicineBatch.findMany({
+          where: {
+            pharmacyId: targetPharmacy.id,
+            medicineId: matchedMed.id,
+            isRecalled: false
+          },
+          orderBy: { expiryDate: 'asc' }
+        });
+
+        const validBatch = candidateBatches.find((b) => b.expiryDate >= today && b.quantity >= requestedQtyPerItem);
+        if (!validBatch) {
+          const onlyExpired = candidateBatches.length > 0 && candidateBatches.every((b) => b.expiryDate < today);
+          throw Object.assign(
+            new Error(
+              onlyExpired
+                ? `Cannot dispense ${matchedMed.name}: all batches at ${targetPharmacy.name} are expired.`
+                : `Insufficient non-expired stock for ${matchedMed.name} at ${targetPharmacy.name}.`
+            ),
+            { statusCode: 409 }
+          );
+        }
+
+        const qtyBefore = validBatch.quantity;
+        const qtyAfter = qtyBefore - requestedQtyPerItem;
+        if (qtyAfter < 0) {
+          throw Object.assign(new Error('Negative stock prevented.'), { statusCode: 409 });
+        }
+
+        await tx.medicineBatch.update({
+          where: { id: validBatch.id },
+          data: { quantity: qtyAfter }
+        });
+
+        if (validBatch.inventoryId) {
+          const inv = await tx.inventory.findUnique({ where: { id: validBatch.inventoryId } });
+          if (inv) {
+            const newTotal = Math.max(0, inv.totalQuantity - requestedQtyPerItem);
+            await tx.inventory.update({
+              where: { id: inv.id },
+              data: {
+                totalQuantity: newTotal,
+                status: newTotal === 0 ? 'OUT_OF_STOCK' : newTotal <= inv.lowStockThreshold ? 'LOW_STOCK' : 'IN_STOCK'
+              }
+            });
+          }
+        }
+
+        await tx.inventoryTransaction.create({
+          data: {
+            transactionRef: `TX-RX-${rx.prescriptionNumber}-${Date.now().toString().slice(-4)}`,
+            pharmacyId: targetPharmacy.id,
+            medicineName: matchedMed.name,
+            batchNumber: validBatch.batchNumber,
+            batchId: validBatch.id,
+            quantityBefore: qtyBefore,
+            quantityChange: -requestedQtyPerItem,
+            quantityAfter: qtyAfter,
+            source: 'PRESCRIPTION_DISPENSE',
+            staffId: req.user!.id,
+            staffName: req.user!.fullName,
+            status: 'COMPLETED',
+            notes: `Dispensed against Dr. ${rx.doctor?.user?.fullName || 'Clinician'} Rx ${rx.prescriptionNumber}`
+          }
+        });
+
+        dispensedLines.push({
+          medicineName: matchedMed.name,
+          batchNumber: validBatch.batchNumber,
+          quantityDeducted: requestedQtyPerItem,
+          remainingBatchQty: qtyAfter
+        });
+      }
+
+      const updatedRx = await tx.prescription.update({
+        where: { id: rx.id },
+        data: { status: 'DISPENSED' }
+      });
+
+      await tx.auditLog.create({
+        data: {
+          userId: req.user!.id,
+          userRole: req.user!.role,
+          action: 'PRESCRIPTION_DISPENSED',
+          resource: 'Prescription',
+          resourceId: rx.id,
+          details: JSON.stringify({ prescriptionNumber: rx.prescriptionNumber, pharmacyId: targetPharmacy.id, dispensedLines })
+        }
+      });
+
+      await tx.notification.create({
+        data: {
+          userId: rx.patient.user.id,
+          title: `Prescription Dispensed: ${rx.prescriptionNumber}`,
+          message: `${targetPharmacy.name} verified & dispensed ${dispensedLines.map((d) => d.medicineName).join(', ')}.`,
+          category: 'pharmacy',
+          actionUrl: '/patient/records'
+        }
+      });
+
+      return { prescription: updatedRx, dispensedLines, pharmacyName: targetPharmacy.name };
+    });
+
+    res.json({
+      success: true,
+      message: `Prescription ${outcome.prescription.prescriptionNumber} verified & dispensed atomically.`,
+      ...outcome
+    });
+  } catch (error: any) {
+    const code = error.statusCode || 400;
+    res.status(code).json({ success: false, message: error.message || 'Failed to dispense prescription.' });
+  }
+});
+
 export default router;

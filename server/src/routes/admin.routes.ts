@@ -225,18 +225,39 @@ router.get('/rbac', authenticateToken, requireRole(['CENTRAL_ADMIN']), async (_r
   });
 });
 
-// GET /api/admin/audit-logs - Central Audit Trail
-router.get('/audit-logs', authenticateToken, requireRole(['CENTRAL_ADMIN']), async (_req: AuthenticatedRequest, res: Response): Promise<void> => {
+// GET /api/admin/audit-logs - Central Audit Trail with action/role/search filtering & pagination
+router.get('/audit-logs', authenticateToken, requireRole(['CENTRAL_ADMIN']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const logs = await db.auditLog.findMany({
+    const actionFilter = typeof req.query.action === 'string' && req.query.action !== 'ALL' ? req.query.action.trim() : '';
+    const roleFilter = typeof req.query.role === 'string' && req.query.role !== 'ALL' ? req.query.role.trim() : '';
+    const searchFilter = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
+    const page = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1);
+    const limit = Math.min(100, Math.max(5, parseInt(String(req.query.limit || '25'), 10) || 25));
+
+    const allLogs = await db.auditLog.findMany({
       include: {
         user: { select: { fullName: true, email: true, role: true } }
       },
       orderBy: { timestamp: 'desc' },
-      take: 150
+      take: 400
     });
 
-    res.json({ success: true, logs });
+    const filtered = allLogs.filter((l: any) => {
+      if (actionFilter && l.action !== actionFilter) return false;
+      if (roleFilter && (l.userRole || l.user?.role) !== roleFilter) return false;
+      if (searchFilter) {
+        const hay = `${l.action} ${l.resource} ${l.user?.fullName || ''} ${l.details || ''}`.toLowerCase();
+        if (!hay.includes(searchFilter)) return false;
+      }
+      return true;
+    });
+
+    const total = filtered.length;
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const paged = filtered.slice((page - 1) * limit, page * limit);
+    const distinctActions = Array.from(new Set(allLogs.map((l: any) => l.action).filter(Boolean))).sort();
+
+    res.json({ success: true, logs: paged, total, page, totalPages, distinctActions });
   } catch (error) {
     res.status(500).json({ success: false, message: 'Failed to retrieve audit logs.' });
   }

@@ -93,7 +93,9 @@ describe('Bharat HealthConnect — Phase 9 Comprehensive Vitest Suite', () => {
     }
 
     const prevVercel = process.env.VERCEL;
+    const prevEnv = process.env.NODE_ENV;
     delete process.env.VERCEL;
+    process.env.NODE_ENV = 'test';
     const mod = require(serverDistEntry);
     const app = mod.default || mod;
 
@@ -204,8 +206,11 @@ describe('Bharat HealthConnect — Phase 9 Comprehensive Vitest Suite', () => {
       expect(sosJson.success).toBe(true);
       expect(sosJson.request.paymentBlocked).toBe(false);
     } finally {
+      srv.closeAllConnections?.();
       srv.close();
       if (prevVercel !== undefined) process.env.VERCEL = prevVercel;
+      if (prevEnv !== undefined) process.env.NODE_ENV = prevEnv;
+      else delete process.env.NODE_ENV;
     }
   });
 });

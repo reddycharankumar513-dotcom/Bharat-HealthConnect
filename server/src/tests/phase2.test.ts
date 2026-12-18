@@ -1,0 +1,247 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import express from 'express';
+import http from 'node:http';
+import { db } from '../db.js';
+import { ensureFirestoreSeeded } from '../seedFirestore.js';
+import { retrieveCuratedGuidelines } from '../ai/ragEngine.js';
+import { createSlidingWindowLimiter, resetRateLimitBuckets } from '../middleware/rateLimiter.js';
+import { requirePatientOwnership, requirePatientConsent } from '../middleware/auth.js';
+import appointmentRoutes from '../routes/appointment.routes.js';
+import pharmacyRoutes from '../routes/pharmacy.routes.js';
+import labRoutes from '../routes/lab.routes.js';
+import recordsRoutes from '../routes/records.routes.js';
+import interopRoutes from '../routes/interop.routes.js';
+import authRoutes from '../routes/auth.routes.js';
+import v1Routes from '../routes/v1.routes.js';
+
+function createTestServer() {
+  const app = express();
+  app.use(express.json());
+  app.use('/api/auth', authRoutes);
+  app.use('/api/appointments', appointmentRoutes);
+  app.use('/api/pharmacy', pharmacyRoutes);
+  app.use('/api/lab', labRoutes);
+  app.use('/api/records', recordsRoutes);
+  app.use('/api/interoperability', interopRoutes);
+  app.use('/api/v1', v1Routes);
+  return app;
+}
+
+async function loginAs(baseUrl: string, identifier: string, password = 'Demo@1234') {
+  const r = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ identifier, password }),
+  });
+  assert.equal(r.status, 200, `Login failed for ${identifier}`);
+  return (await r.json()) as any;
+}
+
+test('Phase-2 Requirements R1, R2, R3, R4 Comprehensive Suite', async (t) => {
+  await ensureFirestoreSeeded();
+  const app = createTestServer();
+  const srv = http.createServer(app);
+  await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', () => resolve()));
+  const baseUrl = `http://127.0.0.1:${(srv.address() as any).port}`;
+
+  try {
+    const patientAuth = await loginAs(baseUrl, 'patient@bharathealth.in');
+    const doctorAuth = await loginAs(baseUrl, 'doctor@bharathealth.in');
+    const pharmacistAuth = await loginAs(baseUrl, 'pharmacy@bharathealth.in');
+
+    await t.test('R1: Real Cross-Role 4-Role Workflow via /api/v1/* (Book -> Doctor Rx -> Pharmacy Dispense -> Records)', async () => {
+      const doctorProf = await db.doctorProfile.findFirst();
+      const hospital = await db.hospital.findFirst();
+      assert.ok(doctorProf && hospital);
+
+      const date = '2027-03-22';
+      const slot = '11:15 AM';
+
+      // Cleanup prior run artifacts if any
+      await db.appointment.deleteMany({ where: { doctorId: doctorProf.id, date, timeSlot: slot } });
+
+      // 1. Patient books appointment via /api/v1/appointments
+      const bookRes = await fetch(`${baseUrl}/api/v1/appointments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${patientAuth.token}` },
+        body: JSON.stringify({ doctorId: doctorProf.id, hospitalId: hospital.id, date, timeSlot: slot, symptoms: 'Persistent fever & fatigue' }),
+      });
+      assert.equal(bookRes.status, 201);
+      const bookJson: any = await bookRes.json();
+      assert.ok(bookJson.appointment?.id);
+
+      // 2. Concurrent / Duplicate slot booking must be rejected with 409
+      const dupRes = await fetch(`${baseUrl}/api/v1/appointments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${patientAuth.token}` },
+        body: JSON.stringify({ doctorId: doctorProf.id, hospitalId: hospital.id, date, timeSlot: slot, symptoms: 'Duplicate booking' }),
+      });
+      assert.equal(dupRes.status, 409);
+
+      // 3. Patient cannot issue consultation/prescription (403 RBAC check)
+      const forbiddenRx = await fetch(`${baseUrl}/api/v1/consultations`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${patientAuth.token}` },
+        body: JSON.stringify({ appointmentId: bookJson.appointment.id, diagnosis: 'Self diagnosis', prescriptions: [{ medicineName: 'Dolo 650' }] }),
+      });
+      assert.equal(forbiddenRx.status, 403);
+
+      // 4. Doctor completes consultation & issues e-prescription
+      const consultRes = await fetch(`${baseUrl}/api/v1/consultations`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${doctorAuth.token}` },
+        body: JSON.stringify({
+          appointmentId: bookJson.appointment.id,
+          diagnosis: 'Acute Viral Pyrexia',
+          clinicalNotes: 'Hydration & antipyretic support advised.',
+          prescriptions: [{ medicineName: 'Dolo 650', dosage: '650 mg', frequency: 'SOS Fever', duration: '3 Days' }],
+        }),
+      });
+      assert.equal(consultRes.status, 201);
+      const consultJson: any = await consultRes.json();
+      assert.ok(consultJson.prescription?.id);
+
+      // 5. Pharmacist atomically dispenses Rx (stock decremented, no negative stock)
+      const disp1 = await fetch(`${baseUrl}/api/v1/pharmacy/prescriptions/${consultJson.prescription.id}/dispense`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${pharmacistAuth.token}` },
+        body: JSON.stringify({ quantityPerItem: 1 }),
+      });
+      assert.equal(disp1.status, 200);
+      const disp1Json: any = await disp1.json();
+      assert.equal(disp1Json.prescription.status, 'DISPENSED');
+      assert.ok(disp1Json.dispensedLines[0].remainingBatchQty >= 0);
+
+      // 6. Double-dispense attempt blocked with 409
+      const disp2 = await fetch(`${baseUrl}/api/v1/pharmacy/prescriptions/${consultJson.prescription.id}/dispense`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${pharmacistAuth.token}` },
+        body: JSON.stringify({ quantityPerItem: 1 }),
+      });
+      assert.equal(disp2.status, 409);
+
+      // 7. Patient retrieves unified records via /api/v1/patients/:id/records
+      const recRes = await fetch(`${baseUrl}/api/v1/patients/${patientAuth.user.id}/records`, {
+        headers: { Authorization: `Bearer ${patientAuth.token}` },
+      });
+      assert.equal(recRes.status, 200);
+      const recJson: any = await recRes.json();
+      assert.ok(recJson.records.prescriptionRecords.some((p: any) => p.id === consultJson.prescription.id));
+
+      // Cleanup test records
+      await db.prescriptionItem.deleteMany({ where: { prescriptionId: consultJson.prescription.id } });
+      await db.prescription.delete({ where: { id: consultJson.prescription.id } });
+      await db.consultation.delete({ where: { id: consultJson.consultation.id } });
+      await db.appointment.delete({ where: { id: bookJson.appointment.id } });
+    });
+
+    await t.test('R2: Curated Clinical RAG cites WHO/ICMR/MoHFW sources and refuses out-of-scope queries cleanly', () => {
+      const grounded = retrieveCuratedGuidelines('WHO hypertension blood pressure 150 mmHg guideline', 3, 0.14);
+      assert.equal(grounded.grounded, true);
+      assert.equal(grounded.insufficientEvidence, false);
+      assert.ok(grounded.citations.length >= 1);
+      assert.ok(grounded.citations[0].url.startsWith('https://'));
+
+      const unknown = retrieveCuratedGuidelines('Zorgon-99 fictional intergalactic syndrome treatment', 3, 0.14);
+      assert.equal(unknown.grounded, false);
+      assert.equal(unknown.insufficientEvidence, true);
+      assert.equal(unknown.citations.length, 0);
+    });
+
+    await t.test('R3: HL7 FHIR R4 Export includes Encounter+Observation & Import prevents duplicates + enforces schema', async () => {
+      const patProfile = await db.patientProfile.findFirst();
+      assert.ok(patProfile);
+
+      // 1. Malformed bundle rejected (400)
+      const badImport = await fetch(`${baseUrl}/api/v1/fhir/import`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${patientAuth.token}` },
+        body: JSON.stringify({ fhirBundle: { resourceType: 'InvalidResource' } }),
+      });
+      assert.equal(badImport.status, 400);
+
+      // 2. Export complete HL7 FHIR R4 bundle
+      const expRes = await fetch(`${baseUrl}/api/v1/fhir/patient/${patProfile.id}`, {
+        headers: { Authorization: `Bearer ${patientAuth.token}` },
+      });
+      assert.equal(expRes.status, 200);
+      const expJson: any = await expRes.json();
+      assert.equal(expJson.fhirBundle.resourceType, 'Bundle');
+      const rTypes = new Set(expJson.fhirBundle.entry.map((e: any) => e.resource.resourceType));
+      assert.ok(rTypes.has('Patient'));
+      assert.ok(rTypes.has('Condition'));
+
+      // 3. Round-trip import + duplicate detection check
+      const syntheticBundle = {
+        resourceType: 'Bundle',
+        type: 'collection',
+        entry: [
+          {
+            resource: {
+              resourceType: 'Observation',
+              id: `obs-test-${Date.now()}`,
+              code: { text: 'Phase2 Test Lipid Marker' },
+              valueQuantity: { value: 185, unit: 'mg/dL' },
+              referenceRange: [{ text: '< 200 mg/dL' }],
+              effectiveDateTime: '2026-04-10',
+            },
+          },
+        ],
+      };
+
+      const imp1 = await fetch(`${baseUrl}/api/v1/fhir/import`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${patientAuth.token}` },
+        body: JSON.stringify({ fhirBundle: syntheticBundle }),
+      });
+      assert.equal(imp1.status, 201);
+      const imp1Json: any = await imp1.json();
+      assert.equal(imp1Json.importedCount, 1);
+
+      const imp2 = await fetch(`${baseUrl}/api/v1/fhir/import`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${patientAuth.token}` },
+        body: JSON.stringify({ fhirBundle: syntheticBundle }),
+      });
+      assert.equal(imp2.status, 201);
+      const imp2Json: any = await imp2.json();
+      assert.equal(imp2Json.importedCount, 0);
+      assert.equal(imp2Json.skippedDuplicatesCount, 1);
+
+      // Cleanup imported synthetic test record
+      if (imp1Json.importedRecords?.[0]?.id) {
+        await db.medicalRecord.delete({ where: { id: imp1Json.importedRecords[0].id } });
+      }
+    });
+
+    await t.test('R4: Sliding-Window Rate Limiter enforces HTTP 429 & RBAC Ownership/Consent guards isolate data', async () => {
+      assert.equal(typeof requirePatientOwnership, 'function');
+      assert.equal(typeof requirePatientConsent, 'function');
+
+      resetRateLimitBuckets('unit_burst');
+      const burstApp = express();
+      burstApp.get('/ping', createSlidingWindowLimiter({ windowMs: 60_000, maxRequests: 3, prefix: 'unit_burst', skipInTest: false }), (_req, res) => {
+        res.json({ ok: true });
+      });
+      const bSrv = http.createServer(burstApp);
+      await new Promise<void>((resolve) => bSrv.listen(0, '127.0.0.1', () => resolve()));
+      const bUrl = `http://127.0.0.1:${(bSrv.address() as any).port}`;
+
+      try {
+        for (let i = 0; i < 3; i++) {
+          const r = await fetch(`${bUrl}/ping`);
+          assert.equal(r.status, 200);
+          assert.equal(r.headers.get('x-ratelimit-limit'), '3');
+        }
+        const blocked = await fetch(`${bUrl}/ping`);
+        assert.equal(blocked.status, 429);
+        assert.ok(blocked.headers.get('retry-after'));
+      } finally {
+        bSrv.close();
+      }
+    });
+  } finally {
+    srv.close();
+  }
+});

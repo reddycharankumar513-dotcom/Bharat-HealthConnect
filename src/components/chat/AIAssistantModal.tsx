@@ -2,7 +2,8 @@ import React, { useState, useRef, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { api } from '../../services/api';
-import { Bot, X, Send, User, AlertTriangle, Mic, MicOff, ShieldCheck, Siren } from 'lucide-react';
+import { Bot, X, Send, User, AlertTriangle, Mic, MicOff, ShieldCheck, Siren, Volume2, Square } from 'lucide-react';
+import { SPEECH_LANG_MAP, speakClinicalText, stopClinicalSpeech, t } from '../../utils/i18n';
 
 interface ChatMessage {
   id: string;
@@ -15,7 +16,9 @@ interface ChatMessage {
 }
 
 export const AIAssistantModal: React.FC = () => {
-  const { isAiModalOpen, setIsAiModalOpen, isAuthenticated, showToast } = useApp();
+  const { isAiModalOpen, setIsAiModalOpen, isAuthenticated, showToast, language } = useApp();
+  const [speechRate, setSpeechRate] = useState(1.0);
+  const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [input, setInput] = useState('');
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [consentHistory, setConsentHistory] = useState(false);
@@ -51,7 +54,7 @@ export const AIAssistantModal: React.FC = () => {
       return;
     }
     const recognition = new SpeechRec();
-    recognition.lang = 'en-IN';
+    recognition.lang = SPEECH_LANG_MAP[language] || 'en-IN';
     recognition.interimResults = false;
     setListening(true);
     recognition.onresult = (event: any) => {
@@ -83,6 +86,7 @@ export const AIAssistantModal: React.FC = () => {
         const res: any = await api.post('/ai/orchestrator/chat', {
           message: text,
           inputMode,
+          language,
         });
         if (res.success && res.message) {
           if (res.redFlagTriggered) setEmergencyLocked(true);
@@ -171,6 +175,11 @@ export const AIAssistantModal: React.FC = () => {
           </label>
 
           <div className="flex items-center gap-2">
+            <select value={speechRate} onChange={(e) => setSpeechRate(parseFloat(e.target.value))} aria-label="Speech Speed" className="px-2 py-1 border border-slate-200 rounded-lg bg-white">
+              <option value={0.85}>0.85x Voice</option>
+              <option value={1.0}>1.0x Voice</option>
+              <option value={1.15}>1.15x Voice</option>
+            </select>
             <select value={duration} onChange={(e) => setDuration(e.target.value)} className="px-2 py-1 border border-slate-200 rounded-lg bg-white">
               <option value="Today">Started Today</option>
               <option value="1-2 days">1-2 Days</option>
@@ -204,6 +213,31 @@ export const AIAssistantModal: React.FC = () => {
                 }`}
               >
                 <p className="whitespace-pre-line">{msg.text}</p>
+
+                {msg.sender === 'assistant' && (
+                  <div className="mt-2 flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (speakingId === msg.id) {
+                          stopClinicalSpeech();
+                          setSpeakingId(null);
+                        } else {
+                          setSpeakingId(msg.id);
+                          const ok = speakClinicalText(msg.text, language, speechRate, () => setSpeakingId(null));
+                          if (!ok) {
+                            setSpeakingId(null);
+                            showToast(t('speechUnsupported', language), 'info');
+                          }
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 hover:bg-teal-50 text-slate-700 text-[11px] font-bold"
+                    >
+                      {speakingId === msg.id ? <Square className="w-3 h-3 text-rose-600" /> : <Volume2 className="w-3 h-3 text-teal-600" />}
+                      <span>{speakingId === msg.id ? t('stopSpeaking', language) : t('listenSummary', language)} ({SPEECH_LANG_MAP[language]})</span>
+                    </button>
+                  </div>
+                )}
 
                 {msg.followUps && msg.followUps.length > 0 && (
                   <div className="mt-2 pt-2 border-t border-slate-100 space-y-1">

@@ -4,6 +4,7 @@ import { SecureTools } from './secureTools.js';
 import { AgentStepDefinition, runMultiAgentWorkflow, WorkflowStepOutcome } from './workflowEngine.js';
 import { generateUnifiedCompletion } from './llmGateway.js';
 import { searchMedicalEvidence } from './medicalSearch.js';
+import { retrieveCuratedGuidelines } from './ragEngine.js';
 
 const EMERGENCY_PATTERNS = [
   /chest pain/i,
@@ -12,12 +13,20 @@ const EMERGENCY_PATTERNS = [
   /cannot breathe/i,
   /shortness of breath/i,
   /unconscious/i,
+  /fainting/i,
   /stroke/i,
   /slurred speech/i,
+  /facial droop/i,
+  /arm weakness/i,
   /severe bleeding/i,
+  /heavy bleeding/i,
   /seizure/i,
+  /convulsion/i,
   /anaphylaxis/i,
+  /throat swelling/i,
   /suicid/i,
+  /self-harm/i,
+  /overdose/i,
   /poison/i,
   /choking/i,
   /ambulance/i,
@@ -496,6 +505,7 @@ export async function orchestrateUserRequest(req: OrchestratorRequest, onProgres
       stepName: 'RAG_KNOWLEDGE_GROUNDING',
       capability: 'EMBEDDINGS_RAG',
       run: async (ctx) => {
+        const ragOutcome = retrieveCuratedGuidelines(msgText, 3, 0.14);
         const res = await SecureTools.searchKnowledgeSources(ctx, msgText);
         let webEvidence: any[] = [];
         if (process.env.SEARCH_API_KEY && !process.env.NODE_TEST_CONTEXT && (isSymptomOrDoctorIntent || isReportIntent || isPharmacyIntent)) {
@@ -510,11 +520,28 @@ export async function orchestrateUserRequest(req: OrchestratorRequest, onProgres
             summary: r.snippet,
           }));
         }
-        const combinedSources = [...(res.data || []), ...webEvidence];
+        const curatedCitations = ragOutcome.citations.map((c) => ({
+          id: c.chunkId,
+          title: c.title,
+          category: 'Curated Clinical Guideline',
+          publisher: `${c.organization} (${c.version})`,
+          section: c.section,
+          url: c.url,
+          publishedDate: c.retrievedDate,
+          summary: c.excerpt,
+          relevanceScore: c.score,
+        }));
+        const combinedSources = [...curatedCitations, ...(res.data || []), ...webEvidence];
         return {
           dataSource: 'GENERAL_CLINICAL_GUIDANCE',
-          summary: `Grounded with ${combinedSources.length} verified clinical guideline & reference source(s).`,
-          structuredOutput: { sources: combinedSources },
+          summary: ragOutcome.grounded
+            ? `Curated Guideline Citations (${curatedCitations.length} verified WHO/ICMR/MoHFW source(s)):\n${ragOutcome.formattedGuidance}`
+            : ragOutcome.formattedGuidance,
+          structuredOutput: {
+            grounded: ragOutcome.grounded,
+            insufficientEvidence: ragOutcome.insufficientEvidence,
+            sources: combinedSources,
+          },
         };
       },
     });

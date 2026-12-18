@@ -6,8 +6,9 @@ import { ShoppingCart, Truck, CheckCircle2, PackageCheck, Pill, XCircle, Refresh
 
 export const PharmacyOrdersPage: React.FC = () => {
   const { purchaseOrders, updatePOStatus, receiveGoods, isAuthenticated, showToast } = useApp();
-  const [activeTab, setActiveTab] = useState<'patient_orders' | 'purchase_orders'>('patient_orders');
+  const [activeTab, setActiveTab] = useState<'patient_orders' | 'doctor_prescriptions' | 'purchase_orders'>('patient_orders');
   const [patientOrders, setPatientOrders] = useState<any[]>([]);
+  const [prescriptions, setPrescriptions] = useState<any[]>([]);
   const [livePOs, setLivePOs] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -15,14 +16,26 @@ export const PharmacyOrdersPage: React.FC = () => {
     if (!isAuthenticated) return;
     setLoading(true);
     try {
-      const [ordRes, poRes] = await Promise.all([
+      const [ordRes, rxRes, poRes] = await Promise.all([
         api.get('/marketplace/orders'),
+        api.get('/pharmacy/prescriptions'),
         api.get('/pharmacy/purchase-orders'),
       ]);
       if (ordRes.success && Array.isArray(ordRes.orders)) setPatientOrders(ordRes.orders);
+      if (rxRes.success && Array.isArray(rxRes.prescriptions)) setPrescriptions(rxRes.prescriptions);
       if (poRes.purchaseOrders) setLivePOs(poRes.purchaseOrders);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleDispenseRx = async (rxId: string) => {
+    const res = await api.post(`/pharmacy/prescriptions/${rxId}/dispense`, { quantityPerItem: 1 });
+    if (res.success) {
+      showToast(res.message || 'Prescription verified & dispensed atomically', 'success');
+      loadOrders();
+    } else {
+      showToast(res.message || 'Failed to dispense prescription', 'error');
     }
   };
 
@@ -100,6 +113,15 @@ export const PharmacyOrdersPage: React.FC = () => {
         >
           <Pill className="w-4 h-4" />
           <span>Online Patient Orders ({patientOrders.length})</span>
+        </button>
+        <button
+          onClick={() => setActiveTab('doctor_prescriptions')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-colors ${
+            activeTab === 'doctor_prescriptions' ? 'bg-teal-600 text-white' : 'bg-white text-slate-600 border border-slate-200'
+          }`}
+        >
+          <PackageCheck className="w-4 h-4" />
+          <span>Doctor E-Prescriptions ({prescriptions.length})</span>
         </button>
         <button
           onClick={() => setActiveTab('purchase_orders')}
@@ -186,6 +208,51 @@ export const PharmacyOrdersPage: React.FC = () => {
                     >
                       Mark Delivered
                     </button>
+                  )}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      ) : activeTab === 'doctor_prescriptions' ? (
+        <div className="space-y-3">
+          {prescriptions.length === 0 ? (
+            <div className="bg-white rounded-3xl border border-slate-200 p-10 text-center text-xs text-slate-400">
+              No electronic prescriptions issued by doctors yet.
+            </div>
+          ) : (
+            prescriptions.map((rx) => (
+              <div key={rx.id} className="bg-white rounded-2xl border border-slate-200 p-5 shadow-card space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                  <div>
+                    <span className="font-mono text-xs font-bold text-slate-900">{rx.prescriptionNumber}</span>
+                    <span className="text-xs text-slate-500 ml-3">
+                      Patient: <strong>{rx.patient?.user?.fullName || 'Patient'}</strong> &bull; Dr.{' '}
+                      <strong>{rx.doctor?.user?.fullName || 'Clinician'}</strong>
+                    </span>
+                  </div>
+                  <StatusBadge status={rx.status || 'ACTIVE'} />
+                </div>
+                <div className="space-y-1 text-xs">
+                  {rx.items?.map((it: any) => (
+                    <div key={it.id} className="text-slate-700">
+                      <strong>{it.medicineName}</strong> &bull; {it.dosage} &bull; {it.frequency} ({it.duration}) — {it.instructions}
+                    </div>
+                  ))}
+                </div>
+                <div className="flex items-center justify-end pt-2">
+                  {rx.status !== 'DISPENSED' ? (
+                    <button
+                      onClick={() => handleDispenseRx(rx.id)}
+                      className="px-3.5 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>Verify Rx & Dispense Atomically</span>
+                    </button>
+                  ) : (
+                    <span className="px-3 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl text-[11px] font-bold">
+                      Verified & Dispensed
+                    </span>
                   )}
                 </div>
               </div>

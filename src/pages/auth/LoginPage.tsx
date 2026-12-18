@@ -4,6 +4,7 @@ import { useApp } from '../../context/AppContext';
 import { api } from '../../services/api';
 import { BACKEND_TO_FRONTEND_ROLE } from '../../types';
 import { isClientFirebaseConfigured, signInWithFirebaseEmail, signInWithFirebaseGoogle } from '../../services/firebase';
+import { t } from '../../utils/i18n';
 
 const HolographicHeart3DCanvas = lazy(() =>
   import('../../components/3d/HolographicHeart3DCanvas').then((m) => ({
@@ -34,7 +35,7 @@ import {
 } from 'lucide-react';
 
 export const LoginPage: React.FC = () => {
-  const { setAuthSession, showToast } = useApp();
+  const { setAuthSession, showToast, language } = useApp();
   const navigate = useNavigate();
 
   const [identifier, setIdentifier] = useState('');
@@ -204,7 +205,7 @@ export const LoginPage: React.FC = () => {
 
           <div className="bg-white py-8 px-6 sm:px-10 rounded-3xl border border-slate-200 shadow-xl space-y-6">
           <div className="border-b border-slate-100 pb-4">
-            <h3 className="text-lg font-bold text-slate-900">Sign in to your portal</h3>
+            <h3 className="text-lg font-bold text-slate-900">{t('loginHeading', language)}</h3>
             <p className="text-xs text-slate-500 mt-0.5">
               Enter your verified credentials to access your clinical dashboard
             </p>
@@ -220,7 +221,7 @@ export const LoginPage: React.FC = () => {
           <form onSubmit={handleLogin} className="space-y-4">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                Email Address or Registered Phone
+                {t('emailOrPhone', language)}
               </label>
               <div className="relative">
                 <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-3.5" />
@@ -238,7 +239,7 @@ export const LoginPage: React.FC = () => {
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <label className="block text-xs font-bold text-slate-700">
-                  Account Password
+                  {t('passwordLabel', language)}
                 </label>
                 <Link
                   to="/forgot-password"

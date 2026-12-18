@@ -27,8 +27,11 @@ import {
   Check, 
   X,
   Sparkles,
-  HeartPulse
+  HeartPulse,
+  Volume2,
+  Square
 } from 'lucide-react';
+import { t, speakClinicalText, stopClinicalSpeech, SPEECH_LANG_MAP } from '../../utils/i18n';
 
 export const PatientDashboard: React.FC = () => {
   const { 
@@ -36,8 +39,10 @@ export const PatientDashboard: React.FC = () => {
     appointments, 
     cancelAppointment, 
     showToast,
-    setIsAiModalOpen 
+    setIsAiModalOpen,
+    language 
   } = useApp();
+  const [speakingSummary, setSpeakingSummary] = useState(false);
 
   const [isBookingModalOpen, setIsBookingModalOpen] = useState(false);
   const [rescheduleAppointmentData, setRescheduleAppointmentData] = useState<Appointment | undefined>(undefined);
@@ -131,14 +136,36 @@ export const PatientDashboard: React.FC = () => {
               className="px-4 py-2.5 bg-teal-500 hover:bg-teal-400 text-slate-950 font-bold text-xs sm:text-sm rounded-xl shadow-md transition-all flex items-center gap-2"
             >
               <Plus className="w-4 h-4" />
-              <span>Book Appointment</span>
+              <span>{t('bookAppointment', language)}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (speakingSummary) {
+                  stopClinicalSpeech();
+                  setSpeakingSummary(false);
+                } else {
+                  setSpeakingSummary(true);
+                  const summary = `Namaste ${patientProfile.name}. You have ${upcomingAppointments.length} upcoming appointments.`;
+                  const ok = speakClinicalText(summary, language, 1.0, () => setSpeakingSummary(false));
+                  if (!ok) {
+                    setSpeakingSummary(false);
+                    showToast(t('speechUnsupported', language), 'info');
+                  }
+                }
+              }}
+              className="px-3.5 py-2.5 bg-white/10 hover:bg-white/20 text-white font-semibold text-xs sm:text-sm rounded-xl border border-white/20 transition-colors flex items-center gap-1.5"
+              title={`Speak in ${SPEECH_LANG_MAP[language]}`}
+            >
+              {speakingSummary ? <Square className="w-4 h-4 text-rose-300" /> : <Volume2 className="w-4 h-4 text-teal-300" />}
+              <span>{speakingSummary ? t('stopSpeaking', language) : t('listenSummary', language)}</span>
             </button>
             <button
               onClick={() => setIsAiModalOpen(true)}
               className="px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white font-semibold text-xs sm:text-sm rounded-xl border border-white/20 backdrop-blur-md transition-colors flex items-center gap-1.5"
             >
               <Sparkles className="w-4 h-4 text-teal-300" />
-              <span>HealthConnect AI</span>
+              <span>{t('aiAssistant', language)}</span>
             </button>
           </div>
         </div>
@@ -149,9 +176,9 @@ export const PatientDashboard: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-bold text-[#071B33] dark:text-white flex items-center gap-2">
             <Activity className="w-4 h-4 text-[#0D9488]" />
-            <span>Your Connected Care Journey</span>
+            <span>{t('quickActions', language)}</span>
           </h2>
-          <span className="text-[11px] font-semibold text-slate-500">All frequent actions in two clicks</span>
+          <span className="text-[11px] font-semibold text-slate-500">{t('drugNameNotice', language)}</span>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">

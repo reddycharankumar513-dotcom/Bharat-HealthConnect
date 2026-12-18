@@ -1,15 +1,41 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../services/api';
 import { useApp } from '../../context/AppContext';
-import { FileSearch, Sparkles, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { FileSearch, Sparkles, AlertTriangle, CheckCircle2, Upload, Plus, Trash2, BookOpen } from 'lucide-react';
 
 export const AIReportAnalyzerPage: React.FC = () => {
   const { showToast, isAuthenticated } = useApp();
   const [reports, setReports] = useState<any[]>([]);
   const [selectedReportId, setSelectedReportId] = useState('');
   const [rawText, setRawText] = useState('Hemoglobin: 11.2 g/dL (Ref: 13.0 - 17.0)\nFasting Glucose: 128 mg/dL (Ref: 70 - 99)');
+  const [editableRows, setEditableRows] = useState<Array<{ parameter: string; observed: string; unit: string; referenceRange: string }>>([]);
+  const [extractionInfo, setExtractionInfo] = useState<{ fileName: string; confidence: number; note: string } | null>(null);
   const [result, setResult] = useState<any | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const formData = new FormData();
+    formData.append('reportFile', file);
+    const res = await api.post('/ai/report-analyzer/extract-file', formData);
+    if (res.success) {
+      setSelectedReportId('');
+      setExtractionInfo({
+        fileName: res.fileName,
+        confidence: res.confidence ?? 0,
+        note: res.extractionNote || '',
+      });
+      if (res.extractedText) {
+        setRawText(res.extractedText);
+      } else {
+        setEditableRows([{ parameter: 'Hemoglobin', observed: '', unit: 'g/dL', referenceRange: '13.0 - 17.0' }]);
+      }
+      showToast('Report file inspected — verify extracted units & ranges before analyzing', 'info');
+    } else {
+      showToast(res.message || 'Unable to inspect uploaded file', 'error');
+    }
+  };
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -22,7 +48,12 @@ export const AIReportAnalyzerPage: React.FC = () => {
     e.preventDefault();
     setAnalyzing(true);
     try {
-      const res = await api.post('/ai/report-analyzer', selectedReportId ? { reportId: selectedReportId } : { rawText, reportTitle: 'Pasted Clinical Lab Panel' });
+      const payload = selectedReportId
+        ? { reportId: selectedReportId }
+        : editableRows.length > 0
+          ? { entries: editableRows, reportTitle: extractionInfo?.fileName || 'Reviewed Lab Panel' }
+          : { rawText, reportTitle: extractionInfo?.fileName || 'Pasted Clinical Lab Panel' };
+      const res = await api.post('/ai/report-analyzer', payload);
       if (res.success && res.analysis) {
         setResult(res.analysis);
         showToast('Report analyzed with unit & reference-range verification', 'success');
@@ -69,9 +100,57 @@ export const AIReportAnalyzerPage: React.FC = () => {
         )}
 
         {!selectedReportId && (
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">Lab Parameter Text (Format: Name: Value Unit (Ref: Low - High))</label>
-            <textarea value={rawText} onChange={(e) => setRawText(e.target.value)} rows={4} className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-mono text-xs" />
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-xs font-bold text-slate-700">
+                Upload Sample Report (TXT, PDF, PNG, JPG) or Edit Lab Values
+              </label>
+              <label className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold cursor-pointer inline-flex items-center gap-1.5">
+                <Upload className="w-3.5 h-3.5" />
+                <span>Upload Report File</span>
+                <input type="file" accept=".txt,.pdf,.png,.jpg,.jpeg,.webp" onChange={handleFileUpload} className="hidden" />
+              </label>
+            </div>
+
+            {extractionInfo && (
+              <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-xs text-sky-900 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  <strong>{extractionInfo.fileName}</strong>: {extractionInfo.note}
+                </span>
+                <span className="font-mono font-bold px-2 py-0.5 bg-white rounded-lg border border-sky-200">
+                  Confidence: {Math.round(extractionInfo.confidence * 100)}%
+                </span>
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Lab Parameter Text (Format: Name: Value Unit (Ref: Low - High))</label>
+              <textarea value={rawText} onChange={(e) => setRawText(e.target.value)} rows={4} className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-mono text-xs" />
+            </div>
+
+            <div className="pt-2 border-t border-slate-100">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-xs font-bold text-slate-700">Manual Correction & Verification Table (Optional Override)</span>
+                <button
+                  type="button"
+                  onClick={() => setEditableRows((prev) => [...prev, { parameter: '', observed: '', unit: '', referenceRange: '' }])}
+                  className="px-2.5 py-1 bg-teal-50 text-teal-700 rounded-lg text-[11px] font-bold flex items-center gap-1"
+                >
+                  <Plus className="w-3 h-3" /> Add Analyte Row
+                </button>
+              </div>
+              {editableRows.map((row, idx) => (
+                <div key={idx} className="grid grid-cols-2 sm:grid-cols-5 gap-2 mb-2">
+                  <input value={row.parameter} onChange={(e) => setEditableRows((r) => r.map((x, i) => (i === idx ? { ...x, parameter: e.target.value } : x)))} placeholder="Parameter" className="p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs" />
+                  <input value={row.observed} onChange={(e) => setEditableRows((r) => r.map((x, i) => (i === idx ? { ...x, observed: e.target.value } : x)))} placeholder="Value" className="p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs" />
+                  <input value={row.unit} onChange={(e) => setEditableRows((r) => r.map((x, i) => (i === idx ? { ...x, unit: e.target.value } : x)))} placeholder="Unit (e.g. g/dL)" className="p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs" />
+                  <input value={row.referenceRange} onChange={(e) => setEditableRows((r) => r.map((x, i) => (i === idx ? { ...x, referenceRange: e.target.value } : x)))} placeholder="Ref (13.0 - 17.0)" className="p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs" />
+                  <button type="button" onClick={() => setEditableRows((r) => r.filter((_, i) => i !== idx))} className="px-2 py-1 text-rose-600 hover:bg-rose-50 rounded-lg text-xs font-bold flex items-center justify-center">
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
           </div>
         )}
 
@@ -105,6 +184,25 @@ export const AIReportAnalyzerPage: React.FC = () => {
                   <p className="text-slate-600">{f.explanation}</p>
                 </div>
               ))}
+            </div>
+          )}
+
+          {result.guidelineReferences?.length > 0 && (
+            <div className="pt-2 border-t border-slate-100">
+              <h3 className="text-xs font-bold text-slate-700 mb-2 flex items-center gap-1.5">
+                <BookOpen className="w-3.5 h-3.5 text-teal-600" />
+                Curated WHO / ICMR Guideline Citations:
+              </h3>
+              <ul className="space-y-1.5 text-xs text-slate-600">
+                {result.guidelineReferences.map((c: any) => (
+                  <li key={c.chunkId} className="p-2.5 bg-slate-50 rounded-xl">
+                    <strong>{c.organization}</strong> — {c.title} ({c.section}) •{' '}
+                    <a href={c.url} target="_blank" rel="noreferrer" className="text-teal-700 underline">
+                      Source
+                    </a>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
 
