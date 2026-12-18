@@ -14,6 +14,7 @@ import recordsRoutes from '../routes/records.routes.js';
 import interopRoutes from '../routes/interop.routes.js';
 import authRoutes from '../routes/auth.routes.js';
 import v1Routes from '../routes/v1.routes.js';
+import aiRoutes from '../routes/ai.routes.js';
 
 function createTestServer() {
   const app = express();
@@ -25,6 +26,7 @@ function createTestServer() {
   app.use('/api/records', recordsRoutes);
   app.use('/api/interoperability', interopRoutes);
   app.use('/api/v1', v1Routes);
+  app.use('/api/ai', aiRoutes);
   return app;
 }
 
@@ -260,6 +262,17 @@ test('Phase-2 Requirements R1, R2, R3, R4 Comprehensive Suite', async (t) => {
       } finally {
         bSrv.close();
       }
+    });
+
+    await t.test('ML: Trained Models Registry (/api/ai/trained-models) exposes verified dataset training metrics', async () => {
+      const tmRes = await fetch(`${baseUrl}/api/ai/trained-models`, {
+        headers: { Authorization: `Bearer ${patientAuth.token}` },
+      });
+      assert.equal(tmRes.status, 200);
+      const tmJson: any = await tmRes.json();
+      assert.equal(tmJson.success, true);
+      assert.ok(Object.keys(tmJson.models || {}).length >= 6);
+      assert.ok(tmJson.models.ddxplus_triage_49?.testTop1Accuracy > 0.95);
     });
   } finally {
     srv.close();

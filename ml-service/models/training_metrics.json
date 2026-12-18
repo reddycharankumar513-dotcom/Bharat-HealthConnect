@@ -1,0 +1,153 @@
+{
+  "generatedAt": "2026-12-18T19:24:31.198301+00:00",
+  "models": {
+    "core_triage_15symptoms": {
+      "modelName": "Core 15-Symptom Triage Classifier",
+      "artifact": "ml-service/models/core_triage_15symptoms.joblib",
+      "dataset": "datasets/archive (1)/disease_prediction.csv",
+      "totalRows": 4998,
+      "uniqueRowsAfterDedup": 3709,
+      "numFeatures": 15,
+      "classes": [
+        "Malaria",
+        "Pneumonia",
+        "Typhoid"
+      ],
+      "selectedAlgorithm": "LinearSoftmax",
+      "benchmarks": {
+        "LightGBM": {
+          "rawTestAccuracy": 0.8689,
+          "rawTestMacroF1": 0.869,
+          "dedupTestAccuracy": 0.8302,
+          "dedupTestMacroF1": 0.8286,
+          "dedupCv5MacroF1Mean": 0.8279,
+          "dedupCv5MacroF1Std": 0.0192
+        },
+        "XGBoost": {
+          "rawTestAccuracy": 0.8719,
+          "rawTestMacroF1": 0.8721,
+          "dedupTestAccuracy": 0.845,
+          "dedupTestMacroF1": 0.8442,
+          "dedupCv5MacroF1Mean": 0.8382,
+          "dedupCv5MacroF1Std": 0.015
+        },
+        "LinearSoftmax": {
+          "rawTestAccuracy": 0.8959,
+          "rawTestMacroF1": 0.896,
+          "dedupTestAccuracy": 0.8598,
+          "dedupTestMacroF1": 0.8584,
+          "dedupCv5MacroF1Mean": 0.8579,
+          "dedupCv5MacroF1Std": 0.0126
+        }
+      },
+      "primaryMetric": {
+        "rawTestAccuracy": 0.8959,
+        "rawTestMacroF1": 0.896,
+        "dedupTestAccuracy": 0.8598,
+        "dedupTestMacroF1": 0.8584,
+        "dedupCv5MacroF1Mean": 0.8579,
+        "dedupCv5MacroF1Std": 0.0126
+      },
+      "artifactSizeKb": 0.8,
+      "trainSeconds": 9.7
+    },
+    "symptom_41_conditions": {
+      "modelName": "41-Condition Weighted Symptom Differential Ranker",
+      "artifact": "ml-service/models/symptom_41_conditions.joblib",
+      "dataset": "datasets/archive (2)/dataset.csv + Symptom-severity.csv",
+      "totalRawRows": 4920,
+      "uniqueProfilesAfterDedup": 304,
+      "numConditions": 41,
+      "numSymptoms": 133,
+      "rawHoldoutAccuracy_inflatedByDuplicates": 1.0,
+      "dedupCvFolds": 4,
+      "dedupLinearSoftmaxTop1Accuracy": 1.0,
+      "dedupLinearSoftmaxTop3Recall": 1.0,
+      "dedupLinearSoftmaxMacroF1": 1.0,
+      "dedupLightgbmTop1Accuracy": 0.8297,
+      "artifactSizeKb": 28.5,
+      "trainSeconds": 7.52
+    },
+    "hospital_ops_noshow": {
+      "modelName": "Hospital OPD No-Show/Cancellation Risk & Cost Estimator",
+      "artifact": "ml-service/models/hospital_ops_noshow.joblib",
+      "dataset": "datasets/archive (3)/{appointments,patients,doctors,treatments,billing}.csv",
+      "totalEncounters": 200,
+      "disruptionRate": 0.515,
+      "cv5LogRegAccuracy": 0.5245,
+      "cv5LogRegRocAuc": 0.5324,
+      "cv5LightgbmAccuracy": 0.567,
+      "cv5LightgbmRocAuc": 0.5844,
+      "costRegressionCv5Mae": 1135.54,
+      "costRegressionCv5Rmse": 1307.98,
+      "note": "Small sample n=200 synthetic records limits predictive AUC compared to full hospital EHR cohorts.",
+      "artifactSizeKb": 1.2,
+      "trainSeconds": 0.93
+    },
+    "medquad_tfidf": {
+      "modelName": "MedQuAD Clinical Reference TF-IDF Retriever",
+      "artifact": "ml-service/models/medquad_tfidf.joblib",
+      "dataset": "datasets/MedQuAD-master (12 XML directories filtered to non-empty answers)",
+      "indexedQAPairs": 16406,
+      "tfidfVocabularySize": 45000,
+      "evalSampleQueries": 500,
+      "questionRetrievalRecallAt1": 0.388,
+      "questionRetrievalRecallAt3": 0.626,
+      "questionRetrievalRecallAt5": 0.786,
+      "liveQaCorpusOverlapOutOf100": 91,
+      "artifactSizeMb": 8.99,
+      "trainSeconds": 7.51
+    },
+    "ddxplus_triage_49": {
+      "modelName": "DDXPlus 49-Pathology Differential Triage MLP",
+      "artifact": "ml-service/models/ddxplus_triage_mlp.pt",
+      "metadataArtifact": "ml-service/models/ddxplus_triage_meta.joblib",
+      "dataset": "datasets/20043374 (DDXPlus official Train/Validate/Test splits)",
+      "trainRows": 1025602,
+      "validationRows": 132448,
+      "testRows": 134529,
+      "featureDimensions": 1213,
+      "numPathologies": 49,
+      "linearBaselineValTop1": 0.9956,
+      "mlpBestValTop1": 0.9971,
+      "testTop1Accuracy": 0.9974,
+      "testTop3Recall": 1.0,
+      "testTop5Recall": 1.0,
+      "testMacroF1": 0.9968,
+      "testWeightedF1": 0.9974,
+      "testDifferentialDiagnosisRecall": 0.2142,
+      "artifactSizeKb": 1392.1,
+      "trainSeconds": 299.94
+    },
+    "indian_lang_audio_id": {
+      "modelName": "10-Language Spoken Indian Audio Classifier",
+      "artifact": "ml-service/models/indian_lang_audio_id.joblib",
+      "dataset": "datasets/archive (4)/Indian_Languages_Audio_Dataset",
+      "totalAvailableClips": 10000,
+      "sampledClipsEvaluated": 2493,
+      "trainClips": 1994,
+      "testClips": 499,
+      "numLanguages": 10,
+      "languages": [
+        "Bengali",
+        "Gujarati",
+        "Hindi",
+        "Kannada",
+        "Malayalam",
+        "Marathi",
+        "Punjabi",
+        "Tamil",
+        "Telugu",
+        "Urdu"
+      ],
+      "selectedAlgorithm": "LightGBM",
+      "linearSoftmaxTestAccuracy": 0.7535,
+      "lightgbmTestAccuracy": 0.8377,
+      "xgboostTestAccuracy": 0.8216,
+      "xgboostTestTop3Accuracy": 0.9719,
+      "xgboostTestMacroF1": 0.8206,
+      "artifactSizeMb": 2.07,
+      "trainSeconds": 49.81
+    }
+  }
+}

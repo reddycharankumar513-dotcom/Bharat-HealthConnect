@@ -11,6 +11,7 @@ import { orchestrateUserRequest } from '../ai/orchestrator.js';
 import { executeApprovedAction } from '../ai/secureTools.js';
 import { searchMedicalEvidence } from '../ai/medicalSearch.js';
 import { retrieveCuratedGuidelines } from '../ai/ragEngine.js';
+import { getTrainedModelsSummary, proxyMlServicePost } from '../ai/mlModelsService.js';
 
 const router = Router();
 
@@ -653,6 +654,7 @@ router.get('/modules', authenticateToken, async (_req: AuthenticatedRequest, res
       { key: 'bed-demand-prediction', name: 'ICU & Ward Bed Demand Prediction', scope: 'HOSPITAL', enabled: true },
       { key: 'resource-analytics', name: 'OT & Clinical Resource Utilization', scope: 'HOSPITAL', enabled: true },
       { key: 'public-health-trends', name: 'De-Identified Public Health Disease Trends', scope: 'ADMIN', enabled: true },
+      { key: 'trained-dataset-models', name: 'Dataset-Trained ML & IR Benchmarks (6 Models)', scope: 'ADMIN', enabled: true },
     ],
   });
 });
@@ -774,6 +776,16 @@ router.get('/modules/:moduleKey', authenticateToken, async (req: AuthenticatedRe
           module: moduleKey,
           privacyNotice: 'De-identified nationwide aggregate counts only. Zero patient identifiers included.',
           trends: Object.entries(buckets).map(([category, count]) => ({ category, caseCount: count })),
+        });
+        return;
+      }
+      case 'trained-dataset-models': {
+        const report = getTrainedModelsSummary();
+        res.json({
+          success: true,
+          module: moduleKey,
+          disclaimer: SUPPORTED_DISCLAIMER,
+          ...report,
         });
         return;
       }
@@ -1101,6 +1113,46 @@ router.post('/monitoring/evaluate', authenticateToken, requireRole(['CENTRAL_ADM
   } catch (err: any) {
     res.status(500).json({ success: false, message: err?.message || 'Evaluation suite failed.' });
   }
+});
+
+// ==========================================
+// 6. DATASET-TRAINED ML MODELS REGISTRY & FASTAPI PROXY
+// ==========================================
+
+router.get('/trained-models', authenticateToken, async (_req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const report = getTrainedModelsSummary();
+  res.json({
+    success: true,
+    safetyNotice: 'Dataset-trained differential & retrieval models provide clinical decision support only — NOT autonomous diagnosis or prescribing.',
+    ...report,
+  });
+});
+
+router.post('/trained-models/triage', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const out = await proxyMlServicePost('/api/v1/triage/predict', req.body || {});
+  if (!out.ok) {
+    res.status(out.status).json({
+      success: false,
+      mlServiceOnline: false,
+      message: out.error || 'ML inference service unavailable.',
+      fallbackNote: 'Start ml-service (`uvicorn main:app --port 8000`) with trained artifacts in ml-service/models/.',
+    });
+    return;
+  }
+  res.json(out.data);
+});
+
+router.post('/trained-models/medquad', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const out = await proxyMlServicePost('/api/v1/knowledge/medquad-search', req.body || {});
+  if (!out.ok) {
+    res.status(out.status).json({
+      success: false,
+      mlServiceOnline: false,
+      message: out.error || 'MedQuAD retrieval service unavailable.',
+    });
+    return;
+  }
+  res.json(out.data);
 });
 
 export default router;

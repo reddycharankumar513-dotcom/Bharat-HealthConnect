@@ -61,6 +61,7 @@ export const AIInsightsHubPage: React.FC = () => {
     return EVAL_TEMPLATE_ROWS.map((r) => ({ ...r, facultyGrade: 'PENDING_FACULTY_REVIEW', comments: '' }));
   });
   const [liveAnswer, setLiveAnswer] = useState<{ id: number; text: string } | null>(null);
+  const [trainedModels, setTrainedModels] = useState<Record<string, any>>({});
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -70,6 +71,11 @@ export const AIInsightsHubPage: React.FC = () => {
         if (res.engineMode) setEngineMode(res.engineMode);
       }
     });
+    api.get('/ai/trained-models').then((res) => {
+      if (res?.success && res?.models) {
+        setTrainedModels(res.models);
+      }
+    }).catch(() => {});
   }, [isAuthenticated]);
 
   const loadModule = async (key: string) => {
@@ -157,6 +163,41 @@ export const AIInsightsHubPage: React.FC = () => {
           <pre className="p-4 bg-slate-900 text-teal-200 rounded-2xl text-xs overflow-x-auto max-h-96">
             {JSON.stringify(payload, null, 2)}
           </pre>
+        </div>
+      )}
+
+      {/* Dataset-Trained ML Models Registry (ml-service/models/training_metrics.json) */}
+      {Object.keys(trainedModels).length > 0 && (
+        <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-card space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                Dataset-Trained ML & Information Retrieval Models ({Object.keys(trainedModels).length} Models)
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Trained empirically on repository datasets (`datasets/`). Decision support only — NOT autonomous clinical diagnosis.
+              </p>
+            </div>
+            <span className="text-[11px] font-mono bg-teal-50 text-teal-800 border border-teal-200 px-2.5 py-1 rounded-full">
+              ml-service/models/
+            </span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {Object.entries(trainedModels).map(([k, m]) => (
+              <div key={k} className="p-4 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-1.5 text-xs">
+                <div className="font-bold text-slate-900">{m.modelName || k}</div>
+                <div className="text-[11px] text-slate-500 truncate">{m.dataset}</div>
+                <div className="pt-1 flex flex-wrap gap-1.5 font-mono text-[10px]">
+                  {m.testTop1Accuracy != null && <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">Test Top-1: {(m.testTop1Accuracy * 100).toFixed(2)}%</span>}
+                  {m.primaryMetric?.dedupTestAccuracy != null && <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">Dedup Acc: {(m.primaryMetric.dedupTestAccuracy * 100).toFixed(2)}%</span>}
+                  {m.dedupLinearSoftmaxTop1Accuracy != null && <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">Dedup CV: {(m.dedupLinearSoftmaxTop1Accuracy * 100).toFixed(1)}%</span>}
+                  {m.lightgbmTestAccuracy != null && <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">Audio Acc: {(m.lightgbmTestAccuracy * 100).toFixed(2)}%</span>}
+                  {m.questionRetrievalRecallAt5 != null && <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-800">Recall@5: {(m.questionRetrievalRecallAt5 * 100).toFixed(1)}%</span>}
+                  {m.cv5LogRegRocAuc != null && <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800">CV5 AUC: {m.cv5LogRegRocAuc}</span>}
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
