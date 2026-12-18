@@ -24,6 +24,14 @@ export const PatientMedicalRecordsPage: React.FC = () => {
   const [fhirImportJson, setFhirImportJson] = useState('');
   const [fhirValidationNote, setFhirValidationNote] = useState('');
   const [fhirLoading, setFhirLoading] = useState(false);
+  const [selectedFhirTypes, setSelectedFhirTypes] = useState<string[]>([
+    'Encounter',
+    'Condition',
+    'MedicationRequest',
+    'DiagnosticReport',
+    'Observation',
+    'Immunization'
+  ]);
   const [newRecord, setNewRecord] = useState({ title: '', summary: '', recordType: 'CLINICAL_NOTE', doctorName: '', hospitalName: '' });
   const [showAddForm, setShowAddForm] = useState(false);
 
@@ -77,18 +85,46 @@ export const PatientMedicalRecordsPage: React.FC = () => {
     if (!pid) return;
     setFhirLoading(true);
     try {
-      const res = await api.get(`/v1/fhir/patient/${pid}`);
+      const typesQs = selectedFhirTypes.length > 0 ? `?types=${encodeURIComponent(selectedFhirTypes.join(','))}` : '';
+      const res = await api.get(`/v1/fhir/patient/${pid}${typesQs}`);
       if (res.success && res.fhirBundle) {
         const formatted = JSON.stringify(res.fhirBundle, null, 2);
         setFhirBundleJson(formatted);
         setFhirImportJson(formatted);
-        showToast(`HL7 FHIR R4 Bundle exported (${res.fhirBundle.total || 0} resources)`, 'success');
+        showToast(`HL7 FHIR R4 Bundle exported (${res.fhirBundle.entry?.length || 0} resources)`, 'success');
       } else {
         showToast(res.message || 'Unable to export FHIR bundle', 'error');
       }
     } finally {
       setFhirLoading(false);
     }
+  };
+
+  const handleExchangeHapi = async () => {
+    try {
+      const parsed = JSON.parse(fhirBundleJson || fhirImportJson || '{}');
+      setFhirLoading(true);
+      const res = await api.post('/v1/fhir/hapi/exchange', { fhirBundle: parsed });
+      if (res.success) {
+        setFhirValidationNote(`HAPI Exchange: ${res.exchangeMode}${res.remoteId ? ` (Remote ID: ${res.remoteId})` : ''} on ${res.fhirBaseUrl}`);
+        showToast(`HAPI FHIR response: ${res.exchangeMode}`, 'success');
+      }
+    } catch {
+      showToast('Export or paste valid FHIR R4 Bundle JSON first', 'error');
+    } finally {
+      setFhirLoading(false);
+    }
+  };
+
+  const handleDownloadFhir = () => {
+    if (!fhirBundleJson) return;
+    const blob = new Blob([fhirBundleJson], { type: 'application/fhir+json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `bharat-healthconnect-fhir-r4-${patientProfile.abhaId || 'bundle'}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleValidateFhir = async () => {
@@ -311,10 +347,13 @@ export const PatientMedicalRecordsPage: React.FC = () => {
             {doctors.map(doc => {
               const activeConsent = consents.find(c => c.doctorId === doc.user.id && c.status === 'ACTIVE');
               return (
-                <div key={doc.id} className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-4">
+                <div key={doc.id} className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div>
                     <h4 className="text-xs font-bold text-slate-900">{doc.user.fullName}</h4>
-                    <p className="text-[11px] text-slate-500">{doc.specialty} &bull; {doc.hospital?.name}</p>
+                    <p className="text-[11px] text-slate-500">{doc.specialty} &bull; {doc.hospital?.name || 'Network Hospital'}</p>
+                    <p className="text-[10px] text-slate-400 mt-0.5">
+                      Purpose: Clinical Review &bull; Records: All PHR &amp; Diagnostics &bull; Duration: {activeConsent ? '90 Days Active' : 'Pending Approval'}
+                    </p>
                   </div>
                   {activeConsent ? (
                     <button
@@ -363,7 +402,39 @@ export const PatientMedicalRecordsPage: React.FC = () => {
               >
                 Validate HAPI R4
               </button>
+              <button
+                onClick={handleExchangeHapi}
+                disabled={(!fhirBundleJson && !fhirImportJson) || fhirLoading}
+                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold disabled:opacity-40"
+              >
+                Submit to HAPI Test Server
+              </button>
+              <button
+                onClick={handleDownloadFhir}
+                disabled={!fhirBundleJson}
+                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold disabled:opacity-40"
+              >
+                Download .json
+              </button>
             </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-bold text-slate-700">Select FHIR Resources:</span>
+            {['Encounter', 'Condition', 'MedicationRequest', 'DiagnosticReport', 'Observation', 'Immunization'].map((rtype) => {
+              const checked = selectedFhirTypes.includes(rtype);
+              return (
+                <label key={rtype} className={`px-2.5 py-1 rounded-lg border cursor-pointer font-semibold text-[11px] ${checked ? 'bg-teal-50 border-teal-300 text-teal-800' : 'bg-slate-50 border-slate-200 text-slate-500'}`}>
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => setSelectedFhirTypes((prev) => checked ? prev.filter((x) => x !== rtype) : [...prev, rtype])}
+                    className="mr-1.5"
+                  />
+                  {rtype}
+                </label>
+              );
+            })}
           </div>
 
           {fhirValidationNote && (

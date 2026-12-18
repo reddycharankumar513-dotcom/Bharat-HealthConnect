@@ -81,7 +81,7 @@ async function resolveAuthorizedPatientForFhir(patientIdentifier: string, req: A
 function buildFhirR4Bundle(patient: any) {
   const entries: any[] = [
     {
-      fullUrl: `urn:uuid:${patient.id}`,
+      fullUrl: `https://bharathealthconnect.in/fhir/Patient/${patient.id}`,
       resource: {
         resourceType: 'Patient',
         id: patient.id,
@@ -100,10 +100,13 @@ function buildFhirR4Bundle(patient: any) {
   ];
 
   // Condition resources
+  let condIdx = 1;
   for (const cond of String(patient.chronicConditions || '').split(/[;,]/).map((s: string) => s.trim()).filter(Boolean)) {
     entries.push({
+      fullUrl: `https://bharathealthconnect.in/fhir/Condition/cond-${patient.id}-${condIdx}`,
       resource: {
         resourceType: 'Condition',
+        id: `cond-${patient.id}-${condIdx++}`,
         clinicalStatus: { coding: [{ system: 'http://terminology.hl7.org/CodeSystem/condition-clinical', code: 'active' }] },
         code: { text: cond },
         subject: { reference: `Patient/${patient.id}` }
@@ -243,9 +246,14 @@ function buildFhirR4Bundle(patient: any) {
     type: 'collection',
     timestamp: new Date().toISOString(),
     meta: {
-      profile: ['https://nrces.in/ndhm/fhir/r4/StructureDefinition/DocumentBundle']
+      tag: [
+        {
+          system: 'https://nrces.in/ndhm/fhir/r4',
+          code: 'ABDM-R4-COLLECTION',
+          display: 'ABDM-Aligned HL7 FHIR R4 Bundle'
+        }
+      ]
     },
-    total: entries.length,
     entry: entries
   };
 }
@@ -284,7 +292,15 @@ async function handleFhirExport(req: AuthenticatedRequest, res: Response) {
     const patient = await resolveAuthorizedPatientForFhir(patientId, req, res);
     if (!patient) return;
 
-    const fhirBundle = buildFhirR4Bundle(patient);
+    const fullBundle = buildFhirR4Bundle(patient);
+    const typesParam = typeof req.query.types === 'string' ? req.query.types.split(',').map((s) => s.trim()).filter(Boolean) : [];
+    const fhirBundle = typesParam.length > 0
+      ? {
+          ...fullBundle,
+          entry: fullBundle.entry.filter((e: any) => e.resource?.resourceType === 'Patient' || typesParam.includes(e.resource?.resourceType))
+        }
+      : fullBundle;
+
     await db.auditLog.create({
       data: {
         userId: req.user!.id,
@@ -292,7 +308,7 @@ async function handleFhirExport(req: AuthenticatedRequest, res: Response) {
         action: 'FHIR_BUNDLE_EXPORT',
         resource: 'FHIR_Bundle',
         resourceId: patient.id,
-        details: JSON.stringify({ entryCount: fhirBundle.total })
+        details: JSON.stringify({ entryCount: fhirBundle.entry.length })
       }
     });
 
@@ -498,10 +514,11 @@ async function handleHapiValidate(req: AuthenticatedRequest, res: Response) {
     });
     clearTimeout(timer);
     const outcome: any = await resp.json().catch(() => null);
-    const hasFatal = Array.isArray(outcome?.issue) && outcome.issue.some((i: any) => i.severity === 'fatal' || i.severity === 'error');
+    const issues = Array.isArray(outcome?.issue) ? outcome.issue : [];
+    const fatalIssues = issues.filter((i: any) => i.severity === 'fatal' || i.severity === 'error');
     res.json({
       success: true,
-      valid: resp.ok && !hasFatal,
+      valid: resp.ok && fatalIssues.length === 0,
       validationSource: 'HAPI_FHIR_REMOTE',
       fhirBaseUrl: FHIR_BASE_URL,
       operationOutcome: outcome || { issue: [{ severity: 'information', diagnostics: 'Validated' }] }
@@ -518,9 +535,87 @@ async function handleHapiValidate(req: AuthenticatedRequest, res: Response) {
   }
 }
 
+async function handleHapiExchange(req: AuthenticatedRequest, res: Response) {
+  const { fhirBundle } = req.body;
+  const localCheck = validateLocalFhirR4Bundle(fhirBundle);
+  if (!localCheck.valid) {
+    res.status(400).json({ success: false, message: 'Invalid FHIR R4 bundle payload.', issues: localCheck.issues });
+    return;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6000);
+  try {
+    const resp = await fetch(`${FHIR_BASE_URL}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/fhir+json', Accept: 'application/fhir+json' },
+      body: JSON.stringify({ ...fhirBundle, type: 'transaction-response' === fhirBundle.type ? 'collection' : fhirBundle.type }),
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+    const remoteBody: any = await resp.json().catch(() => null);
+    await db.auditLog.create({
+      data: {
+        userId: req.user!.id,
+        userRole: req.user!.role,
+        action: 'HAPI_FHIR_EXCHANGE',
+        resource: 'FHIR_Bundle',
+        resourceId: String(remoteBody?.id || fhirBundle.id || 'bundle'),
+        details: JSON.stringify({ fhirBaseUrl: FHIR_BASE_URL, httpStatus: resp.status, ok: resp.ok })
+      }
+    });
+    res.json({
+      success: true,
+      exchangeMode: resp.ok ? 'HAPI_FHIR_REMOTE_ACCEPTED' : 'HAPI_FHIR_REMOTE_RESPONDED',
+      fhirBaseUrl: FHIR_BASE_URL,
+      remoteHttpStatus: resp.status,
+      remoteId: remoteBody?.id || null,
+      response: remoteBody
+    });
+  } catch {
+    clearTimeout(timer);
+    res.json({
+      success: true,
+      exchangeMode: 'LOCAL_R4_FALLBACK_OFFLINE',
+      fhirBaseUrl: FHIR_BASE_URL,
+      note: 'Public HAPI FHIR endpoint timed out or unreachable from current runtime; structural R4 bundle verified locally.'
+    });
+  }
+}
+
+async function handleHapiRetrieve(req: AuthenticatedRequest, res: Response) {
+  const { resourceType, externalId } = req.params;
+  if (!['Patient', 'Bundle', 'Observation', 'DiagnosticReport', 'MedicationRequest', 'Encounter'].includes(resourceType)) {
+    res.status(400).json({ success: false, message: 'Unsupported FHIR resourceType for retrieval.' });
+    return;
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6000);
+  try {
+    const resp = await fetch(`${FHIR_BASE_URL}/${resourceType}/${encodeURIComponent(externalId)}?_format=json`, {
+      headers: { Accept: 'application/fhir+json' },
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+    const data: any = await resp.json().catch(() => null);
+    if (!resp.ok) {
+      res.status(resp.status).json({ success: false, fhirBaseUrl: FHIR_BASE_URL, message: data?.issue?.[0]?.diagnostics || `HAPI FHIR HTTP ${resp.status}` });
+      return;
+    }
+    res.json({ success: true, fhirBaseUrl: FHIR_BASE_URL, resource: data });
+  } catch {
+    clearTimeout(timer);
+    res.status(504).json({ success: false, fhirBaseUrl: FHIR_BASE_URL, message: 'Remote HAPI FHIR server unreachable or timed out.' });
+  }
+}
+
 router.get('/fhir/hapi/status', authenticateToken, handleHapiStatus);
 router.get('/hapi/status', authenticateToken, handleHapiStatus);
 router.post('/fhir/hapi/validate', authenticateToken, handleHapiValidate);
 router.post('/hapi/validate', authenticateToken, handleHapiValidate);
+router.post('/fhir/hapi/exchange', authenticateToken, handleHapiExchange);
+router.post('/hapi/exchange', authenticateToken, handleHapiExchange);
+router.get('/fhir/hapi/retrieve/:resourceType/:externalId', authenticateToken, handleHapiRetrieve);
+router.get('/hapi/retrieve/:resourceType/:externalId', authenticateToken, handleHapiRetrieve);
 
 export default router;

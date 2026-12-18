@@ -2,6 +2,7 @@ import React from 'react';
 import { NavLink } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { ROLE_LABELS } from '../../types';
+import { t } from '../../utils/i18n';
 import { 
   LayoutDashboard, 
   Calendar, 
@@ -51,7 +52,7 @@ interface SidebarProps {
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({ className = '', collapsed = false, onToggleCollapse }) => {
-  const { currentRole, notifications, appointments, purchaseOrders, diagnosticBookings, verificationRequests, darkMode, toggleDarkMode } = useApp();
+  const { currentRole, notifications, appointments, purchaseOrders, diagnosticBookings, verificationRequests, darkMode, toggleDarkMode, language } = useApp();
 
   const unreadNotifs = notifications.filter(n => !n.read).length;
   const scheduledApts = appointments.filter(a => a.status === 'Scheduled').length;
@@ -61,18 +62,18 @@ export const Sidebar: React.FC<SidebarProps> = ({ className = '', collapsed = fa
 
   const roleNavItems: Record<string, NavItem[]> = {
     patient: [
-      { label: 'Patient Dashboard', path: '/patient', icon: <LayoutDashboard className="w-4 h-4" /> },
-      { label: 'AI Multi-Agent Copilot', path: '/assistant', icon: <Sparkles className="w-4 h-4" /> },
-      { label: 'My Appointments', path: '/patient/appointments', icon: <Calendar className="w-4 h-4" />, count: scheduledApts },
-      { label: 'Live Queue Tokens', path: '/patient/queues', icon: <Clock className="w-4 h-4" /> },
+      { label: t('patientDashboard', language), path: '/patient', icon: <LayoutDashboard className="w-4 h-4" /> },
+      { label: t('aiCopilot', language), path: '/assistant', icon: <Sparkles className="w-4 h-4" /> },
+      { label: t('myAppointments', language), path: '/patient/appointments', icon: <Calendar className="w-4 h-4" />, count: scheduledApts },
+      { label: t('liveQueueTokens', language), path: '/patient/queues', icon: <Clock className="w-4 h-4" /> },
       { label: 'Inpatient Stay & Beds', path: '/patient/admissions', icon: <BedDouble className="w-4 h-4" /> },
-      { label: 'Diagnostic Reports', path: '/patient/reports', icon: <FlaskConical className="w-4 h-4" /> },
+      { label: t('diagnostics', language), path: '/patient/reports', icon: <FlaskConical className="w-4 h-4" /> },
       { label: 'Medicine Marketplace', path: '/patient/marketplace', icon: <Pill className="w-4 h-4" /> },
       { label: 'My Medicine Orders', path: '/patient/orders', icon: <Package className="w-4 h-4" /> },
-      { label: 'Find Hospitals', path: '/hospitals', icon: <Building2 className="w-4 h-4" /> },
-      { label: 'Find Doctors', path: '/doctors', icon: <Stethoscope className="w-4 h-4" /> },
-      { label: 'Medical Records', path: '/patient/records', icon: <FileText className="w-4 h-4" /> },
-      { label: 'AI Report Analyzer', path: '/patient/report-analyzer', icon: <Sparkles className="w-4 h-4" /> },
+      { label: t('hospitals', language), path: '/hospitals', icon: <Building2 className="w-4 h-4" /> },
+      { label: t('findDoctors', language), path: '/doctors', icon: <Stethoscope className="w-4 h-4" /> },
+      { label: t('medicalRecords', language), path: '/patient/records', icon: <FileText className="w-4 h-4" /> },
+      { label: t('aiReportAnalyzer', language), path: '/patient/report-analyzer', icon: <Sparkles className="w-4 h-4" /> },
       { label: 'Medical Imaging Queue', path: '/patient/imaging', icon: <ClipboardCheck className="w-4 h-4" /> },
       { label: 'Telemedicine Consults', path: '/patient/telemedicine', icon: <Stethoscope className="w-4 h-4" /> },
       { label: 'Home Healthcare', path: '/patient/home-care', icon: <HeartPulse className="w-4 h-4" /> },

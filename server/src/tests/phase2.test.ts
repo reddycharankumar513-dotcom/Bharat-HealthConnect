@@ -161,7 +161,7 @@ test('Phase-2 Requirements R1, R2, R3, R4 Comprehensive Suite', async (t) => {
       });
       assert.equal(badImport.status, 400);
 
-      // 2. Export complete HL7 FHIR R4 bundle
+      // 2. Export complete HL7 FHIR R4 bundle (and category-filtered export)
       const expRes = await fetch(`${baseUrl}/api/v1/fhir/patient/${patProfile.id}`, {
         headers: { Authorization: `Bearer ${patientAuth.token}` },
       });
@@ -171,6 +171,26 @@ test('Phase-2 Requirements R1, R2, R3, R4 Comprehensive Suite', async (t) => {
       const rTypes = new Set(expJson.fhirBundle.entry.map((e: any) => e.resource.resourceType));
       assert.ok(rTypes.has('Patient'));
       assert.ok(rTypes.has('Condition'));
+
+      const filteredExp = await fetch(`${baseUrl}/api/v1/fhir/patient/${patProfile.id}?types=Condition`, {
+        headers: { Authorization: `Bearer ${patientAuth.token}` },
+      });
+      assert.equal(filteredExp.status, 200);
+      const filteredJson: any = await filteredExp.json();
+      const filteredTypes = new Set(filteredJson.fhirBundle.entry.map((e: any) => e.resource.resourceType));
+      assert.ok(filteredTypes.has('Patient'));
+      assert.equal(filteredTypes.has('Immunization'), false);
+
+      // 2b. Validate HAPI FHIR validator endpoint responds gracefully (remote or local fallback)
+      const valRes = await fetch(`${baseUrl}/api/v1/fhir/hapi/validate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${patientAuth.token}` },
+        body: JSON.stringify({ fhirBundle: filteredJson.fhirBundle }),
+      });
+      assert.equal(valRes.status, 200);
+      const valJson: any = await valRes.json();
+      assert.equal(valJson.success, true);
+      assert.equal(valJson.valid, true);
 
       // 3. Round-trip import + duplicate detection check
       const syntheticBundle = {

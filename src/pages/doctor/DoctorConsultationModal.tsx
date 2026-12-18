@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { api } from '../../services/api';
 import { Appointment, PrescriptionItem } from '../../types';
@@ -43,8 +43,18 @@ export const DoctorConsultationModal: React.FC<DoctorConsultationModalProps> = (
       instructions: 'Complete full course. Do not skip doses.',
     }
   ]);
+  const [liveTests, setLiveTests] = useState<Array<{ id: string; name: string }>>([]);
   const [selectedLabTests, setSelectedLabTests] = useState<string[]>([]);
   const [followUpDate, setFollowUpDate] = useState('');
+
+  useEffect(() => {
+    if (!isOpen || !isAuthenticated) return;
+    api.get('/lab/tests').then((res) => {
+      if (res.success && Array.isArray(res.tests) && res.tests.length > 0) {
+        setLiveTests(res.tests.map((t: any) => ({ id: t.id, name: t.name })));
+      }
+    }).catch(() => {});
+  }, [isOpen, isAuthenticated]);
 
   if (!appointment) return null;
 
@@ -70,24 +80,28 @@ export const DoctorConsultationModal: React.FC<DoctorConsultationModalProps> = (
     setPrescriptions(prev => prev.map(p => p.id === id ? { ...p, [field]: value } : p));
   };
 
-  const toggleLabTest = (testName: string) => {
-    setSelectedLabTests(prev => 
-      prev.includes(testName) ? prev.filter(t => t !== testName) : [...prev, testName]
+  const availableTests = liveTests.length > 0 ? liveTests : mockDiagnosticTests.map((t) => ({ id: t.id, name: t.name }));
+
+  const toggleLabTest = (testIdOrName: string) => {
+    setSelectedLabTests(prev =>
+      prev.includes(testIdOrName) ? prev.filter(t => t !== testIdOrName) : [...prev, testIdOrName]
     );
   };
 
   const handleCompleteConsultation = async () => {
+    const labNames = selectedLabTests.map((id) => availableTests.find((t) => t.id === id)?.name || id);
     const summary = `${clinicalNotes}\nPrescribed: ${prescriptions.map(p => p.medicineName).filter(Boolean).join(', ')}${
-      selectedLabTests.length > 0 ? `\nLab Referrals: ${selectedLabTests.join(', ')}` : ''
+      labNames.length > 0 ? `\nLab Referrals: ${labNames.join(', ')}` : ''
     }${followUpDate ? `\nFollow-up: ${followUpDate}` : ''}`;
 
     if (isAuthenticated && !appointment.id.startsWith('apt-')) {
-      const res = await api.patch(`/appointments/${appointment.id}/status`, {
-        status: 'Completed',
+      const labTestIds = selectedLabTests.filter((id) => liveTests.some((lt) => lt.id === id));
+      const res = await api.post('/v1/consultations', {
+        appointmentId: appointment.id,
         clinicalNotes: summary,
         diagnosis: clinicalNotes.slice(0, 120) || 'OPD Clinical Consultation',
         prescriptions,
-        labReferrals: selectedLabTests,
+        labTestIds,
         followUpDate
       });
       if (!res.success) {
@@ -226,13 +240,13 @@ export const DoctorConsultationModal: React.FC<DoctorConsultationModalProps> = (
             Diagnostic Lab Test Referrals (Optional)
           </label>
           <div className="flex flex-wrap gap-2">
-            {mockDiagnosticTests.map(t => {
-              const isSelected = selectedLabTests.includes(t.name);
+            {availableTests.map(t => {
+              const isSelected = selectedLabTests.includes(t.id);
               return (
                 <button
                   key={t.id}
                   type="button"
-                  onClick={() => toggleLabTest(t.name)}
+                  onClick={() => toggleLabTest(t.id)}
                   className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all ${
                     isSelected
                       ? 'bg-teal-600 text-white border-teal-600 shadow-2xs'

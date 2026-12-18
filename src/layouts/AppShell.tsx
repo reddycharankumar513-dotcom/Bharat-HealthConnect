@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import { Navbar } from '../components/common/Navbar';
 import { Sidebar } from '../components/common/Sidebar';
@@ -6,7 +6,7 @@ import { ToastContainer } from '../components/common/ToastContainer';
 import { AIAssistantModal } from '../components/chat/AIAssistantModal';
 import { useApp } from '../context/AppContext';
 import { ROLE_LABELS } from '../types';
-import { ChevronRight, Command, PanelLeft, Sparkles, X } from 'lucide-react';
+import { ChevronRight, Command, PanelLeft, Sparkles, Wifi, WifiOff, X } from 'lucide-react';
 
 export const AppShell: React.FC = () => {
   const { currentRole, setIsSearchOpen, isAuthenticated, authUser } = useApp();
@@ -18,6 +18,37 @@ export const AppShell: React.FC = () => {
       return false;
     }
   });
+  const [isOnline, setIsOnline] = useState<boolean>(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
+  const [manualOfflineMode, setManualOfflineMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('bhc_manual_offline') === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  const effectiveOffline = !isOnline || manualOfflineMode;
+
+  const toggleManualOffline = () => {
+    const next = !manualOfflineMode;
+    setManualOfflineMode(next);
+    try {
+      localStorage.setItem('bhc_manual_offline', next ? '1' : '0');
+    } catch {
+      // ignore
+    }
+  };
   const location = useLocation();
 
   const toggleCompact = () => {
@@ -37,6 +68,22 @@ export const AppShell: React.FC = () => {
   return (
     <div className="min-h-screen flex flex-col bg-[#F5F7FA] dark:bg-[#03090C] text-[#080F20] dark:text-white transition-colors">
       <Navbar />
+
+      {effectiveOffline && (
+        <div role="status" className="bg-amber-600 text-white px-4 py-2 text-xs font-bold flex flex-wrap items-center justify-between gap-2">
+          <span className="flex items-center gap-2">
+            <WifiOff className="w-4 h-4 shrink-0" />
+            <span>
+              {isOnline ? 'Manual Offline Practice Mode Active' : 'No Internet Connection'} — App Shell &amp; Emergency 112/108 instructions remain available. Live server sync resumes once online.
+            </span>
+          </span>
+          {isOnline && (
+            <button type="button" onClick={toggleManualOffline} className="px-2.5 py-1 bg-white text-amber-800 rounded-lg text-[11px] font-black">
+              Return Online
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Mobile Portal Drawer Toggle Bar */}
       <div className="md:hidden bg-white dark:bg-[#071B33] border-b border-slate-200 dark:border-slate-800 px-4 py-2 flex items-center justify-between gap-2 sticky top-16 z-30">
@@ -107,6 +154,19 @@ export const AppShell: React.FC = () => {
             </nav>
 
             <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={toggleManualOffline}
+                title="Toggle Online / Offline Hybrid Mode Indicator"
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
+                  effectiveOffline
+                    ? 'bg-amber-50 border-amber-300 text-amber-800'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                }`}
+              >
+                {effectiveOffline ? <WifiOff className="w-3 h-3" /> : <Wifi className="w-3 h-3" />}
+                <span>{effectiveOffline ? 'Offline' : 'Online'}</span>
+              </button>
               <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                 {isAuthenticated ? `Verified: ${authUser?.fullName || ROLE_LABELS[currentRole]}` : 'Interactive Demo Scope'}
               </span>

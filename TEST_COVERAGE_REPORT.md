@@ -23,7 +23,7 @@
 
 | Scope | Line % | Branch % | Function % |
 |---|---|---|---|
-| **All Executed Backend Modules (`all files`)** | **74.12%** | **56.66%** | **66.11%** |
+| **All Executed Backend Modules (`all files`)** | **73.98%** | **56.79%** | **65.94%** |
 | `v1.routes.js` (Versioned Clinical Surface) | 93.94% | 66.67% | 75.00% |
 | `rbac.js` (15-Role Permissions Matrix) | 100.00% | 66.67% | 100.00% |
 | `env.js` (Zod Config & Masking) | 92.16% | 73.33% | 66.67% |
@@ -32,6 +32,6 @@
 | `db.js` (Firestore Facade & Transactions) | 77.02% | 74.78% | 86.67% |
 | `emergencyDispatch.js` (SOS Atomic Dispatch) | 70.45% | 61.14% | 87.10% |
 | `mapsService.js` (Nearby Facility & Eta) | 70.48% | 16.67% | 60.00% |
-| `interop.routes.js` (FHIR R4 Export/Import/HAPI) | 56.80% | 31.34% | 73.33% |
+| `interop.routes.js` (FHIR R4 Export/Import/HAPI) | 55.65% | 37.50% | 68.18% |
 
 **Scope Disclosure:** Node experimental test coverage above was collected across compiled backend server tests (`dist/tests/*.test.js`). Frontend React DOM component rendering coverage was not measured separately because headless Chromium/Playwright is not installed on this build host.

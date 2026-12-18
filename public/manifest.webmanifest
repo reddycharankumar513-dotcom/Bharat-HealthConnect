@@ -1,0 +1,16 @@
+{
+  "name": "Bharat HealthConnect",
+  "short_name": "HealthConnect",
+  "description": "One Nation. One Connected Healthcare Ecosystem.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#03090C",
+  "theme_color": "#0D9488",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

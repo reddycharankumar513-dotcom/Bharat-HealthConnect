@@ -1,6 +1,6 @@
 # Bharat HealthConnect — Automated & Live Test Results
 
-**Execution Date:** 2026-12-14  
+**Execution Date:** 2026-12-18 (Phase-2 Complete Suite)  
 **Environment:** Windows host (`Node.js v24.13.1`, Java 17), offline Firestore-semantics memory store + live API provider HTTP verification via `server/.env`.
 
 ---
@@ -9,12 +9,15 @@
 
 | Suite | Command | Total | Passed | Failed | Skipped | Notes |
 |---|---|---|---|---|---|---|
-| **Server Clinical Integration Suite** | `npm --prefix server test` | 38 | **38** | 0 | 0 | Executed in memory-store fallback mode (covers pharmacy QR/stock, bed/ICU transactions, discharge/housekeeping gate, offline billing ledger, 15-role RBAC, multi-agent orchestrator, SOS dispatch race guard, FHIR R4 bundle, Firebase migration parity, Zod/Search/Maps gateway). |
-| **Vitest Unit & HTTP E2E Suite** | `npm run test:unit` | 5 | **5** | 0 | 0 | Verified all 28 dashboard routes, 45+ Sidebar links, all 15 RBAC mappings, 0 secret leaks in `src/` & `.env.example`, and live Express HTTP E2E flows (`/api/health`, `/api/hospital/discover-nearby`, privilege escalation block, patient->admin 403, admin `/integrations`, fixed `/beds/cleaning/:id/status` & `/lab/bookings/:id/sample-status`, zero-login `/api/emergency/sos`). |
+| **Server Integration & Phase-2 Suite** | `npm --prefix server test` | 43 | **43** | 0 | 0 | Executed in memory-store fallback mode across `integration.test.ts` (38 subtests) + `phase2.test.ts` (5 subtests: R1 `/api/v1/*` 4-role workflow, R2 Curated RAG + refusal, R3 FHIR R4 Export/Import/HAPI validation + duplicate check, R4 HTTP 429 sliding-window limiter + ownership/consent guards). |
+| **Vitest Unit & HTTP E2E Suite** | `npm run test:unit` / `npm run test:e2e` | 6 | **6** | 0 | 0 | Verified all 28 dashboard routes, 45+ Sidebar links, all 15 RBAC mappings, 0 secret leaks, live Express HTTP E2E flows, and `en-IN`/`hi-IN`/`te-IN` i18n dictionary coverage. |
+| **AI 30-Question Evaluation Runner** | `npm --prefix server run eval30` | 30 | **30** (Automated) | 0 | 0 | Generated `AI_EVALUATION.csv` & `AI_EVALUATION_REPORT.md`; medical faculty scoring explicitly marked `PENDING_FACULTY_REVIEW`. |
+| **Backend Test Coverage** | `npm run test:coverage` | — | **73.98%** Lines | — | — | Measured via `node --test --experimental-test-coverage`: 73.98% line, 56.79% branch, 65.94% function across executed backend files. |
+| **HTTP Latency Benchmark** | `npm run test:performance` | 8 endpoints (240 req) | **8/8 < 500ms** | 0 | — | P95 latencies **2.89 ms – 6.11 ms** (0% error rate) documented in [PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md). |
 | **Server TypeScript Compile** | `npm --prefix server run build` | — | **Pass** | — | — | Exit code `0` (`tsc` CommonJS output `server/dist/`). |
-| **Frontend Linter (`oxlint`)** | `npm run lint` | 173 files | **Pass** | 0 errors | — | Exit code `0` (`0` errors, `456` style/react warnings). |
-| **Frontend Production Build** | `npm run build` | — | **Pass** | — | — | Exit code `0` (`tsc -b && vite build`); chunked into `index` (1,189.81 kB), `vendor-3d` (929.91 kB), `vendor-firebase` (586.99 kB), `vendor-charts` (420.12 kB). |
-| **Dependency Security Audit** | `npm audit` (root & `server/`) | — | **Pass** | — | — | Exit code `0` (`0 vulnerabilities` in both root and `server/`). |
+| **Frontend Linter (`oxlint`)** | `npx oxlint --quiet` | 186 files | **Pass** | 0 errors | — | Exit code `0` (`0` errors). |
+| **Frontend Production Build** | `npm run build` | — | **Pass** | — | — | Exit code `0` (`tsc -b && vite build`). |
+| **Dependency Security Audit** | `npm audit` (root & `server/`) | — | **Pass** | — | — | `0` vulnerabilities reported in baseline security audit. |
 
 ---
 

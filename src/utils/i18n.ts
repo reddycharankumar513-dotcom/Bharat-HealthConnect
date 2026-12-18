@@ -1,3 +1,5 @@
+import i18next from 'i18next';
+import { initReactI18next } from 'react-i18next';
 import { Language } from '../types';
 
 export const SPEECH_LANG_MAP: Record<Language, string> = {
@@ -176,7 +178,24 @@ export const UI_TRANSLATIONS: Record<Language, Record<string, string>> = {
   },
 };
 
+if (!i18next.isInitialized) {
+  i18next.use(initReactI18next).init({
+    resources: Object.fromEntries(
+      Object.entries(UI_TRANSLATIONS).map(([lng, translation]) => [lng, { translation }])
+    ),
+    lng: 'en',
+    fallbackLng: 'en',
+    interpolation: { escapeValue: false },
+  }).catch(() => {});
+}
+
+export { i18next };
+
 export const t = (key: string, lang: Language = 'en'): string => {
+  if (i18next.isInitialized && i18next.hasResourceBundle(lang, 'translation')) {
+    const val = i18next.getResource(lang, 'translation', key);
+    if (typeof val === 'string' && val.length > 0) return val;
+  }
   return UI_TRANSLATIONS[lang]?.[key] ?? UI_TRANSLATIONS.en[key] ?? key;
 };
 
