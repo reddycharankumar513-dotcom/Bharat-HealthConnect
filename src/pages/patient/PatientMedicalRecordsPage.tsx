@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../services/api';
 import { useApp } from '../../context/AppContext';
+import { t } from '../../utils/i18n';
 import {
   FileText,
   Pill,
@@ -15,7 +16,7 @@ import {
 } from 'lucide-react';
 
 export const PatientMedicalRecordsPage: React.FC = () => {
-  const { patientProfile, showToast } = useApp();
+  const { patientProfile, showToast, language } = useApp();
   const [activeTab, setActiveTab] = useState<'records' | 'prescriptions' | 'consent' | 'fhir' | 'audit'>('records');
   const [phr, setPhr] = useState<any>(null);
   const [consents, setConsents] = useState<any[]>([]);
@@ -175,7 +176,7 @@ export const PatientMedicalRecordsPage: React.FC = () => {
         <div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
             <FileText className="w-6 h-6 text-teal-600" />
-            Unified Personal Health Record (ABHA Locker)
+            {t('abhaLockerTitle', language)}
           </h1>
           <p className="text-xs text-slate-500 mt-1">
             Linked to ABHA: <strong className="text-slate-800">{abhaId}</strong> &bull; Consent-controlled patient records & audit history

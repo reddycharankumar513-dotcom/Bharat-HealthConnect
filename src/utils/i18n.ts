@@ -43,6 +43,21 @@ export const UI_TRANSLATIONS: Record<Language, Record<string, string>> = {
     speechUnsupported: 'Speech output is not supported in this browser.',
     guideTour: 'Guide Tour',
     drugNameNotice: 'Medicine names are shown in standard clinical English for dispensing safety.',
+    upcomingConsultations: 'Upcoming Consultations',
+    allAppointments: 'All Appointments',
+    completedTab: 'Completed',
+    cancelledTab: 'Cancelled & Refunded',
+    myDiagnosticReports: 'My Diagnostic Reports',
+    searchReports: 'Search reports by test name, laboratory name...',
+    doctorDirectoryTitle: 'Specialist Doctor Directory & Symptom Search',
+    askAiTriage: 'Ask AI Symptom Triage',
+    hospitalDiscoveryTitle: 'Hospital Discovery & Facility Locator',
+    needEmergencyHelp: 'Need Immediate Emergency Help?',
+    dial112: 'DIAL 112',
+    dial108: 'DIAL 108',
+    instantSosAlert: 'Instant Ambulance SOS Alert',
+    abhaLockerTitle: 'Unified Personal Health Record (ABHA Locker)',
+    voiceFallbackNotice: 'Native speech voice pack for this language is not installed on this browser/OS; showing on-screen text guidance.',
   },
   hi: {
     tagline: 'एक राष्ट्र. एक स्वास्थ्य तंत्र.',
@@ -76,6 +91,21 @@ export const UI_TRANSLATIONS: Record<Language, Record<string, string>> = {
     speechUnsupported: 'इस ब्राउज़र में वॉइस प्लेबैक उपलब्ध नहीं है।',
     guideTour: 'गाइड टूर',
     drugNameNotice: 'दवाओं के नाम सुरक्षित वितरण के लिए मानक अंग्रेज़ी में दिखाए जाते हैं।',
+    upcomingConsultations: 'आगामी परामर्श',
+    allAppointments: 'सभी अपॉइंटमेंट्स',
+    completedTab: 'पूर्ण',
+    cancelledTab: 'रद्द और रिफंड',
+    myDiagnosticReports: 'मेरी जांच रिपोर्ट्स',
+    searchReports: 'जांच या लैब के नाम से खोजें...',
+    doctorDirectoryTitle: 'विशेषज्ञ डॉक्टर निर्देशिका और लक्षण खोज',
+    askAiTriage: 'AI लक्षण सहायता पूछें',
+    hospitalDiscoveryTitle: 'अस्पताल खोज और सुविधा लोकेटर',
+    needEmergencyHelp: 'क्या आपको तुरंत आपातकालीन सहायता चाहिए?',
+    dial112: '112 डायल करें',
+    dial108: '108 डायल करें',
+    instantSosAlert: 'तत्काल एम्बुलेंस SOS अलर्ट',
+    abhaLockerTitle: 'एकीकृत व्यक्तिगत स्वास्थ्य रिकॉर्ड (ABHA लॉकर)',
+    voiceFallbackNotice: 'इस डिवाइस पर हिन्दी वॉइस पैक उपलब्ध नहीं है; स्क्रीन पर हिन्दी मार्गदर्शन दिखाया जा रहा है।',
   },
   te: {
     tagline: 'ఒక దేశం. ఒకే ఆరోగ్య వ్యవస్థ.',
@@ -109,6 +139,21 @@ export const UI_TRANSLATIONS: Record<Language, Record<string, string>> = {
     speechUnsupported: 'ఈ బ్రౌజర్‌లో వాయిస్ ప్లేబ్యాక్ అందుబాటులో లేదు.',
     guideTour: 'గైడ్ టూర్',
     drugNameNotice: 'మందుల పేర్లు సురక్షిత పంపిణీ కోసం ప్రామాణిక ఆంగ్లంలో చూపబడతాయి.',
+    upcomingConsultations: 'రాబోయే కన్సల్టేషన్లు',
+    allAppointments: 'అన్ని అపాయింట్‌మెంట్లు',
+    completedTab: 'పూర్తయినవి',
+    cancelledTab: 'రద్దు చేయబడినవి',
+    myDiagnosticReports: 'నా డయాగ్నోస్టిక్ రిపోర్టులు',
+    searchReports: 'పరీక్ష లేదా ల్యాబ్ పేరుతో వెతకండి...',
+    doctorDirectoryTitle: 'స్పెషలిస్ట్ డాక్టర్లు & లక్షణాల శోధన',
+    askAiTriage: 'AI లక్షణ సహాయం అడగండి',
+    hospitalDiscoveryTitle: 'ఆసుపత్రుల శోధన & లొకేటర్',
+    needEmergencyHelp: 'మీకు తక్షణ అత్యవసర సహాయం అవసరమా?',
+    dial112: '112 డయల్ చేయండి',
+    dial108: '108 డయల్ చేయండి',
+    instantSosAlert: 'తక్షణ అంబులెన్స్ SOS అలర్ట్',
+    abhaLockerTitle: 'వ్యక్తిగత ఆరోగ్య రికార్డు (ABHA లాకర్)',
+    voiceFallbackNotice: 'ఈ పరికరంలో తెలుగు వాయిస్ ప్యాక్ అందుబాటులో లేదు; తెలుగు టెక్స్ట్ మార్గదర్శనం చూపబడుతోంది.',
   },
   ta: {
     tagline: 'ஒரே நாடு. ஒரே சுகாதார அமைப்பு.',
@@ -199,25 +244,57 @@ export const t = (key: string, lang: Language = 'en'): string => {
   return UI_TRANSLATIONS[lang]?.[key] ?? UI_TRANSLATIONS.en[key] ?? key;
 };
 
+export function getSpeechVoiceStatus(lang: Language = 'en'): {
+  supported: boolean;
+  nativeVoiceFound: boolean;
+  langTag: string;
+  voiceName?: string;
+} {
+  const langTag = SPEECH_LANG_MAP[lang] || 'en-IN';
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    return { supported: false, nativeVoiceFound: false, langTag };
+  }
+  const voices = window.speechSynthesis.getVoices?.() || [];
+  const prefix = langTag.split('-')[0].toLowerCase();
+  const matched = voices.find((v) => v.lang.toLowerCase().startsWith(prefix));
+  return {
+    supported: true,
+    nativeVoiceFound: Boolean(matched),
+    langTag,
+    voiceName: matched?.name,
+  };
+}
+
 export function speakClinicalText(
   text: string,
   lang: Language = 'en',
   rate = 1.0,
-  onEnd?: () => void
+  onEnd?: () => void,
+  onVoiceFallback?: (msg: string) => void
 ): boolean {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    onVoiceFallback?.(t('speechUnsupported', lang));
     onEnd?.();
     return false;
   }
   try {
     window.speechSynthesis.cancel();
     const cleanText = text.replace(/[*_`#>\[\]]/g, ' ').replace(/\s+/g, ' ').trim();
-    const utterance = new SpeechSynthesisUtterance(cleanText);
-    utterance.lang = SPEECH_LANG_MAP[lang] || 'en-IN';
-    utterance.rate = Math.min(1.5, Math.max(0.7, rate));
+    const status = getSpeechVoiceStatus(lang);
     const voices = window.speechSynthesis.getVoices?.() || [];
-    const targetPrefix = (SPEECH_LANG_MAP[lang] || 'en-IN').split('-')[0];
+    const targetPrefix = status.langTag.split('-')[0].toLowerCase();
     const matched = voices.find((v) => v.lang.toLowerCase().startsWith(targetPrefix));
+
+    // Do not silently substitute English speech when user asked for te-IN or hi-IN and OS has no regional voice pack
+    if (voices.length > 0 && lang !== 'en' && !matched) {
+      onVoiceFallback?.(t('voiceFallbackNotice', lang));
+      onEnd?.();
+      return false;
+    }
+
+    const utterance = new SpeechSynthesisUtterance(cleanText);
+    utterance.lang = status.langTag;
+    utterance.rate = Math.min(1.5, Math.max(0.7, rate));
     if (matched) utterance.voice = matched;
     utterance.onend = () => onEnd?.();
     utterance.onerror = () => onEnd?.();

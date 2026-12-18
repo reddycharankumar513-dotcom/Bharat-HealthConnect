@@ -224,10 +224,15 @@ export const AIAssistantModal: React.FC = () => {
                           setSpeakingId(null);
                         } else {
                           setSpeakingId(msg.id);
-                          const ok = speakClinicalText(msg.text, language, speechRate, () => setSpeakingId(null));
+                          const ok = speakClinicalText(
+                            msg.text,
+                            language,
+                            speechRate,
+                            () => setSpeakingId(null),
+                            (warn) => showToast(warn, 'info')
+                          );
                           if (!ok) {
                             setSpeakingId(null);
-                            showToast(t('speechUnsupported', language), 'info');
                           }
                         }
                       }}

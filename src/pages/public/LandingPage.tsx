@@ -386,7 +386,7 @@ export const LandingPage: React.FC = () => {
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
             <div className="lg:col-span-5 lg:sticky lg:top-24 space-y-5">
-              <span className="text-[11px] font-mono font-bold uppercase tracking-[0.14em] text-[#0D9488]">
+              <span className="text-[11px] font-mono font-bold uppercase tracking-[0.14em] text-[#0F766E]">
                 Connected Patient Journey
               </span>
               <h2 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight">
@@ -598,7 +598,7 @@ export const LandingPage: React.FC = () => {
                 </div>
 
                 <div className="flex items-center justify-between pt-3 border-t border-slate-100 text-xs">
-                  <span className="text-[11px] font-semibold text-[#0D9488]">
+                  <span className="text-[11px] font-semibold text-[#0F766E]">
                     {typeof hosp.availableBeds === 'number' ? `${hosp.availableBeds} beds tracked` : 'View specialty desk'}
                   </span>
                   <Link to={hosp.id && String(hosp.id).startsWith('hosp') ? `/hospitals/${hosp.id}` : '/hospitals'} className="inline-flex items-center gap-1 font-bold text-[#2563EB] hover:underline">

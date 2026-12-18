@@ -110,17 +110,17 @@ export const Navbar: React.FC = () => {
 
   return (
     <header className="sticky top-0 z-40 bg-white/95 dark:bg-[#020617]/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 shadow-xs">
-      <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between gap-2 sm:gap-4 h-16">
+      <div className="max-w-[1440px] mx-auto px-2.5 sm:px-6 lg:px-8">
+        <div className="flex items-center justify-between gap-1.5 sm:gap-4 h-16 min-w-0">
           {/* Left: Clean Brand Logo & Non-Overlapping Nav Links */}
-          <div className="flex items-center gap-4 min-w-0 flex-1 overflow-hidden">
-            <Link to="/" className="flex items-center gap-2.5 group shrink-0">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-teal-600 to-sky-700 flex items-center justify-center text-white shadow-sm group-hover:scale-105 transition-transform">
-                <Heart className="w-4.5 h-4.5 fill-white/20 stroke-[2.3]" />
+          <div className="flex items-center gap-2 sm:gap-4 min-w-0 flex-1 overflow-hidden">
+            <Link to="/" className="flex items-center gap-2 group shrink-0">
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-br from-teal-600 to-sky-700 flex items-center justify-center text-white shadow-sm group-hover:scale-105 transition-transform">
+                <Heart className="w-4 h-4 sm:w-4.5 sm:h-4.5 fill-white/20 stroke-[2.3]" />
               </div>
-              <div className="flex flex-col">
-                <span className="font-extrabold text-base sm:text-lg tracking-tight text-slate-900 dark:text-white group-hover:text-teal-600 dark:group-hover:text-[#22D3EE] transition-colors whitespace-nowrap">
-                  Bharat <span className="text-teal-600 dark:text-[#22D3EE]">HealthConnect</span>
+              <div className="flex flex-col min-w-0">
+                <span className="font-extrabold text-sm sm:text-lg tracking-tight text-slate-900 dark:text-white group-hover:text-teal-700 dark:group-hover:text-[#22D3EE] transition-colors whitespace-nowrap truncate">
+                  Bharat <span className="text-teal-700 dark:text-[#22D3EE]">HealthConnect</span>
                 </span>
                 <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium tracking-tight -mt-1 hidden 2xl:block whitespace-nowrap">
                   One Nation. One Healthcare Ecosystem.
@@ -150,7 +150,7 @@ export const Navbar: React.FC = () => {
           </div>
 
           {/* Right: Crisp Single-Line Action Controls */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             {/* Command Palette Pill (Ctrl+K / Cmd+K) */}
             <button
               type="button"
@@ -206,7 +206,8 @@ export const Navbar: React.FC = () => {
             <button
               type="button"
               onClick={() => setIsAiModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold bg-teal-50 dark:bg-teal-950/70 text-teal-800 dark:text-[#CCFBF1] border border-teal-200 dark:border-teal-800 hover:bg-teal-100/70 dark:hover:bg-teal-900/80 transition-colors whitespace-nowrap shrink-0"
+              aria-label="Open AI Assistant"
+              className="inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-xl text-xs font-semibold bg-teal-50 dark:bg-teal-950/70 text-teal-800 dark:text-[#CCFBF1] border border-teal-200 dark:border-teal-800 hover:bg-teal-100/70 dark:hover:bg-teal-900/80 transition-colors whitespace-nowrap shrink-0"
             >
               <Bot className="w-4 h-4 text-teal-600 dark:text-[#22D3EE]" />
               <span className="hidden 2xl:inline">{t('aiAssistant', language)}</span>

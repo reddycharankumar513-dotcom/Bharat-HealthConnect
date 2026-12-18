@@ -205,8 +205,8 @@ export const LoginPage: React.FC = () => {
 
           <div className="bg-white py-8 px-6 sm:px-10 rounded-3xl border border-slate-200 shadow-xl space-y-6">
           <div className="border-b border-slate-100 pb-4">
-            <h3 className="text-lg font-bold text-slate-900">{t('loginHeading', language)}</h3>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <h1 className="text-lg font-bold text-slate-900">{t('loginHeading', language)}</h1>
+            <p className="text-xs text-slate-600 mt-0.5">
               Enter your verified credentials to access your clinical dashboard
             </p>
           </div>
@@ -243,7 +243,7 @@ export const LoginPage: React.FC = () => {
                 </label>
                 <Link
                   to="/forgot-password"
-                  className="text-xs font-semibold text-teal-600 hover:text-teal-700"
+                  className="text-xs font-semibold text-teal-700 hover:text-teal-800 py-1 inline-block"
                 >
                   Forgot Password?
                 </Link>
@@ -261,7 +261,8 @@ export const LoginPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-3 text-slate-400 hover:text-slate-600"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-1.5 top-1.5 p-2 text-slate-600 hover:text-slate-900 rounded-lg"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -316,7 +317,7 @@ export const LoginPage: React.FC = () => {
                 <ShieldCheck className="w-3.5 h-3.5 text-teal-600" />
                 One-Click Demo Roles (Dev Mode)
               </span>
-              <span className="text-[11px] text-slate-400 font-medium">Password: Demo@1234</span>
+              <span className="text-[11px] text-slate-600 font-medium">Password: Demo@1234</span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">

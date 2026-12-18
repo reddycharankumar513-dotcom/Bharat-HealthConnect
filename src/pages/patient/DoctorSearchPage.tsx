@@ -4,6 +4,7 @@ import { mockDoctors } from '../../data/mockDoctors';
 import { Doctor } from '../../types';
 import { AppointmentBookingModal } from '../../components/patient/AppointmentBookingModal';
 import { useApp } from '../../context/AppContext';
+import { t } from '../../utils/i18n';
 import { 
   Search, 
   Stethoscope, 
@@ -25,7 +26,7 @@ import {
 
 export const DoctorSearchPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
-  const { setIsAiModalOpen } = useApp();
+  const { setIsAiModalOpen, language } = useApp();
 
   const symptomParam = searchParams.get('symptom') || '';
 
@@ -113,7 +114,7 @@ export const DoctorSearchPage: React.FC = () => {
         <div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
             <Stethoscope className="w-6 h-6 text-teal-600" />
-            Specialist Doctor Directory & Symptom Search
+            {t('doctorDirectoryTitle', language)}
           </h1>
           <p className="text-xs text-slate-500 mt-1">
             Find and consult verified doctors by describing your symptoms, clinical specialty, or language
@@ -125,7 +126,7 @@ export const DoctorSearchPage: React.FC = () => {
           className="px-3.5 py-2 bg-teal-50 hover:bg-teal-100 text-teal-800 text-xs font-semibold rounded-xl border border-teal-200 flex items-center gap-1.5 transition-colors"
         >
           <Sparkles className="w-4 h-4 text-teal-600" />
-          <span>Ask AI Symptom Triage</span>
+          <span>{t('askAiTriage', language)}</span>
         </button>
       </div>
 
@@ -310,7 +311,7 @@ export const DoctorSearchPage: React.FC = () => {
       {/* Doctor Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {filteredDoctors.length === 0 ? (
-          <div className="col-span-2 p-12 text-center bg-white rounded-3xl border border-dashed border-slate-200">
+          <div className="md:col-span-2 p-12 text-center bg-white rounded-3xl border border-dashed border-slate-200">
             <Stethoscope className="w-10 h-10 text-slate-300 mx-auto mb-2" />
             <h3 className="text-sm font-bold text-slate-800">No doctors matched your symptom criteria</h3>
             <p className="text-xs text-slate-500 max-w-sm mx-auto mt-1 mb-4">
@@ -340,18 +341,18 @@ export const DoctorSearchPage: React.FC = () => {
             return (
               <div
                 key={doc.id}
-                className="bg-white rounded-3xl border border-slate-200 p-6 shadow-card hover:shadow-elevated transition-all flex flex-col justify-between"
+                className="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 shadow-card hover:shadow-elevated transition-all flex flex-col justify-between min-w-0 overflow-hidden"
               >
-                <div className="space-y-4">
-                  <div className="flex items-start gap-4">
+                <div className="space-y-4 min-w-0">
+                  <div className="flex items-start gap-3 sm:gap-4 min-w-0">
                     <img
                       src={doc.avatar}
                       alt={doc.name}
-                      className="w-18 h-18 sm:w-20 sm:h-20 rounded-2xl object-cover border border-slate-200 shadow-2xs"
+                      className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl object-cover border border-slate-200 shadow-2xs shrink-0"
                     />
-                    <div className="space-y-1 flex-1">
+                    <div className="space-y-1 flex-1 min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <h3 className="font-bold text-base text-slate-900">{doc.name}</h3>
+                        <h2 className="font-bold text-base text-slate-900 break-words">{doc.name}</h2>
                         {doc.verified && (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-teal-700 border border-teal-200">
                             <CheckCircle2 className="w-3 h-3 text-teal-600" />

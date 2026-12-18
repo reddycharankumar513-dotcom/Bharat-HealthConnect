@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../services/api';
 import { useApp } from '../../context/AppContext';
-import { FileSearch, Sparkles, AlertTriangle, CheckCircle2, Upload, Plus, Trash2, BookOpen } from 'lucide-react';
+import { FileSearch, Sparkles, AlertTriangle, CheckCircle2, Upload, Plus, Trash2, BookOpen, Volume2 } from 'lucide-react';
+import { t, speakClinicalText } from '../../utils/i18n';
 
 export const AIReportAnalyzerPage: React.FC = () => {
-  const { showToast, isAuthenticated } = useApp();
+  const { showToast, isAuthenticated, language } = useApp();
   const [reports, setReports] = useState<any[]>([]);
   const [selectedReportId, setSelectedReportId] = useState('');
   const [rawText, setRawText] = useState('Hemoglobin: 11.2 g/dL (Ref: 13.0 - 17.0)\nFasting Glucose: 128 mg/dL (Ref: 70 - 99)');
@@ -70,7 +71,7 @@ export const AIReportAnalyzerPage: React.FC = () => {
       <div>
         <h1 className="text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
           <FileSearch className="w-6 h-6 text-teal-600" />
-          AI Diagnostic Report Analyzer
+          {t('aiReportAnalyzer', language)}
         </h1>
         <p className="text-xs text-slate-500 mt-1">
           Structured explanation of lab values only alongside verified measurement units and printed reference ranges
@@ -162,11 +163,21 @@ export const AIReportAnalyzerPage: React.FC = () => {
 
       {result && (
         <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-card space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
             <h2 className="text-base font-bold text-slate-900">{result.reportTitle}</h2>
-            <span className="px-2.5 py-1 bg-emerald-50 text-emerald-700 rounded-lg text-[11px] font-bold flex items-center gap-1">
-              <CheckCircle2 className="w-3.5 h-3.5" /> Verified Units Checked
-            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => speakClinicalText(result.extractedSummary, language, 1.0, undefined, (w) => showToast(w, 'info'))}
+                className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-bold flex items-center gap-1"
+              >
+                <Volume2 className="w-3.5 h-3.5 text-teal-600" />
+                <span>{t('listenSummary', language)}</span>
+              </button>
+              <span className="px-2.5 py-1 bg-emerald-50 text-emerald-700 rounded-lg text-[11px] font-bold flex items-center gap-1">
+                <CheckCircle2 className="w-3.5 h-3.5" /> Verified Units Checked
+              </span>
+            </div>
           </div>
           <p className="text-xs text-slate-700 bg-slate-50 p-3 rounded-xl">{result.extractedSummary}</p>
           {result.unparsedWarning && <p className="text-xs text-amber-800 bg-amber-50 p-3 rounded-xl">{result.unparsedWarning}</p>}

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { t } from '../../utils/i18n';
 import { api } from '../../services/api';
 import { Appointment } from '../../types';
 import { StatusBadge } from '../../components/common/StatusBadge';
@@ -20,7 +21,7 @@ import {
 } from 'lucide-react';
 
 export const PatientAppointmentsPage: React.FC = () => {
-  const { appointments, isAuthenticated, cancelAppointment, showToast } = useApp();
+  const { appointments, isAuthenticated, cancelAppointment, showToast, language } = useApp();
 
   const [activeTab, setActiveTab] = useState<'all' | 'upcoming' | 'completed' | 'cancelled'>('upcoming');
   const [bookingModalOpen, setBookingModalOpen] = useState(false);
@@ -116,17 +117,17 @@ export const PatientAppointmentsPage: React.FC = () => {
           className="px-4 py-2.5 bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs sm:text-sm rounded-xl shadow-2xs transition-colors flex items-center gap-2"
         >
           <Plus className="w-4 h-4" />
-          <span>Book New Appointment</span>
+          <span>{t('bookAppointment', language)}</span>
         </button>
       </div>
 
       {/* Tabs */}
       <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto">
         {[
-          { id: 'upcoming', label: 'Upcoming Consultations' },
-          { id: 'all', label: 'All Appointments' },
-          { id: 'completed', label: 'Completed' },
-          { id: 'cancelled', label: 'Cancelled & Refunded' },
+          { id: 'upcoming', label: t('upcomingConsultations', language) },
+          { id: 'all', label: t('allAppointments', language) },
+          { id: 'completed', label: t('completedTab', language) },
+          { id: 'cancelled', label: t('cancelledTab', language) },
         ].map(tab => (
           <button
             key={tab.id}

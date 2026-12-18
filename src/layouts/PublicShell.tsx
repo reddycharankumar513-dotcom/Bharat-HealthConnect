@@ -29,7 +29,7 @@ export const PublicShell: React.FC = () => {
   ];
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#020617] text-[#071B33] dark:text-[#F8FAFC] transition-colors">
+    <div className="min-h-screen w-full overflow-x-hidden flex flex-col bg-[#F8FAFC] dark:bg-[#020617] text-[#071B33] dark:text-[#F8FAFC] transition-colors">
       {isLanding ? (
         <header
           className={`fixed top-0 inset-x-0 z-40 transition-all duration-300 ${
@@ -172,7 +172,7 @@ export const PublicShell: React.FC = () => {
             </div>
 
             <div>
-              <h4 className="text-xs font-bold uppercase tracking-wider text-white mb-4">Healthcare Modules</h4>
+              <h2 className="text-xs font-bold uppercase tracking-wider text-white mb-4">Healthcare Modules</h2>
               <ul className="space-y-2 text-xs text-slate-400">
                 <li><Link to="/patient" className="hover:text-[#22D3EE] transition-colors">Patient Portal &amp; PHR</Link></li>
                 <li><Link to="/doctor" className="hover:text-[#22D3EE] transition-colors">Doctor Clinical Workspace</Link></li>
@@ -184,7 +184,7 @@ export const PublicShell: React.FC = () => {
             </div>
 
             <div>
-              <h4 className="text-xs font-bold uppercase tracking-wider text-white mb-4">Evaluators &amp; Architecture</h4>
+              <h2 className="text-xs font-bold uppercase tracking-wider text-white mb-4">Evaluators &amp; Architecture</h2>
               <ul className="space-y-2 text-xs text-slate-400">
                 <li>
                   <Link to="/experience" className="text-[#22D3EE] hover:underline font-semibold inline-flex items-center gap-1">
@@ -205,10 +205,10 @@ export const PublicShell: React.FC = () => {
             </div>
 
             <div>
-              <h4 className="text-xs font-bold uppercase tracking-wider text-rose-400 mb-4 flex items-center gap-1.5">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-rose-300 mb-4 flex items-center gap-1.5">
                 <PhoneCall className="w-3.5 h-3.5" />
                 Emergency &amp; Support
-              </h4>
+              </h2>
               <ul className="space-y-2 text-xs text-slate-400">
                 <li className="flex items-center justify-between text-white font-medium bg-slate-900 p-2 rounded-xl border border-slate-800">
                   <span>National Emergency</span>

@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../../services/api';
 import { useApp } from '../../context/AppContext';
+import { t, speakClinicalText, SPEECH_LANG_MAP } from '../../utils/i18n';
+import { Volume2 } from 'lucide-react';
 import {
   PhoneCall,
   MapPin,
@@ -38,7 +40,7 @@ const EMERGENCY_TYPES = [
 
 export const EmergencyPage: React.FC = () => {
   const navigate = useNavigate();
-  const { isAuthenticated, authUser, showToast } = useApp();
+  const { isAuthenticated, authUser, showToast, language } = useApp();
 
   const [coords, setCoords] = useState<{ lat: number; lng: number; accuracyM: number | null; label: string; locked: boolean }>({
     lat: 17.4156,
@@ -174,17 +176,17 @@ export const EmergencyPage: React.FC = () => {
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 pb-20">
       {/* Critical Lightweight Banner (Zero 3D rendering) */}
-      <div className="bg-rose-600 text-white rounded-2xl p-6 sm:p-8 shadow-md">
+      <div className="bg-rose-700 text-white rounded-2xl p-6 sm:p-8 shadow-md">
         <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
           <div className="space-y-2 max-w-2xl">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/20 text-white text-xs font-bold uppercase tracking-wider">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-rose-900/70 text-white text-xs font-bold uppercase tracking-wider">
               <AlertTriangle className="w-4 h-4" />
               <span>Zero Login &bull; Zero Payment Gate &bull; Direct 112 / 108 Access</span>
             </div>
             <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight">
-              Need Immediate Emergency Help?
+              {t('needEmergencyHelp', language)}
             </h1>
-            <p className="text-rose-100 text-sm sm:text-base leading-relaxed">
+            <p className="text-white text-sm sm:text-base leading-relaxed">
               For trauma, chest pain, or strokes, call <strong className="underline">112</strong> or <strong className="underline">108</strong> immediately, or send an instant SOS alert to participating ambulances below.
             </p>
           </div>
@@ -196,8 +198,8 @@ export const EmergencyPage: React.FC = () => {
             >
               <PhoneCall className="w-6 h-6" />
               <div className="text-left">
-                <span className="text-[10px] uppercase block font-bold text-rose-500">Toll Free India</span>
-                <span>DIAL 112</span>
+                <span className="text-[10px] uppercase block font-bold text-rose-800">Toll Free India</span>
+                <span>{t('dial112', language)}</span>
               </div>
             </a>
             <a
@@ -207,9 +209,26 @@ export const EmergencyPage: React.FC = () => {
               <Siren className="w-6 h-6" />
               <div className="text-left">
                 <span className="text-[10px] uppercase block font-bold text-rose-200">EMRI Ambulance</span>
-                <span>DIAL 108</span>
+                <span>{t('dial108', language)}</span>
               </div>
             </a>
+            <button
+              type="button"
+              onClick={() => {
+                speakClinicalText(
+                  `${t('needEmergencyHelp', language)} Call 112 or 108 immediately.`,
+                  language,
+                  1.0,
+                  undefined,
+                  (warn) => showToast(warn, 'info')
+                );
+              }}
+              aria-label={`Hear emergency guidance in ${SPEECH_LANG_MAP[language]}`}
+              className="px-4 py-3 bg-rose-800/80 hover:bg-rose-900 text-white font-bold text-xs rounded-2xl border border-rose-300 flex items-center gap-2"
+            >
+              <Volume2 className="w-4 h-4" />
+              <span>{t('listenSummary', language)}</span>
+            </button>
           </div>
         </div>
       </div>
@@ -227,7 +246,7 @@ export const EmergencyPage: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Siren className="w-5 h-5 text-rose-600" />
-            <h2 className="text-lg font-bold text-slate-900">Instant Ambulance SOS Alert</h2>
+            <h2 className="text-lg font-bold text-slate-900">{t('instantSosAlert', language)}</h2>
           </div>
           <button
             type="button"
@@ -266,6 +285,7 @@ export const EmergencyPage: React.FC = () => {
 
             <select
               value={emergencyType}
+              aria-label="Select emergency type"
               onChange={(e) => {
                 setEmergencyType(e.target.value);
                 loadEmergencyResources(coords.lat, coords.lng, e.target.value);

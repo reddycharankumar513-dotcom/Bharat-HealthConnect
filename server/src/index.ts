@@ -32,6 +32,7 @@ import v1Routes from './routes/v1.routes.js';
 import operationsRoutes from './routes/operations.routes.js';
 import { ensureFirestoreSeeded } from './seedFirestore.js';
 import { getFirebaseDiagnostics, isFirebaseAdminConfigured } from './services/firebaseAdmin.js';
+import { runWithRequestCache } from './db.js';
 
 dotenv.config();
 
@@ -71,6 +72,7 @@ app.use(cors({
 }));
 app.use(express.json({ limit: '12mb' }));
 app.use(express.urlencoded({ extended: true }));
+app.use((_req, _res, next) => runWithRequestCache(next));
 
 // Auto-initialize Firestore collections with synthetic baseline data if empty
 app.use(async (req, _res, next) => {

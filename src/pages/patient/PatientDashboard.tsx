@@ -147,11 +147,13 @@ export const PatientDashboard: React.FC = () => {
                 } else {
                   setSpeakingSummary(true);
                   const summary = `Namaste ${patientProfile.name}. You have ${upcomingAppointments.length} upcoming appointments.`;
-                  const ok = speakClinicalText(summary, language, 1.0, () => setSpeakingSummary(false));
-                  if (!ok) {
-                    setSpeakingSummary(false);
-                    showToast(t('speechUnsupported', language), 'info');
-                  }
+                  speakClinicalText(
+                    summary,
+                    language,
+                    1.0,
+                    () => setSpeakingSummary(false),
+                    (warn) => showToast(warn, 'info')
+                  );
                 }
               }}
               className="px-3.5 py-2.5 bg-white/10 hover:bg-white/20 text-white font-semibold text-xs sm:text-sm rounded-xl border border-white/20 transition-colors flex items-center gap-1.5"

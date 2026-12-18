@@ -182,6 +182,7 @@ export const HolographicHeart3DCanvas: React.FC<{ className?: string; compact?: 
           frameloop={inView ? 'always' : 'demand'}
           dpr={[1, 1.6]}
           camera={{ position: [0, 0.25, 4.9], fov: 42 }}
+          role="img"
           aria-label="Holographic 3D Anatomical Heart Visualization"
         >
           <AnatomicalHeartMesh mouseRef={mouseRef} />

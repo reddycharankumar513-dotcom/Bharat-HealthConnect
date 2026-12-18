@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
+import { t } from '../../utils/i18n';
 import { api } from '../../services/api';
 import { 
   FlaskConical, 
@@ -48,7 +49,7 @@ interface ReportData {
 }
 
 export const PatientReportsPage: React.FC = () => {
-  const { showToast } = useApp();
+  const { showToast, language } = useApp();
   const [reports, setReports] = useState<ReportData[]>([]);
   const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
@@ -163,7 +164,7 @@ export const PatientReportsPage: React.FC = () => {
         <div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
             <FlaskConical className="w-6 h-6 text-teal-600" />
-            My Diagnostic Reports
+            {t('myDiagnosticReports', language)}
           </h1>
           <p className="text-xs text-slate-500 mt-1">
             Official lab test reports, pathology findings, and digitally signed clinical results
@@ -182,7 +183,7 @@ export const PatientReportsPage: React.FC = () => {
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
           <input
             type="text"
-            placeholder="Search reports by test name, laboratory name, pathology..."
+            placeholder={t('searchReports', language)}
             value={searchTerm}
             onChange={e => setSearchTerm(e.target.value)}
             className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm focus:ring-2 focus:ring-teal-500 focus:bg-white"

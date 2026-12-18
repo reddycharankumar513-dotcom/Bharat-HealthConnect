@@ -1,7 +1,45 @@
 import crypto from 'crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Firestore, Transaction } from 'firebase-admin/firestore';
 import { FIRESTORE_SCHEMA_META, FirestoreModelMeta } from './firestoreSchemaMeta.js';
 import { getFirestoreDb, isFirebaseAdminConfigured } from './services/firebaseAdmin.js';
+
+interface RequestCacheStore {
+  collections: Map<string, Record<string, any>[]>;
+  inFlight: Map<string, Promise<Record<string, any>[]>>;
+}
+
+const requestCacheAls = new AsyncLocalStorage<RequestCacheStore>();
+
+// Short 8s cache strictly for semi-static catalog collections in warm serverless runtimes (invalidated on any write)
+const STATIC_CATALOG_COLLECTIONS = new Set([
+  'hospitals',
+  'hospitalBranches',
+  'departments',
+  'hospitalServices',
+  'diagnosticLaboratories',
+  'diagnosticTests',
+  'pharmacies',
+  'medicines',
+  'suppliers',
+  'aiAgents',
+  'aiModelConfigurations',
+  'aiKnowledgeSources',
+]);
+const catalogTtlCache = new Map<string, { expiresAt: number; docs: Record<string, any>[] }>();
+
+export function runWithRequestCache<T>(fn: () => T): T {
+  return requestCacheAls.run({ collections: new Map(), inFlight: new Map() }, fn);
+}
+
+function invalidateCollectionCache(colName: string): void {
+  catalogTtlCache.delete(colName);
+  const store = requestCacheAls.getStore();
+  if (store) {
+    store.collections.delete(colName);
+    store.inFlight.delete(colName);
+  }
+}
 
 /**
  * Pure Cloud Firestore Data Repository & Transaction Engine (Zero SQL / Zero Prisma / Zero DATABASE_URL).
@@ -109,8 +147,49 @@ async function loadAllCollectionDocs(
   }
 
   if (fsDb) {
+    const reqStore = requestCacheAls.getStore();
+    if (reqStore) {
+      const cached = reqStore.collections.get(meta.collection);
+      if (cached) return cached;
+      let pending = reqStore.inFlight.get(meta.collection);
+      if (!pending) {
+        pending = (async () => {
+          if (STATIC_CATALOG_COLLECTIONS.has(meta.collection)) {
+            const ttlEntry = catalogTtlCache.get(meta.collection);
+            if (ttlEntry && ttlEntry.expiresAt > Date.now()) {
+              reqStore.collections.set(meta.collection, ttlEntry.docs);
+              return ttlEntry.docs;
+            }
+          }
+          const snap = await fsDb.collection(meta.collection).get();
+          const docs = snap.docs.map((d) => fromFirestoreValue({ id: d.id, ...d.data() }));
+          reqStore.collections.set(meta.collection, docs);
+          if (STATIC_CATALOG_COLLECTIONS.has(meta.collection)) {
+            catalogTtlCache.set(meta.collection, { expiresAt: Date.now() + 8000, docs });
+          }
+          return docs;
+        })();
+        reqStore.inFlight.set(meta.collection, pending);
+      }
+      try {
+        return await pending;
+      } finally {
+        reqStore.inFlight.delete(meta.collection);
+      }
+    }
+
+    if (STATIC_CATALOG_COLLECTIONS.has(meta.collection)) {
+      const ttlEntry = catalogTtlCache.get(meta.collection);
+      if (ttlEntry && ttlEntry.expiresAt > Date.now()) {
+        return ttlEntry.docs;
+      }
+    }
     const snap = await fsDb.collection(meta.collection).get();
-    return snap.docs.map((d) => fromFirestoreValue({ id: d.id, ...d.data() }));
+    const docs = snap.docs.map((d) => fromFirestoreValue({ id: d.id, ...d.data() }));
+    if (STATIC_CATALOG_COLLECTIONS.has(meta.collection)) {
+      catalogTtlCache.set(meta.collection, { expiresAt: Date.now() + 8000, docs });
+    }
+    return docs;
   }
 
   return Array.from(getMemoryCollection(meta.collection).values()).map(cloneRecord);
@@ -138,6 +217,7 @@ async function writeDoc(
   const fsDb = getFirestoreDb();
   if (fsDb) {
     await fsDb.collection(meta.collection).doc(docId).set(payload);
+    invalidateCollectionCache(meta.collection);
     return;
   }
 
@@ -164,6 +244,7 @@ async function deleteDoc(
   const fsDb = getFirestoreDb();
   if (fsDb) {
     await fsDb.collection(meta.collection).doc(docId).delete();
+    invalidateCollectionCache(meta.collection);
     return;
   }
 
@@ -808,6 +889,7 @@ function buildClientProxy(txState?: TxOverlayState): FirestoreDbClient {
                       fsTx.set(ref, toFirestorePayload(docVal));
                     }
                   }
+                  invalidateCollectionCache(colName);
                 }
                 return result;
               });

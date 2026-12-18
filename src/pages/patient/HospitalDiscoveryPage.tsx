@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { mockHospitals } from '../../data/mockHospitals';
 import { GoogleMapPlaceholder } from '../../components/common/GoogleMapPlaceholder';
+import { useApp } from '../../context/AppContext';
+import { t } from '../../utils/i18n';
 import {
   Search,
   MapPin,
@@ -13,6 +15,7 @@ import {
 } from 'lucide-react';
 
 export const HospitalDiscoveryPage: React.FC = () => {
+  const { language } = useApp();
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedType, setSelectedType] = useState<string>('All');
   const [selectedCity, setSelectedCity] = useState<string>('All');
@@ -37,12 +40,12 @@ export const HospitalDiscoveryPage: React.FC = () => {
       {/* Header & Compact Filters */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#0D9488]">
+          <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-teal-700 dark:text-[#22D3EE]">
             Map-First Healthcare Discovery (40% Search / 60% Interactive Map)
           </span>
           <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#080F20] dark:text-white tracking-tight flex items-center gap-2 mt-1">
             <Building2 className="w-6 h-6 text-[#0D9488]" />
-            <span>Hospital Discovery &amp; Facility Locator</span>
+            <span>{t('hospitalDiscoveryTitle', language)}</span>
           </h1>
           <p className="text-xs text-[#475569] dark:text-slate-400 mt-1">
             Locate participating tertiary care hospitals, filter specialties, inspect availability, and book appointments.
@@ -154,15 +157,15 @@ export const HospitalDiscoveryPage: React.FC = () => {
                             <ShieldAlert className="w-3 h-3" /> 24x7 Trauma
                           </span>
                         )}
-                        <span className="ml-auto inline-flex items-center gap-1 text-[11px] font-bold text-amber-600">
-                          <Star className="w-3 h-3 fill-amber-400" /> {hospital.rating}
+                        <span className="ml-auto inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 dark:text-amber-300">
+                          <Star className="w-3 h-3 fill-amber-500 text-amber-600" /> {hospital.rating}
                         </span>
                       </div>
 
-                      <h3 className="font-bold text-sm text-[#080F20] dark:text-white truncate">{hospital.name}</h3>
-                      <p className="text-[11px] text-[#475569] dark:text-slate-400 flex items-center gap-1 truncate">
-                        <MapPin className="w-3 h-3 text-[#0D9488] shrink-0" />
-                        <span>
+                      <h2 className="font-bold text-sm text-[#080F20] dark:text-white truncate">{hospital.name}</h2>
+                      <p className="text-[11px] text-[#475569] dark:text-slate-300 flex items-center gap-1 min-w-0">
+                        <MapPin className="w-3 h-3 text-teal-700 shrink-0" />
+                        <span className="truncate">
                           {hospital.address}, {hospital.city}
                         </span>
                       </p>
