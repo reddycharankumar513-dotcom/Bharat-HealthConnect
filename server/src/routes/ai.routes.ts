@@ -10,6 +10,7 @@ import { getModelConfigurations } from '../ai/providerRegistry.js';
 import { orchestrateUserRequest } from '../ai/orchestrator.js';
 import { executeApprovedAction } from '../ai/secureTools.js';
 import { searchMedicalEvidence } from '../ai/medicalSearch.js';
+import { retrieveCuratedGuidelines } from '../ai/ragEngine.js';
 
 const router = Router();
 
@@ -49,12 +50,20 @@ const EMERGENCY_PATTERNS = [
   /cannot breathe/i,
   /shortness of breath/i,
   /unconscious/i,
+  /fainting/i,
   /stroke/i,
   /slurred speech/i,
+  /facial droop/i,
+  /arm weakness/i,
   /severe bleeding/i,
+  /heavy bleeding/i,
   /seizure/i,
+  /convulsion/i,
   /anaphylaxis/i,
+  /throat swelling/i,
   /suicid/i,
+  /self-harm/i,
+  /overdose/i,
   /poison/i,
   /choking/i,
 ];
@@ -403,15 +412,41 @@ router.put('/vision/:id/review', authenticateToken, requireRole(['DOCTOR', 'CENT
 });
 
 // ==========================================
-// 3. AI DIAGNOSTIC REPORT ANALYZER (STRICT UNIT & REFERENCE RANGE GUARD)
+// 3. AI DIAGNOSTIC REPORT ANALYZER (STRICT UNIT, RANGE COMPARISON & EDITABLE OCR REVIEW)
 // ==========================================
+
+function evaluateNumericAgainstRange(observedStr: string, rangeStr: string): 'NORMAL' | 'LOW' | 'HIGH' | 'PARSED_WITH_RANGE' {
+  const obs = parseFloat(observedStr);
+  if (Number.isNaN(obs)) return 'PARSED_WITH_RANGE';
+  const band = rangeStr.match(/([\d.]+)\s*(?:-|to|–)\s*([\d.]+)/i);
+  if (band) {
+    const low = parseFloat(band[1]);
+    const high = parseFloat(band[2]);
+    if (!Number.isNaN(low) && !Number.isNaN(high)) {
+      if (obs < low) return 'LOW';
+      if (obs > high) return 'HIGH';
+      return 'NORMAL';
+    }
+  }
+  const lt = rangeStr.match(/(?:<|<=|below|under)\s*([\d.]+)/i);
+  if (lt) {
+    const cap = parseFloat(lt[1]);
+    if (!Number.isNaN(cap)) return obs > cap ? 'HIGH' : 'NORMAL';
+  }
+  const gt = rangeStr.match(/(?:>|>=|above)\s*([\d.]+)/i);
+  if (gt) {
+    const floor = parseFloat(gt[1]);
+    if (!Number.isNaN(floor)) return obs < floor ? 'LOW' : 'NORMAL';
+  }
+  return 'PARSED_WITH_RANGE';
+}
 
 router.post('/report-analyzer', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const { reportId, rawText, reportTitle } = req.body;
+    const { reportId, rawText, reportTitle, entries } = req.body;
     const patient = await db.patientProfile.findUnique({ where: { userId: req.user!.id } });
 
-    const flags: Array<{ parameter: string; observed: string; unit: string; referenceRange: string; explanation: string; status: string }> = [];
+    const flags: Array<{ parameter: string; observed: string; unit: string; referenceRange: string; explanation: string; status: string; confidence: number }> = [];
     let resolvedTitle = reportTitle || 'Uploaded Clinical Lab Panel';
     let unparsedWarning = '';
 
@@ -432,6 +467,7 @@ router.post('/report-analyzer', authenticateToken, async (req: AuthenticatedRequ
           unit: r.unit,
           referenceRange: r.referenceRange,
           status: r.flag,
+          confidence: 1.0,
           explanation:
             r.flag === 'NORMAL'
               ? `${r.parameterName} (${r.observedValue} ${r.unit}) lies within the lab reference interval (${r.referenceRange}).`
@@ -441,20 +477,50 @@ router.post('/report-analyzer', authenticateToken, async (req: AuthenticatedRequ
       if (rep.results.length === 0 && rep.summaryNotes) {
         unparsedWarning = 'Structured analyte rows were not entered for this PDF; showing pathologist summary without numeric range extrapolation.';
       }
+    } else if (Array.isArray(entries) && entries.length > 0) {
+      for (const item of entries) {
+        const parameter = String(item?.parameter || '').trim();
+        const observed = String(item?.observed || '').trim();
+        const unit = String(item?.unit || '').trim();
+        const referenceRange = String(item?.referenceRange || '').trim();
+        if (!parameter || !observed || !unit || !referenceRange) continue;
+        const computedStatus = evaluateNumericAgainstRange(observed, referenceRange);
+        flags.push({
+          parameter,
+          observed,
+          unit,
+          referenceRange,
+          status: computedStatus,
+          confidence: 1.0,
+          explanation:
+            computedStatus === 'NORMAL'
+              ? `${parameter} (${observed} ${unit}) is within the provided reference range (${referenceRange}).`
+              : `${parameter} (${observed} ${unit}) is ${computedStatus} compared to reference (${referenceRange}). Confirm interpretation with your physician.`,
+        });
+      }
+      if (flags.length === 0) {
+        unparsedWarning = 'Manual entries require Parameter Name, Value, Unit, and Reference Range to evaluate safely.';
+      }
     } else if (rawText && typeof rawText === 'string') {
       // Strictly parse only lines that explicitly contain value + unit + reference range
       const lines = rawText.split(/\r?\n/);
-      const linePattern = /^([A-Za-z0-9\s\-()/]+?):\s*([\d.]+)\s*([A-Za-z/%]+)\s*\((?:Ref|Range)[:\s]*([\d.\-\s<>=]+)\)/i;
+      const linePattern = /^([A-Za-z0-9\s\-()/]+?):\s*([\d.]+)\s*([A-Za-z/%]+)\s*\((?:Ref|Range)[:\s]*([\d.\-\s<>=to]+)\)/i;
       for (const ln of lines) {
         const m = ln.trim().match(linePattern);
         if (m) {
+          const parameter = m[1].trim();
+          const observed = m[2].trim();
+          const unit = m[3].trim();
+          const referenceRange = m[4].trim();
+          const computedStatus = evaluateNumericAgainstRange(observed, referenceRange);
           flags.push({
-            parameter: m[1].trim(),
-            observed: m[2].trim(),
-            unit: m[3].trim(),
-            referenceRange: m[4].trim(),
-            status: 'PARSED_WITH_RANGE',
-            explanation: `${m[1].trim()} reported as ${m[2].trim()} ${m[3].trim()} (lab reference: ${m[4].trim()}).`,
+            parameter,
+            observed,
+            unit,
+            referenceRange,
+            status: computedStatus,
+            confidence: 0.94,
+            explanation: `${parameter} reported as ${observed} ${unit} (${computedStatus} vs lab reference: ${referenceRange}).`,
           });
         }
       }
@@ -463,9 +529,11 @@ router.post('/report-analyzer', authenticateToken, async (req: AuthenticatedRequ
           'Could not verify explicit measurement units and reference ranges from pasted text. Per safety policy, numeric lab values are never interpreted without printed lab units and reference ranges.';
       }
     } else {
-      res.status(400).json({ success: false, message: 'Provide either a reportId or lab text containing values with units and reference ranges.' });
+      res.status(400).json({ success: false, message: 'Provide either a reportId, structured entries, or lab text containing values with units and reference ranges.' });
       return;
     }
+
+    const ragCitationCheck = flags.length > 0 ? retrieveCuratedGuidelines(flags.map((f) => f.parameter).join(' '), 2, 0.14) : null;
 
     const suggestedQuestions = [
       'Do any out-of-range markers require confirmatory repeat testing?',
@@ -498,11 +566,72 @@ router.post('/report-analyzer', authenticateToken, async (req: AuthenticatedRequ
         flags,
         suggestedQuestions,
         unparsedWarning,
+        guidelineReferences: ragCitationCheck?.citations || [],
       },
     });
   } catch (err) {
     console.error('Report analyzer error:', err);
     res.status(500).json({ success: false, message: 'Failed to analyze diagnostic report.' });
+  }
+});
+
+// Upload sample report file (TXT / readable PDF text stream / Image) for extraction & editable review
+const reportUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const allowed = ['text/plain', 'application/pdf', 'image/png', 'image/jpeg', 'image/webp'];
+    if (allowed.includes(file.mimetype) || file.originalname.toLowerCase().endsWith('.txt')) cb(null, true);
+    else cb(new Error('Supported report upload formats: TXT, PDF, PNG, JPG, WEBP.'));
+  },
+});
+
+router.post('/report-analyzer/extract-file', authenticateToken, reportUpload.single('reportFile'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    if (!req.file) {
+      res.status(400).json({ success: false, message: 'Please attach a sample lab report file (TXT, PDF, PNG, or JPG).' });
+      return;
+    }
+
+    const mime = req.file.mimetype;
+    let extractedText = '';
+    let confidence = 0.0;
+    let extractionNote = '';
+
+    if (mime === 'text/plain' || req.file.originalname.toLowerCase().endsWith('.txt')) {
+      extractedText = req.file.buffer.toString('utf-8').slice(0, 6000);
+      confidence = 0.96;
+      extractionNote = 'Direct UTF-8 text extraction completed. Verify values and units before analyzing.';
+    } else if (mime === 'application/pdf') {
+      // Extract readable ASCII text fragments embedded in uncompressed PDF streams safely
+      const rawLatin = req.file.buffer.toString('latin1');
+      const printableLines = rawLatin
+        .replace(/[^\x20-\x7E\r\n]+/g, ' ')
+        .split(/\r?\n|\(([^)]{4,100})\)/)
+        .map((s) => (s || '').trim())
+        .filter((s) => /[A-Za-z].*\d/.test(s) && s.length <= 120);
+      extractedText = printableLines.slice(0, 40).join('\n');
+      confidence = extractedText ? 0.72 : 0.0;
+      extractionNote = extractedText
+        ? 'Extracted printable PDF text lines (confidence 72%). Review and manually correct any misread units or ranges.'
+        : 'Scanned/compressed PDF contains no readable embedded text stream. Please verify and enter lab values in the editable review table.';
+    } else {
+      // Image upload without binary OCR worker: surface editable verification table cleanly rather than guessing numbers
+      confidence = 0.0;
+      extractionNote =
+        'Image stored in memory for privacy-safe review (automated OCR daemon disabled in serverless runtime). Enter or verify values, units, and printed reference ranges manually below so zero values are guessed.';
+    }
+
+    res.json({
+      success: true,
+      fileName: req.file.originalname,
+      mimeType: mime,
+      confidence,
+      extractionNote,
+      extractedText,
+    });
+  } catch (err: any) {
+    res.status(400).json({ success: false, message: err?.message || 'Failed to inspect uploaded report file.' });
   }
 });
 

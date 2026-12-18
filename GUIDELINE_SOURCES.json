@@ -1,0 +1,97 @@
+{
+  "corpusName": "Bharat HealthConnect Curated Clinical Guideline Corpus",
+  "version": "2026.2",
+  "lastCurated": "2026-04-10",
+  "sources": [
+    {
+      "id": "who-hypertension-2021",
+      "title": "Guideline for the Pharmacological Treatment of Hypertension in Adults",
+      "organization": "World Health Organization (WHO)",
+      "version": "2021 Update",
+      "section": "Section 2 & 3 — Diagnostic Thresholds & Follow-up",
+      "url": "https://www.who.int/publications/i/item/9789240033986",
+      "retrievedDate": "2026-04-10"
+    },
+    {
+      "id": "icmr-diabetes-2018",
+      "title": "ICMR Guidelines for Management of Type 2 Diabetes",
+      "organization": "Indian Council of Medical Research (ICMR)",
+      "version": "ICMR 2018 / INDIAB Reference",
+      "section": "Chapter 2 & 4 — Glycemic Targets & HbA1c Screening",
+      "url": "https://main.icmr.nic.in/sites/default/files/guidelines/ICMR_GuidelinesType2diabetes2018_0.pdf",
+      "retrievedDate": "2026-04-10"
+    },
+    {
+      "id": "mohfw-dengue-2023",
+      "title": "National Guidelines for Clinical Management of Dengue Fever",
+      "organization": "MoHFW / NCVBDC India",
+      "version": "2023 Clinical Protocol",
+      "section": "Section 3 — Warning Signs, Platelet Monitoring & Hydration",
+      "url": "https://ncvbdc.mohfw.gov.in/WriteReadData/l892s/Dengue-National-Guidelines-2014.pdf",
+      "retrievedDate": "2026-04-10"
+    },
+    {
+      "id": "mohfw-tb-ntep-2021",
+      "title": "Training Module & Clinical Standards for TB Care in India (NTEP)",
+      "organization": "Central TB Division, MoHFW India",
+      "version": "NTEP 2021",
+      "section": "Presumptive Pulmonary TB Triage (>2 Weeks Cough)",
+      "url": "https://tbcindia.gov.in/",
+      "retrievedDate": "2026-04-10"
+    },
+    {
+      "id": "who-imci-diarrhea-ors",
+      "title": "The Treatment of Diarrhoea: A Manual for Physicians and Other Senior Health Workers",
+      "organization": "World Health Organization (WHO)",
+      "version": "4th Revision (WHO-ORS Low Osmolarity)",
+      "section": "Section 3 & 4 — ORS & Zinc Supplementation Hydration Protocol",
+      "url": "https://www.who.int/publications/i/item/9241593180",
+      "retrievedDate": "2026-04-10"
+    },
+    {
+      "id": "who-anaemia-thresholds",
+      "title": "Haemoglobin Concentrations for the Diagnosis of Anaemia and Assessment of Severity",
+      "organization": "World Health Organization (WHO)",
+      "version": "VMNIS Reference Standard",
+      "section": "Table 1 — Hemoglobin Thresholds (g/dL)",
+      "url": "https://www.who.int/publications/i/item/WHO-NMH-NHD-MNM-11.1",
+      "retrievedDate": "2026-04-10"
+    },
+    {
+      "id": "mohfw-stemi-emergency",
+      "title": "Standard Treatment Workflows (STW) — Acute Chest Pain & Emergency Stabilization",
+      "organization": "ICMR & MoHFW India",
+      "version": "STW Vol I–IV",
+      "section": "Cardiology Emergency — Chest Pain, ECG & 108/112 Referral",
+      "url": "https://stw.icmr.org.in/",
+      "retrievedDate": "2026-04-10"
+    },
+    {
+      "id": "who-stroke-triage",
+      "title": "Acute Stroke Recognition & Time-Critical Referral Guidance",
+      "organization": "World Health Organization (WHO) / ICMR STW",
+      "version": "Clinical Emergency Triage Reference",
+      "section": "FAST Signs — Facial Droop, Arm Weakness, Speech Disturbance",
+      "url": "https://www.who.int/news-room/fact-sheets/detail/the-top-10-causes-of-death",
+      "retrievedDate": "2026-04-10"
+    },
+    {
+      "id": "icmr-anemia-mukt-bharat",
+      "title": "Anemia Mukt Bharat Operational Guidelines & Lab Thresholds",
+      "organization": "MoHFW India",
+      "version": "Operational Framework",
+      "section": "Iron-Folic Supplementation & Physician Evaluation Triggers",
+      "url": "https://anemiamuktbharat.info/",
+      "retrievedDate": "2026-04-10"
+    },
+    {
+      "id": "who-immunization-schedule",
+      "title": "Universal Immunization Programme & Adult Preventive Vaccines",
+      "organization": "MoHFW India / WHO SEARO",
+      "version": "UIP 2025 Reference",
+      "section": "Routine Pediatric & High-Risk Adult Immunization",
+      "url": "https://mohfw.gov.in/",
+      "retrievedDate": "2026-04-10"
+    }
+  ]
+}

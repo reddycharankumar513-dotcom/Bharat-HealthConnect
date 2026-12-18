@@ -1,0 +1,31 @@
+services:
+  backend:
+    build:
+      context: ./server
+      dockerfile: ../Dockerfile.backend
+    image: bhc-backend:phase2
+    ports:
+      - "5000:5000"
+    env_file:
+      - ./server/.env
+    environment:
+      - PORT=5000
+      - NODE_ENV=production
+      - FHIR_BASE_URL=${FHIR_BASE_URL:-http://hapi-fhir:8080/fhir}
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    image: bhc-frontend:phase2
+    ports:
+      - "5173:5173"
+    depends_on:
+      - backend
+
+  # Optional local HL7 FHIR R4 reference server profile (enable with: docker compose --profile fhir up)
+  hapi-fhir:
+    image: hapiproject/hapi:latest
+    profiles: ["fhir"]
+    ports:
+      - "8080:8080"

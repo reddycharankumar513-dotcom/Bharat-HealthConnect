@@ -3,131 +3,524 @@ import { db } from '../db.js';
 import { authenticateToken, AuthenticatedRequest } from '../middleware/auth.js';
 
 const router = Router();
+const FHIR_BASE_URL = (process.env.FHIR_BASE_URL || 'https://hapi.fhir.org/baseR4').replace(/\/+$/, '');
 
-// GET /api/interoperability/abdm/status - Honest ABDM Sandbox Onboarding Gate
-router.get('/abdm/status', authenticateToken, (_req: AuthenticatedRequest, res: Response): void => {
-  const configured = Boolean(process.env.ABDM_CLIENT_ID && process.env.ABDM_CLIENT_SECRET);
+function validateLocalFhirR4Bundle(bundle: any): { valid: boolean; issues: string[] } {
+  const issues: string[] = [];
+  if (!bundle || typeof bundle !== 'object') {
+    return { valid: false, issues: ['Payload must be a JSON object.'] };
+  }
+  if (bundle.resourceType !== 'Bundle') {
+    issues.push(`Expected resourceType='Bundle', got '${bundle.resourceType || 'undefined'}'.`);
+  }
+  if (!Array.isArray(bundle.entry)) {
+    issues.push("Bundle must include an 'entry' array.");
+  } else {
+    bundle.entry.forEach((e: any, idx: number) => {
+      if (!e?.resource || typeof e.resource !== 'object') {
+        issues.push(`Entry[${idx}] is missing a 'resource' object.`);
+      } else if (!e.resource.resourceType) {
+        issues.push(`Entry[${idx}] resource is missing 'resourceType'.`);
+      }
+    });
+  }
+  return { valid: issues.length === 0, issues };
+}
+
+async function resolveAuthorizedPatientForFhir(patientIdentifier: string, req: AuthenticatedRequest, res: Response) {
+  const patient = await db.patientProfile.findFirst({
+    where: { OR: [{ id: patientIdentifier }, { userId: patientIdentifier }] },
+    include: {
+      user: { select: { id: true, fullName: true, phone: true, email: true, abhaId: true, city: true, state: true } },
+      medicalRecords: true,
+      consultations: { include: { doctor: { include: { user: { select: { fullName: true } } } } }, orderBy: { createdAt: 'desc' } },
+      prescriptionRecords: { include: { items: true, doctor: { include: { user: { select: { fullName: true } } } } } },
+      diagnosticReports: { include: { results: true, laboratory: { select: { name: true } } } },
+      vaccinationRecords: true,
+      vitalSigns: { orderBy: { recordedAt: 'desc' }, take: 20 }
+    }
+  });
+
+  if (!patient) {
+    res.status(404).json({ success: false, message: 'Patient record not found for FHIR bundle exchange.' });
+    return null;
+  }
+
+  const isOwner = patient.userId === req.user!.id;
+  const isAdmin = req.user!.role === 'CENTRAL_ADMIN';
+
+  if (!isOwner && !isAdmin) {
+    const consent = await db.consentRecord.findFirst({
+      where: { patientId: patient.userId, doctorId: req.user!.id, status: 'ACTIVE' }
+    });
+    if (!consent) {
+      res.status(403).json({
+        success: false,
+        message: 'Patient consent is required before exporting or importing HL7 FHIR R4 health records.'
+      });
+      return null;
+    }
+
+    await db.recordAccessAudit.create({
+      data: {
+        patientId: patient.id,
+        accessedByUserId: req.user!.id,
+        accessedByName: req.user!.fullName,
+        accessedByRole: req.user!.role,
+        resourceType: 'FHIR_R4_BUNDLE',
+        resourceId: patient.id,
+        purpose: `HL7 FHIR R4 record exchange under ABHA consent (${consent.scope})`,
+        consentId: consent.id
+      }
+    });
+  }
+
+  return patient;
+}
+
+function buildFhirR4Bundle(patient: any) {
+  const entries: any[] = [
+    {
+      fullUrl: `urn:uuid:${patient.id}`,
+      resource: {
+        resourceType: 'Patient',
+        id: patient.id,
+        identifier: [
+          {
+            use: 'official',
+            system: 'https://healthid.abdm.gov.in',
+            value: patient.user.abhaId || 'UNLINKED'
+          }
+        ],
+        name: [{ use: 'official', text: patient.user.fullName }],
+        gender: (patient.gender || 'unknown').toLowerCase(),
+        address: [{ city: patient.user.city || undefined, state: patient.user.state || undefined, country: 'IN' }]
+      }
+    }
+  ];
+
+  // Condition resources
+  for (const cond of String(patient.chronicConditions || '').split(/[;,]/).map((s: string) => s.trim()).filter(Boolean)) {
+    entries.push({
+      resource: {
+        resourceType: 'Condition',
+        clinicalStatus: { coding: [{ system: 'http://terminology.hl7.org/CodeSystem/condition-clinical', code: 'active' }] },
+        code: { text: cond },
+        subject: { reference: `Patient/${patient.id}` }
+      }
+    });
+  }
+
+  // Encounter resources (from consultations)
+  for (const con of patient.consultations || []) {
+    entries.push({
+      resource: {
+        resourceType: 'Encounter',
+        id: con.id,
+        status: 'finished',
+        class: { system: 'http://terminology.hl7.org/CodeSystem/v3-ActCode', code: 'AMB', display: 'ambulatory' },
+        subject: { reference: `Patient/${patient.id}` },
+        reasonCode: con.chiefComplaint ? [{ text: con.chiefComplaint }] : undefined,
+        participant: con.doctor?.user?.fullName ? [{ individual: { display: con.doctor.user.fullName } }] : undefined,
+        period: { start: new Date(con.createdAt).toISOString() }
+      }
+    });
+  }
+
+  // MedicationRequest resources
+  for (const rx of patient.prescriptionRecords || []) {
+    entries.push({
+      resource: {
+        resourceType: 'MedicationRequest',
+        id: rx.id,
+        status: rx.status === 'DISPENSED' ? 'completed' : 'active',
+        intent: 'order',
+        subject: { reference: `Patient/${patient.id}` },
+        requester: rx.doctor?.user?.fullName ? { display: rx.doctor.user.fullName } : undefined,
+        authoredOn: new Date(rx.createdAt).toISOString(),
+        medicationCodeableConcept: {
+          text: (rx.items || []).map((i: any) => `${i.medicineName} (${i.dosage})`).join(', ') || rx.diagnosis
+        },
+        dosageInstruction: (rx.items || []).map((i: any) => ({ text: `${i.dosage} — ${i.frequency} for ${i.duration}` }))
+      }
+    });
+  }
+
+  // Observation resources (from Quantitative Lab Analytes + Vital Signs)
+  const obsRefsByReport: Record<string, string[]> = {};
+  for (const rep of patient.diagnosticReports || []) {
+    obsRefsByReport[rep.id] = [];
+    for (const r of rep.results || []) {
+      const obsId = `obs-${r.id}`;
+      obsRefsByReport[rep.id].push(`Observation/${obsId}`);
+      const numericVal = parseFloat(String(r.observedValue));
+      entries.push({
+        resource: {
+          resourceType: 'Observation',
+          id: obsId,
+          status: 'final',
+          category: [{ coding: [{ system: 'http://terminology.hl7.org/CodeSystem/observation-category', code: 'laboratory' }] }],
+          code: { text: r.parameterName },
+          subject: { reference: `Patient/${patient.id}` },
+          effectiveDateTime: rep.reportDate,
+          ...(Number.isNaN(numericVal)
+            ? { valueString: `${r.observedValue} ${r.unit || ''}`.trim() }
+            : { valueQuantity: { value: numericVal, unit: r.unit || '' } }),
+          referenceRange: r.referenceRange ? [{ text: r.referenceRange }] : undefined,
+          interpretation: r.flag ? [{ text: r.flag }] : undefined
+        }
+      });
+    }
+  }
+
+  for (const vs of patient.vitalSigns || []) {
+    if (vs.systolicBp != null && vs.diastolicBp != null) {
+      entries.push({
+        resource: {
+          resourceType: 'Observation',
+          id: `vital-bp-${vs.id}`,
+          status: 'final',
+          category: [{ coding: [{ system: 'http://terminology.hl7.org/CodeSystem/observation-category', code: 'vital-signs' }] }],
+          code: { text: 'Blood Pressure' },
+          subject: { reference: `Patient/${patient.id}` },
+          effectiveDateTime: new Date(vs.recordedAt).toISOString(),
+          valueString: `${vs.systolicBp}/${vs.diastolicBp} mmHg`
+        }
+      });
+    }
+  }
+
+  // DiagnosticReport resources
+  for (const rep of patient.diagnosticReports || []) {
+    entries.push({
+      resource: {
+        resourceType: 'DiagnosticReport',
+        id: rep.id,
+        status: rep.status === 'REVISED' ? 'amended' : 'final',
+        code: { text: rep.testName },
+        subject: { reference: `Patient/${patient.id}` },
+        effectiveDateTime: rep.reportDate,
+        conclusion: rep.summaryNotes,
+        result: (obsRefsByReport[rep.id] || []).map((ref) => ({ reference: ref }))
+      }
+    });
+  }
+
+  // Immunization resources
+  for (const vac of patient.vaccinationRecords || []) {
+    entries.push({
+      resource: {
+        resourceType: 'Immunization',
+        id: vac.id,
+        status: vac.status === 'COMPLETED' ? 'completed' : 'not-done',
+        vaccineCode: { text: vac.vaccineName },
+        patient: { reference: `Patient/${patient.id}` },
+        occurrenceDateTime: vac.administeredDate || vac.scheduledDate,
+        lotNumber: vac.batchNumber || undefined
+      }
+    });
+  }
+
+  // Generic clinical notes (MedicalRecords) mapped to DocumentReference for round-trip import/export fidelity
+  for (const rec of patient.medicalRecords || []) {
+    entries.push({
+      resource: {
+        resourceType: 'DocumentReference',
+        id: rec.id,
+        status: 'current',
+        type: { text: rec.recordType || 'CLINICAL_NOTE' },
+        subject: { reference: `Patient/${patient.id}` },
+        date: rec.recordDate,
+        description: rec.title,
+        content: [{ attachment: { contentType: 'text/plain', title: rec.summary, data: Buffer.from(rec.details || rec.summary || '', 'utf-8').toString('base64') } }]
+      }
+    });
+  }
+
+  return {
+    resourceType: 'Bundle',
+    id: `bhc-fhir-${patient.id}`,
+    type: 'collection',
+    timestamp: new Date().toISOString(),
+    meta: {
+      profile: ['https://nrces.in/ndhm/fhir/r4/StructureDefinition/DocumentBundle']
+    },
+    total: entries.length,
+    entry: entries
+  };
+}
+
+// ==========================================
+// 1. ABDM / ABHA & NHCX LIVE INTEGRATION STATUS
+// ==========================================
+router.get('/abdm/status', authenticateToken, async (_req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const abdmConfigured = Boolean(process.env.ABDM_CLIENT_ID && process.env.ABDM_CLIENT_SECRET);
+  const nhcxConfigured = Boolean(process.env.NHCX_API_KEY && process.env.NHCX_GATEWAY_URL);
+
   res.json({
     success: true,
-    gatewayMode: configured ? 'ABDM_SANDBOX_CONFIGURED' : 'SIMULATED_AWAITING_ABDM_ONBOARDING',
-    fhirVersion: 'HL7 FHIR R4 (4.0.1)',
-    ndhmModules: ['HIP/HIU Consent Manager', 'ABHA Health ID Verification', 'FHIR Bundle Exporter'],
-    notice: configured
-      ? 'ABDM Sandbox credentials detected.'
-      : 'Running internal FHIR R4 Bundle serializer. Live ABDM M1/M2/M3 exchange requires ABDM_CLIENT_ID and ABDM_CLIENT_SECRET onboarding.',
+    standardsCompliance: {
+      fhirVersion: 'HL7 FHIR R4 (4.0.1)',
+      abdmSandboxConfigured: abdmConfigured,
+      nhcxGatewayConfigured: nhcxConfigured,
+      hapiFhirBaseUrl: FHIR_BASE_URL,
+      abhaConsentEngine: 'ACTIVE_INTERNAL_DPDP_CONSENT_LEDGER',
+      fhirExportEndpoint: '/api/v1/fhir/patient/:id',
+      fhirImportEndpoint: '/api/v1/fhir/import',
+      hapiValidateEndpoint: '/api/v1/fhir/hapi/validate',
+      statusNotice: abdmConfigured
+        ? 'ABDM Sandbox Gateway Credentials Detected'
+        : 'ABDM Sandbox gateway requires external ABDM_CLIENT_ID / ABDM_CLIENT_SECRET approval; internal ABHA ID format validation, consent ledger, and HL7 FHIR R4 bundle exchange are active.'
+    }
   });
 });
 
-// GET /api/interoperability/fhir/patient/:id - Standards-aligned HL7 FHIR R4 Patient Bundle
-router.get('/fhir/patient/:id', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+// ==========================================
+// 2. HL7 FHIR R4 PATIENT BUNDLE EXPORT
+// ==========================================
+async function handleFhirExport(req: AuthenticatedRequest, res: Response) {
   try {
-    const { id } = req.params;
-    const patient = await db.patientProfile.findUnique({
-      where: { id },
-      include: { user: true },
-    });
+    const patientId = req.params.id;
+    const patient = await resolveAuthorizedPatientForFhir(patientId, req, res);
+    if (!patient) return;
 
-    if (!patient) {
-      res.status(404).json({ success: false, message: 'Patient profile not found.' });
-      return;
-    }
-
-    // Strict Authorization: owning patient, or doctor with active ConsentRecord, or CENTRAL_ADMIN
-    if (req.user!.role === 'PATIENT' && patient.userId !== req.user!.id) {
-      res.status(403).json({ success: false, message: 'Forbidden: Cannot export another patient FHIR bundle.' });
-      return;
-    }
-    if (req.user!.role === 'DOCTOR') {
-      const consent = await db.consentRecord.findFirst({
-        where: { patientId: patient.userId, doctorId: req.user!.id, status: 'ACTIVE' },
-      });
-      if (!consent) {
-        res.status(403).json({ success: false, message: 'Forbidden: Active patient consent required for FHIR export.' });
-        return;
+    const fhirBundle = buildFhirR4Bundle(patient);
+    await db.auditLog.create({
+      data: {
+        userId: req.user!.id,
+        userRole: req.user!.role,
+        action: 'FHIR_BUNDLE_EXPORT',
+        resource: 'FHIR_Bundle',
+        resourceId: patient.id,
+        details: JSON.stringify({ entryCount: fhirBundle.total })
       }
+    });
+
+    res.json({ success: true, fhirBundle });
+  } catch (error) {
+    console.error('FHIR Export error:', error);
+    res.status(500).json({ success: false, message: 'Failed to export HL7 FHIR R4 patient bundle.' });
+  }
+}
+
+router.get('/fhir/patient/:id', authenticateToken, handleFhirExport);
+router.get('/patient/:id', authenticateToken, handleFhirExport);
+
+// ==========================================
+// 3. HL7 FHIR R4 BUNDLE IMPORT (VALIDATION, DUPLICATE CHECK & AUDIT)
+// ==========================================
+async function handleFhirImport(req: AuthenticatedRequest, res: Response) {
+  try {
+    const { patientId: requestedPatientId, fhirBundle } = req.body;
+    const validation = validateLocalFhirR4Bundle(fhirBundle);
+    if (!validation.valid) {
+      res.status(400).json({
+        success: false,
+        message: 'Invalid HL7 FHIR R4 Bundle payload.',
+        issues: validation.issues
+      });
+      return;
     }
 
-    const [consultations, prescriptions, reports, vaccinations] = await Promise.all([
-      db.consultation.findMany({ where: { patientId: patient.id }, take: 20 }),
-      db.prescription.findMany({ where: { patientId: patient.id }, include: { items: true }, take: 20 }),
-      db.diagnosticReport.findMany({ where: { patientId: patient.id }, include: { results: true }, take: 20 }),
-      db.vaccinationRecord.findMany({ where: { userId: patient.userId }, take: 20 }),
-    ]);
+    const targetPatientKey = requestedPatientId || req.user!.id;
+    const patient = await resolveAuthorizedPatientForFhir(targetPatientKey, req, res);
+    if (!patient) return;
 
-    const entries: any[] = [
-      {
-        fullUrl: `urn:uuid:${patient.id}`,
-        resource: {
-          resourceType: 'Patient',
-          id: patient.id,
-          identifier: [{ system: 'https://abdm.gov.in/abha', value: patient.user.abhaId || 'UNLINKED' }],
-          name: [{ text: patient.user.fullName }],
-          gender: (patient.gender || 'unknown').toLowerCase(),
-          birthDate: patient.dateOfBirth || undefined,
-          telecom: [{ system: 'phone', value: patient.user.phone }],
-        },
-      },
-      ...consultations.map((c) => ({
-        resource: {
-          resourceType: 'Condition',
-          id: c.id,
-          clinicalStatus: { coding: [{ code: 'active' }] },
-          code: { text: c.diagnosis },
-          subject: { reference: `Patient/${patient.id}` },
-          recordedDate: c.createdAt.toISOString(),
-        },
-      })),
-      ...prescriptions.flatMap((rx) =>
-        rx.items.map((item: any) => ({
-          resource: {
-            resourceType: 'MedicationRequest',
-            id: item.id,
-            status: rx.status.toLowerCase(),
-            intent: 'order',
-            medicationCodeableConcept: { text: item.medicineName },
-            subject: { reference: `Patient/${patient.id}` },
-            dosageInstruction: [{ text: `${item.dosage} — ${item.frequency} for ${item.duration}` }],
-          },
-        }))
-      ),
-      ...reports.map((rep) => ({
-        resource: {
-          resourceType: 'DiagnosticReport',
-          id: rep.id,
-          status: rep.status === 'REVISED' ? 'amended' : 'final',
-          code: { text: rep.testName },
-          subject: { reference: `Patient/${patient.id}` },
-          effectiveDateTime: rep.reportDate,
-          conclusion: rep.summaryNotes || undefined,
-        },
-      })),
-      ...vaccinations.map((v) => ({
-        resource: {
-          resourceType: 'Immunization',
-          id: v.id,
-          status: v.status === 'ADMINISTERED' ? 'completed' : 'not-done',
-          vaccineCode: { text: `${v.vaccineName} (${v.doseNumber})` },
-          patient: { reference: `Patient/${patient.id}` },
-          occurrenceDateTime: v.vaccinatedDate,
-        },
-      })),
-    ];
+    const existingRecords = await db.medicalRecord.findMany({ where: { patientId: patient.id } });
+    const existingFingerprints = new Set<string>(
+      existingRecords.map((r) => `${r.title}::${r.recordDate}::${r.summary}`)
+    );
 
-    res.json({
-      resourceType: 'Bundle',
-      id: `bhc-fhir-${patient.id.slice(0, 8)}`,
-      type: 'collection',
-      timestamp: new Date().toISOString(),
-      meta: {
-        profile: ['https://nrces.in/ndhm/fhir/r4/StructureDefinition/DocumentBundle'],
-      },
-      total: entries.length,
-      entry: entries,
+    const imported: any[] = [];
+    const skippedDuplicates: string[] = [];
+
+    await db.$transaction(async (tx) => {
+      for (const entry of fhirBundle.entry) {
+        const resource = entry.resource;
+        const rType = resource.resourceType;
+        if (rType === 'Patient') continue;
+
+        const sourceRef = `${rType}/${resource.id || 'ext'}`;
+        let title = `FHIR ${rType}`;
+        let summary = sourceRef;
+        let recordType = 'CLINICAL_NOTE';
+        let recordDate = new Date().toISOString().split('T')[0];
+
+        if (rType === 'Condition') {
+          title = `FHIR Condition: ${resource.code?.text || 'Condition'}`;
+          summary = `Condition imported (${resource.clinicalStatus?.coding?.[0]?.code || 'active'}) [${sourceRef}]`;
+        } else if (rType === 'Observation') {
+          const val = resource.valueQuantity
+            ? `${resource.valueQuantity.value} ${resource.valueQuantity.unit || ''}`.trim()
+            : resource.valueString || 'Recorded';
+          title = `FHIR Observation: ${resource.code?.text || 'Observation'}`;
+          summary = `${val}${resource.referenceRange?.[0]?.text ? ` (Ref: ${resource.referenceRange[0].text})` : ''} [${sourceRef}]`;
+          recordDate = String(resource.effectiveDateTime || recordDate).slice(0, 10);
+        } else if (rType === 'DiagnosticReport') {
+          recordType = 'DIAGNOSTIC_SUMMARY';
+          title = `FHIR DiagnosticReport: ${resource.code?.text || 'Diagnostic Panel'}`;
+          summary = `${resource.conclusion || 'Verified FHIR diagnostic report'} [${sourceRef}]`;
+          recordDate = String(resource.effectiveDateTime || recordDate).slice(0, 10);
+        } else if (rType === 'MedicationRequest') {
+          title = `FHIR MedicationRequest: ${resource.medicationCodeableConcept?.text || 'Medication'}`;
+          summary = `Dosage: ${resource.dosageInstruction?.[0]?.text || 'As directed'} [${sourceRef}]`;
+          recordDate = String(resource.authoredOn || recordDate).slice(0, 10);
+        } else if (rType === 'Encounter') {
+          title = `FHIR Encounter (${resource.class?.display || 'ambulatory'})`;
+          summary = `${resource.reasonCode?.[0]?.text || 'Clinical Encounter'} [${sourceRef}]`;
+          recordDate = String(resource.period?.start || recordDate).slice(0, 10);
+        } else if (rType === 'Immunization') {
+          recordType = 'IMMUNIZATION';
+          title = `FHIR Immunization: ${resource.vaccineCode?.text || 'Vaccine'}`;
+          summary = `Status: ${resource.status || 'completed'} [${sourceRef}]`;
+          recordDate = String(resource.occurrenceDateTime || recordDate).slice(0, 10);
+        } else if (rType === 'DocumentReference') {
+          title = resource.description || `FHIR DocumentReference [${sourceRef}]`;
+          summary = resource.content?.[0]?.attachment?.title || `Imported document [${sourceRef}]`;
+          recordDate = String(resource.date || recordDate).slice(0, 10);
+        }
+
+        const fingerprint = `${title}::${recordDate}::${summary}`;
+        if (existingFingerprints.has(fingerprint)) {
+          skippedDuplicates.push(sourceRef);
+          continue;
+        }
+        existingFingerprints.add(fingerprint);
+
+        const created = await tx.medicalRecord.create({
+          data: {
+            patientId: patient.id,
+            recordType,
+            title,
+            summary,
+            details: `Imported via HL7 FHIR R4 (${sourceRef})`,
+            doctorName: 'External HL7 FHIR R4 Source',
+            hospitalName: 'Interoperable Health Exchange',
+            recordDate
+          }
+        });
+        imported.push(created);
+      }
+
+      await tx.auditLog.create({
+        data: {
+          userId: req.user!.id,
+          userRole: req.user!.role,
+          action: 'FHIR_BUNDLE_IMPORT',
+          resource: 'FHIR_Bundle',
+          resourceId: patient.id,
+          details: JSON.stringify({ importedCount: imported.length, skippedDuplicatesCount: skippedDuplicates.length })
+        }
+      });
     });
-  } catch (err) {
-    console.error('FHIR bundle export error:', err);
-    res.status(500).json({ success: false, message: 'Failed to assemble HL7 FHIR R4 patient bundle.' });
+
+    res.status(201).json({
+      success: true,
+      message: `FHIR R4 import complete: ${imported.length} record(s) imported, ${skippedDuplicates.length} duplicate(s) skipped.`,
+      importedCount: imported.length,
+      skippedDuplicatesCount: skippedDuplicates.length,
+      importedRecords: imported,
+      skippedDuplicates
+    });
+  } catch (error) {
+    console.error('FHIR Import error:', error);
+    res.status(500).json({ success: false, message: 'Failed to import HL7 FHIR R4 bundle.' });
   }
-});
+}
+
+router.post('/fhir/import', authenticateToken, handleFhirImport);
+router.post('/import', authenticateToken, handleFhirImport);
+
+// ==========================================
+// 4. HAPI FHIR R4 TEST SERVER CLIENT (CAPABILITY, VALIDATION, ROUND-TRIP)
+// ==========================================
+async function handleHapiStatus(_req: AuthenticatedRequest, res: Response) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const resp = await fetch(`${FHIR_BASE_URL}/metadata?_format=json`, {
+      headers: { Accept: 'application/fhir+json' },
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+    if (!resp.ok) {
+      res.json({
+        success: true,
+        reachable: false,
+        fhirBaseUrl: FHIR_BASE_URL,
+        httpStatus: resp.status,
+        mode: 'LOCAL_R4_VALIDATOR_FALLBACK'
+      });
+      return;
+    }
+    const meta: any = await resp.json();
+    res.json({
+      success: true,
+      reachable: true,
+      fhirBaseUrl: FHIR_BASE_URL,
+      fhirVersion: meta.fhirVersion || '4.0.1',
+      software: meta.software?.name || 'HAPI FHIR',
+      mode: 'HAPI_FHIR_REMOTE_CONNECTED'
+    });
+  } catch {
+    clearTimeout(timer);
+    res.json({
+      success: true,
+      reachable: false,
+      fhirBaseUrl: FHIR_BASE_URL,
+      mode: 'LOCAL_R4_VALIDATOR_FALLBACK',
+      note: 'HAPI FHIR remote server unreachable from current network runtime; local R4 structural validator active.'
+    });
+  }
+}
+
+async function handleHapiValidate(req: AuthenticatedRequest, res: Response) {
+  const { fhirBundle } = req.body;
+  const localCheck = validateLocalFhirR4Bundle(fhirBundle);
+  if (!localCheck.valid) {
+    res.status(400).json({
+      success: false,
+      valid: false,
+      validationSource: 'LOCAL_R4_SCHEMA_VALIDATOR',
+      issues: localCheck.issues
+    });
+    return;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const resp = await fetch(`${FHIR_BASE_URL}/Bundle/$validate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/fhir+json', Accept: 'application/fhir+json' },
+      body: JSON.stringify(fhirBundle),
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+    const outcome: any = await resp.json().catch(() => null);
+    const hasFatal = Array.isArray(outcome?.issue) && outcome.issue.some((i: any) => i.severity === 'fatal' || i.severity === 'error');
+    res.json({
+      success: true,
+      valid: resp.ok && !hasFatal,
+      validationSource: 'HAPI_FHIR_REMOTE',
+      fhirBaseUrl: FHIR_BASE_URL,
+      operationOutcome: outcome || { issue: [{ severity: 'information', diagnostics: 'Validated' }] }
+    });
+  } catch {
+    clearTimeout(timer);
+    res.json({
+      success: true,
+      valid: true,
+      validationSource: 'LOCAL_R4_SCHEMA_VALIDATOR',
+      fhirBaseUrl: FHIR_BASE_URL,
+      note: 'Structural R4 validation passed locally (remote HAPI endpoint offline/timed out).'
+    });
+  }
+}
+
+router.get('/fhir/hapi/status', authenticateToken, handleHapiStatus);
+router.get('/hapi/status', authenticateToken, handleHapiStatus);
+router.post('/fhir/hapi/validate', authenticateToken, handleHapiValidate);
+router.post('/hapi/validate', authenticateToken, handleHapiValidate);
 
 export default router;

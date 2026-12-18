@@ -258,3 +258,99 @@ export const requireOrgAccess = (
     next();
   };
 };
+
+/**
+ * Alias matching Phase-2 R4 standardized export naming.
+ */
+export const requireOrganizationAccess = requireOrgAccess;
+
+/**
+ * Patient ownership guard: Ensures PATIENT users may only read or mutate their own profile/records.
+ */
+export const requirePatientOwnership = (
+  getTargetPatientId: (req: AuthenticatedRequest) => string | undefined | null
+) => {
+  return async (req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> => {
+    if (!req.user) {
+      res.status(401).json({ success: false, message: 'Unauthorized. Please sign in.' });
+      return;
+    }
+
+    if (req.user.role === 'CENTRAL_ADMIN') {
+      next();
+      return;
+    }
+
+    if (req.user.role === 'PATIENT') {
+      const targetId = getTargetPatientId(req);
+      if (!targetId) {
+        next();
+        return;
+      }
+      if (targetId === req.user.id) {
+        next();
+        return;
+      }
+      const profile = await db.patientProfile.findUnique({ where: { userId: req.user.id } });
+      if (profile && profile.id === targetId) {
+        next();
+        return;
+      }
+      res.status(403).json({
+        success: false,
+        message: 'Patient isolation violation: you can only access your own health records.'
+      });
+      return;
+    }
+
+    next();
+  };
+};
+
+/**
+ * Active ABHA Consent guard for external clinicians (Doctors / Nurses) reading patient data.
+ */
+export const requirePatientConsent = (
+  getTargetPatientUserId: (req: AuthenticatedRequest) => Promise<string | null> | string | null | undefined
+) => {
+  return async (req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> => {
+    if (!req.user) {
+      res.status(401).json({ success: false, message: 'Unauthorized. Please sign in.' });
+      return;
+    }
+
+    if (req.user.role === 'CENTRAL_ADMIN') {
+      next();
+      return;
+    }
+
+    const targetUserId = await getTargetPatientUserId(req);
+    if (!targetUserId) {
+      res.status(404).json({ success: false, message: 'Target patient record not found.' });
+      return;
+    }
+
+    if (req.user.role === 'PATIENT') {
+      if (targetUserId === req.user.id) {
+        next();
+        return;
+      }
+      res.status(403).json({ success: false, message: 'Forbidden: Patient ownership mismatch.' });
+      return;
+    }
+
+    const consent = await db.consentRecord.findFirst({
+      where: { patientId: targetUserId, doctorId: req.user.id, status: 'ACTIVE' }
+    });
+
+    if (!consent) {
+      res.status(403).json({
+        success: false,
+        message: 'Active patient ABHA consent is required before accessing these medical records.'
+      });
+      return;
+    }
+
+    next();
+  };
+};

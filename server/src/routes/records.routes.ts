@@ -222,4 +222,69 @@ router.patch('/consent/:id/revoke', authenticateToken, async (req: Authenticated
   }
 });
 
+// ==========================================
+// 4. R1 UNIFIED VERSIONED PATIENT RECORDS ENDPOINT (/api/v1/patients/:id/records)
+// ==========================================
+router.get('/patients/:id/records', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const patient = await db.patientProfile.findFirst({
+      where: { OR: [{ id }, { userId: id }] },
+      include: {
+        user: { select: { id: true, fullName: true, email: true, phone: true, abhaId: true, city: true, state: true } },
+        medicalRecords: { orderBy: { recordDate: 'desc' } },
+        prescriptionRecords: {
+          include: { doctor: { include: { user: { select: { fullName: true } } } }, items: true },
+          orderBy: { createdAt: 'desc' }
+        },
+        diagnosticReports: {
+          include: { laboratory: { select: { name: true } }, results: true, versions: true },
+          orderBy: { reportDate: 'desc' }
+        },
+        admissions: { include: { hospital: { select: { name: true } }, discharge: true }, orderBy: { admissionDate: 'desc' } },
+        consultations: { include: { doctor: { include: { user: { select: { fullName: true } } } } }, orderBy: { createdAt: 'desc' } },
+        recordAccessLogs: { orderBy: { accessedAt: 'desc' }, take: 50 }
+      }
+    });
+
+    if (!patient) {
+      res.status(404).json({ success: false, message: 'Patient record profile not found.' });
+      return;
+    }
+
+    const isOwner = patient.userId === req.user!.id;
+    const isAdmin = req.user!.role === 'CENTRAL_ADMIN';
+
+    if (!isOwner && !isAdmin) {
+      if (!['DOCTOR', 'NURSE', 'HOSPITAL_ADMIN'].includes(req.user!.role)) {
+        res.status(403).json({ success: false, message: 'Forbidden: Only owning patient or consented clinician may inspect these records.' });
+        return;
+      }
+      const consent = await db.consentRecord.findFirst({
+        where: { patientId: patient.userId, doctorId: req.user!.id, status: 'ACTIVE' }
+      });
+      if (!consent) {
+        res.status(403).json({ success: false, message: 'Active patient ABHA consent is required to access clinical records.' });
+        return;
+      }
+      await db.recordAccessAudit.create({
+        data: {
+          patientId: patient.id,
+          accessedByUserId: req.user!.id,
+          accessedByName: req.user!.fullName,
+          accessedByRole: req.user!.role,
+          resourceType: 'UNIFIED_PHR',
+          resourceId: patient.id,
+          purpose: `Clinical review via /patients/${id}/records (${consent.scope})`,
+          consentId: consent.id
+        }
+      });
+    }
+
+    res.json({ success: true, patientId: patient.id, records: patient });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to retrieve unified patient records.' });
+  }
+});
+
 export default router;

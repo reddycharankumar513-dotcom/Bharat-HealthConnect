@@ -1,0 +1,87 @@
+{
+  "builtAt": "2026-12-18T13:22:27.790Z",
+  "chunkCount": 16,
+  "idfCount": 394,
+  "chunks": [
+    {
+      "chunkId": "who-hypertension-2021#c1",
+      "sourceId": "who-hypertension-2021",
+      "norm": 19.915098777616326
+    },
+    {
+      "chunkId": "who-hypertension-2021#c2",
+      "sourceId": "who-hypertension-2021",
+      "norm": 18.304900407101215
+    },
+    {
+      "chunkId": "icmr-diabetes-2018#c1",
+      "sourceId": "icmr-diabetes-2018",
+      "norm": 22.12055870430586
+    },
+    {
+      "chunkId": "icmr-diabetes-2018#c2",
+      "sourceId": "icmr-diabetes-2018",
+      "norm": 18.400611345177683
+    },
+    {
+      "chunkId": "mohfw-dengue-2023#c1",
+      "sourceId": "mohfw-dengue-2023",
+      "norm": 19.73899819876706
+    },
+    {
+      "chunkId": "mohfw-dengue-2023#c2",
+      "sourceId": "mohfw-dengue-2023",
+      "norm": 19.087395922657667
+    },
+    {
+      "chunkId": "mohfw-tb-ntep-2021#c1",
+      "sourceId": "mohfw-tb-ntep-2021",
+      "norm": 23.847658091108034
+    },
+    {
+      "chunkId": "who-imci-diarrhea-ors#c1",
+      "sourceId": "who-imci-diarrhea-ors",
+      "norm": 17.239087028541917
+    },
+    {
+      "chunkId": "who-imci-diarrhea-ors#c2",
+      "sourceId": "who-imci-diarrhea-ors",
+      "norm": 19.0635570673629
+    },
+    {
+      "chunkId": "who-anaemia-thresholds#c1",
+      "sourceId": "who-anaemia-thresholds",
+      "norm": 20.702335880675534
+    },
+    {
+      "chunkId": "who-anaemia-thresholds#c2",
+      "sourceId": "who-anaemia-thresholds",
+      "norm": 19.680869012034005
+    },
+    {
+      "chunkId": "mohfw-stemi-emergency#c1",
+      "sourceId": "mohfw-stemi-emergency",
+      "norm": 18.41038321574712
+    },
+    {
+      "chunkId": "mohfw-stemi-emergency#c2",
+      "sourceId": "mohfw-stemi-emergency",
+      "norm": 19.729370611398167
+    },
+    {
+      "chunkId": "who-stroke-triage#c1",
+      "sourceId": "who-stroke-triage",
+      "norm": 22.7496145685031
+    },
+    {
+      "chunkId": "mohfw-asthma-copd-respiratory#c1",
+      "sourceId": "mohfw-asthma-copd-respiratory",
+      "norm": 21.654880306696626
+    },
+    {
+      "chunkId": "mohfw-immunization-schedule#c1",
+      "sourceId": "mohfw-immunization-schedule",
+      "norm": 23.86704493675771
+    }
+  ]
+}

@@ -1,33 +1,37 @@
-# Bharat HealthConnect — Security Audit Report
+# Bharat HealthConnect — Security Audit Report (`SECURITY_AUDIT.md`)
 
-**Audit Date:** 2026-12-14  
+**Audit Date:** 2026-12-18 (`HWA26-37YJ` Phase-2 R4 Hardening)  
 
 ---
 
-## 1. Authentication, RBAC & Privilege Escalation Controls
+## 1. Authentication, RBAC & Isolation Controls
 - **Role Isolation:** Enforced server-side across 15 backend roles in [rbac.ts](server/src/config/rbac.ts) and [auth.ts](server/src/middleware/auth.ts).
-- **Privilege Escalation Prevention:** Verified via Integration Test #18, Test #36, and Vitest HTTP E2E test — `CENTRAL_ADMIN`, `SUPER_ADMIN`, and `HOSPITAL_ADMIN` cannot be self-assigned through `/api/auth/register`.
-- **Firebase ID Token Verification:** [auth.ts](server/src/middleware/auth.ts) verifies Firebase ID tokens with revocation check (`verifyIdToken(token, true)`) when Firebase Admin is configured, falling back safely to revocable `UserSession` JWTs.
+- **Reusable Phase-2 Guards ([auth.ts](server/src/middleware/auth.ts)):**
+  - `authenticateToken` — Verifies Firebase ID tokens (`verifyIdToken(..., true)`) with revocable session JWT fallback.
+  - `requireRole` / `requirePermission` — Server-side role & capability matrix checks.
+  - `requireOrganizationAccess` (alias for `requireOrgAccess`) — Prevents cross-hospital, cross-pharmacy, and cross-lab tenant reads/writes.
+  - `requirePatientOwnership` — Enforces patient self-isolation (`403 Forbidden` if a Patient queries another patient ID).
+  - `requirePatientConsent` — Enforces active ABHA `ConsentRecord` before clinician reads/FHIR exports.
+- **Privilege Escalation Prevention:** Verified via integration tests — `CENTRAL_ADMIN`, `SUPER_ADMIN`, and `HOSPITAL_ADMIN` cannot be self-assigned through `/api/auth/register`.
 
-## 2. Firestore & Cloud Storage Security Rules
-- **Cloud Firestore ([firestore.rules](firestore.rules)):**
-  - Enforces role-based and owner-based checks (`request.auth.uid`, `request.auth.token.role`, `request.auth.token.hospitalId`).
-  - Added explicit catch-all `match /{document=**} { allow read, write: if false; }` (BUG-005 fix) so unlisted sensitive collections (`auditLogs`, `labResults`, `aiConversations`, `bloodDonors`, `insurancePolicies`, `paymentAuditLogs`, etc.) cannot be queried directly from client SDKs.
-- **Firebase Cloud Storage ([storage.rules](storage.rules)):**
-  - Private-only buckets with strict catch-all deny (`match /{allPaths=**} { allow read, write: if false; }`).
-  - Tightened `/medical-images/{patientUid}/{fileName}` and `/lab-reports/{orgId}/{fileName}` rules to require ownership (`patientUid == request.auth.uid`) or consent metadata (`consentGranted == 'true'`) rather than open role reads.
+---
 
-## 3. Private Credentials, Zod Validation & Prompt-Injection Controls
-- **Zod Environment Validation ([env.ts](server/src/config/env.ts)):** Validates all server config variables (`EnvSchema`) and masks keys (`maskSecret()`) across telemetry responses and Super Admin `/api/admin/integrations`.
-- **Bundle & Git Secret Scan:** Verified **0 private API keys** (`GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY`, `SEARCH_API_KEY`, `FIREBASE_PRIVATE_KEY`) appear in Vite `dist/` bundles or git-tracked files. `.gitignore` blocks `.env*`, `*service-account*.json`, `*firebase-adminsdk*.json`, and `firebase-credentials*.json`.
-- **PHI Boundary Enforcement ([llmGateway.ts](server/src/ai/llmGateway.ts)):** `allowPhiFallbackTransfer` defaults to `false`, blocking automatic transfer of PHI-tagged requests to secondary AI fallback providers.
-- **Search Sanitization ([medicalSearch.ts](server/src/ai/medicalSearch.ts)):** Strips HTML tags, scripts, and instruction-override phrases (`sanitizeUntrustedSnippet()`) before external search snippets reach the AI orchestrator.
+## 2. Rate Limiting, CORS & Error Sanitization
+- **Sliding-Window Rate Limiter ([rateLimiter.ts](server/src/middleware/rateLimiter.ts)):**
+  - `authRateLimiter` (60 requests / 15 min per IP) and `apiRateLimiter` (240 requests / 1 min per IP) built with `createSlidingWindowLimiter`.
+  - Emits standard `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`, and `Retry-After` headers plus structured HTTP `429 RATE_LIMIT_EXCEEDED` JSON responses (tested automatically).
+- **Error Sanitization ([index.ts](server/src/index.ts)):** Production 5xx errors return a sanitized message without stack traces or host paths.
+- **Audit Log Transparency ([admin.routes.ts](server/src/routes/admin.routes.ts), [AdminAuditLogsPage.tsx](src/pages/admin/AdminAuditLogsPage.tsx)):** Live Firestore audit viewer with server-side `action`, `role`, `search`, and pagination controls.
 
-## 4. Dependency Vulnerability Audit (`npm audit`)
-- Before remediation: `2 high` in root (`react-router` / `react-router-dom`) and `1 moderate` in `server/` (`uuid <11.1.1`).
-- After remediation (`npm audit fix` in root + replacing `uuid` with Node.js built-in `crypto.randomUUID()` and uninstalling `uuid` from `server/`):
-  - **Root `npm audit`:** `0 vulnerabilities`
-  - **Server `npm audit`:** `0 vulnerabilities`
+---
 
-## 5. Advisory Note on Shared Keys
-- API keys (`GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY`, `SEARCH_API_KEY`, `GOOGLE_MAPS_API_KEY`) and the Firebase Admin Service Account key (`gen-lang-client-0992758110`) shared directly in the conversation prompt should be rotated/re-issued (with domain/IP restrictions in each provider console) and updated in Vercel Environment Variables before broad production launch.
+## 3. Firestore & Cloud Storage Security Rules
+- **Cloud Firestore ([firestore.rules](firestore.rules)):** Catch-all `match /{document=**} { allow read, write: if false; }` prevents unauthorized direct reads on audit/clinical collections.
+- **Firebase Cloud Storage ([storage.rules](storage.rules)):** Private buckets only (`match /{allPaths=**} { allow read, write: if false; }`), ownership/consent-gated `/medical-images` and `/lab-reports`.
+
+---
+
+## 4. Secret Protection & Key Rotation Note
+- **Zod Environment Validation ([env.ts](server/src/config/env.ts)):** Validates server configuration and masks keys across `/api/admin/integrations`.
+- **No Frontend Secret Leakage:** Zero private keys (`FIREBASE_PRIVATE_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY`, `SEARCH_API_KEY`) appear in Vite `dist/` bundles or tracked source files.
+- **Operational Advisory:** Rotate any provider credentials previously pasted in chat before broad external deployment.

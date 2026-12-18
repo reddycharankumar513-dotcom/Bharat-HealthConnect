@@ -1,0 +1,112 @@
+[
+  {
+    "id": "who-hypertension-2021",
+    "title": "Guideline for the Pharmacological Treatment of Hypertension in Adults",
+    "organization": "WHO",
+    "version": "2021 Update",
+    "section": "Section 2 & 3 — Blood Pressure Confirmation & Target",
+    "url": "https://www.who.int/publications/i/item/9789240033986",
+    "retrievedDate": "2026-04-10",
+    "tags": ["hypertension", "blood pressure", "bp", "systolic", "diastolic", "cardiology", "headache"],
+    "content": "Hypertension diagnosis requires repeated elevated systolic blood pressure >= 140 mmHg or diastolic >= 90 mmHg measured properly on two different days. Lifestyle measures include sodium reduction, healthy weight, physical activity, and avoiding tobacco. Medication initiation and dose titration must be performed exclusively by a licensed physician; sudden severe hypertension with chest pain, vision changes, or neurological deficit requires emergency care (108/112)."
+  },
+  {
+    "id": "icmr-diabetes-2018",
+    "title": "ICMR Guidelines for Management of Type 2 Diabetes",
+    "organization": "ICMR",
+    "version": "ICMR 2018 / INDIAB Reference",
+    "section": "Chapter 2 & 4 — Fasting Glucose & HbA1c Interpretation",
+    "url": "https://main.icmr.nic.in/sites/default/files/guidelines/ICMR_GuidelinesType2diabetes2018_0.pdf",
+    "retrievedDate": "2026-04-10",
+    "tags": ["diabetes", "glucose", "sugar", "hba1c", "fasting", "endocrine", "thirst", "polyuria"],
+    "content": "Standard diagnostic thresholds per ICMR: fasting plasma glucose >= 126 mg/dL, 2-hour post-load glucose >= 200 mg/dL, or HbA1c >= 6.5% indicate possible diabetes requiring physician confirmation. Fasting glucose 100-125 mg/dL or HbA1c 5.7%-6.4% suggests impaired glucose tolerance (prediabetes). General glycemic target for non-pregnant adults is HbA1c < 7.0% determined individually by the treating physician alongside diet, exercise, and periodic lipid/renal monitoring."
+  },
+  {
+    "id": "mohfw-dengue-2023",
+    "title": "National Guidelines for Clinical Management of Dengue Fever",
+    "organization": "MoHFW / NCVBDC India",
+    "version": "2023 Clinical Protocol",
+    "section": "Section 3 — Fever Warning Signs & NS1/Platelet Evaluation",
+    "url": "https://ncvbdc.mohfw.gov.in/WriteReadData/l892s/Dengue-National-Guidelines-2014.pdf",
+    "retrievedDate": "2026-04-10",
+    "tags": ["dengue", "fever", "platelets", "rash", "body ache", "bleeding", "ns1", "viral"],
+    "content": "Patients presenting with acute high fever, retro-orbital pain, severe myalgia, or rash in endemic zones should be evaluated clinically for dengue (NS1 antigen in days 1-5 or IgM ELISA after day 5). Oral hydration and physician-guided fever monitoring are recommended. Urgent emergency escalation is mandatory if warning signs appear: persistent vomiting, severe abdominal pain, mucosal/gum bleeding, restlessness, rapid drop in platelet count, or dizziness."
+  },
+  {
+    "id": "mohfw-tb-ntep-2021",
+    "title": "Standards for TB Care in India (NTEP Screening)",
+    "organization": "MoHFW NTEP",
+    "version": "NTEP 2021",
+    "section": "Presumptive Tuberculosis Cough Triage",
+    "url": "https://tbcindia.gov.in/",
+    "retrievedDate": "2026-04-10",
+    "tags": ["cough", "tuberculosis", "tb", "sputum", "night sweats", "weight loss", "respiratory"],
+    "content": "Per MoHFW NTEP standards, a persistent cough lasting 2 weeks or more—especially with evening fever, unexplained weight loss, night sweats, or hemoptysis (coughing blood)—warrants prompt physician consultation and sputum CBNAAT / AFB testing plus chest imaging. Coughing blood or severe breathlessness is an urgent emergency trigger."
+  },
+  {
+    "id": "who-imci-diarrhea-ors",
+    "title": "WHO Clinical Manual for Diarrhoea & Dehydration",
+    "organization": "WHO",
+    "version": "4th Revision (Low-Osmolarity ORS)",
+    "section": "Section 3 & 4 — Hydration & Urgent Dehydration Signs",
+    "url": "https://www.who.int/publications/i/item/9241593180",
+    "retrievedDate": "2026-04-10",
+    "tags": ["diarrhea", "loose stools", "dehydration", "ors", "vomiting", "stomach", "gastro"],
+    "content": "Low-osmolarity Oral Rehydration Salts (ORS) and continued feeding are core first-aid hydration steps for mild acute watery diarrhea without red flags. Urgent clinical or emergency evaluation is required for inability to drink/keep fluids down, blood in stool, high fever, sunken eyes, lethargy, or signs of severe dehydration, especially in infants and elderly adults."
+  },
+  {
+    "id": "who-anaemia-thresholds",
+    "title": "WHO Haemoglobin Concentrations for Anaemia Evaluation",
+    "organization": "WHO VMNIS",
+    "version": "WHO-NMH-NHD-MNM-11.1",
+    "section": "Table 1 — Adult & Pregnancy Hemoglobin Reference Ranges",
+    "url": "https://www.who.int/publications/i/item/WHO-NMH-NHD-MNM-11.1",
+    "retrievedDate": "2026-04-10",
+    "tags": ["hemoglobin", "hb", "anaemia", "anemia", "fatigue", "cbc", "pallor", "weakness"],
+    "content": "WHO reference cutoffs at sea level: non-pregnant adult women < 12.0 g/dL, adult men < 13.0 g/dL, and pregnant women < 11.0 g/dL indicate anemia (< 8.0 g/dL or < 7.0 g/dL represents severe anemia needing urgent clinical evaluation). Because causes vary (iron deficiency, B12/folate deficiency, thalassemia trait, chronic disease), confirm etiology with peripheral smear, ferritin, and doctor review before supplementation."
+  },
+  {
+    "id": "mohfw-stemi-emergency",
+    "title": "ICMR/MoHFW Standard Treatment Workflow — Acute Chest Pain & Cardiac Triage",
+    "organization": "ICMR & MoHFW India",
+    "version": "STW Cardiology Emergency",
+    "section": "Immediate Chest Pain Triage & 108/112 Activation",
+    "url": "https://stw.icmr.org.in/",
+    "retrievedDate": "2026-04-10",
+    "tags": ["chest pain", "heart attack", "angina", "cardiac", "sweating", "palpitations", "108", "112"],
+    "content": "Central crushing chest pain, pressure radiating to jaw/left arm/back, cold sweats, sudden nausea, or shortness of breath are potential Acute Coronary Syndrome red flags. Do NOT wait for online chat or self-medicate without medical oversight; dial 112 or 108 immediately and trigger Emergency SOS to transport to an ECG- and cardiac-capable hospital."
+  },
+  {
+    "id": "who-stroke-triage",
+    "title": "Acute Stroke Recognition (FAST) & Urgent Thrombolysis Window",
+    "organization": "WHO / ICMR STW",
+    "version": "Neurological Emergency Triage",
+    "section": "FAST Signs & Emergency Transfer",
+    "url": "https://www.who.int/news-room/fact-sheets/detail/the-top-10-causes-of-death",
+    "retrievedDate": "2026-04-10",
+    "tags": ["stroke", "slurred speech", "facial droop", "weakness", "numbness", "neurology", "unconscious"],
+    "content": "Sudden facial drooping, arm or leg weakness on one side, slurred speech or confusion, sudden vision loss, or loss of balance indicate acute stroke until proven otherwise. Rapid hospital neuroimaging within the golden hour is critical. Dial 112/108 or activate SOS immediately."
+  },
+  {
+    "id": "mohfw-asthma-copd-respiratory",
+    "title": "ICMR/MoHFW Standard Treatment Workflow — Acute Dyspnea & Respiratory Distress",
+    "organization": "ICMR / MoHFW",
+    "version": "STW Respiratory Triage",
+    "section": "SpO2 & Breathing Distress Escalation",
+    "url": "https://stw.icmr.org.in/",
+    "retrievedDate": "2026-04-10",
+    "tags": ["breathing", "shortness of breath", "wheeze", "asthma", "spo2", "oxygen", "choking"],
+    "content": "Inability to speak in full sentences, blue lips/fingernails, stridor/choking, accessory muscle use, or pulse oximetry SpO2 < 92% indicate acute respiratory compromise. Activate emergency 108/112 transport immediately for oxygen therapy and clinician stabilization."
+  },
+  {
+    "id": "mohfw-immunization-schedule",
+    "title": "MoHFW Universal Immunization & Preventive Care Schedule",
+    "organization": "MoHFW India",
+    "version": "UIP Reference 2025",
+    "section": "Routine Immunization & Adult Catch-up Guidance",
+    "url": "https://mohfw.gov.in/",
+    "retrievedDate": "2026-04-10",
+    "tags": ["vaccine", "vaccination", "immunization", "tetanus", "hepatitis", "influenza", "child"],
+    "content": "Routine childhood immunizations under UIP include BCG, Hepatitis B, OPV/IPV, Pentavalent, Rotavirus, PCV, MR, JE (endemic districts), and DPT/Td boosters. Adult high-risk immunization decisions (Influenza, Hepatitis B, Pneumococcal, Td) should be verified with a physician using prior vaccination certificates."
+  }
+]

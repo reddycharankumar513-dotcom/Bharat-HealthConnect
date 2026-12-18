@@ -401,4 +401,214 @@ router.patch('/:id/status', authenticateToken, requireRole(['DOCTOR', 'HOSPITAL_
   }
 });
 
+// ==========================================
+// 6. R1 CLINICAL WORKFLOW: CONSULTATIONS & DOCTOR E-PRESCRIPTIONS
+// ==========================================
+router.get('/consultations', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const where: Record<string, unknown> = {};
+    if (req.user!.role === 'PATIENT') {
+      const p = await db.patientProfile.findUnique({ where: { userId: req.user!.id } });
+      if (!p) { res.json({ success: true, consultations: [] }); return; }
+      where.patientId = p.id;
+    } else if (req.user!.role === 'DOCTOR') {
+      const d = await db.doctorProfile.findUnique({ where: { userId: req.user!.id } });
+      if (!d) { res.json({ success: true, consultations: [] }); return; }
+      where.doctorId = d.id;
+    } else if (req.user!.hospitalId && req.user!.role !== 'CENTRAL_ADMIN') {
+      where.hospitalId = req.user!.hospitalId;
+    }
+    const consultations = await db.consultation.findMany({
+      where,
+      include: {
+        doctor: { include: { user: { select: { fullName: true } } } },
+        patient: { include: { user: { select: { fullName: true, abhaId: true } } } },
+        prescription: { include: { items: true } }
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 50
+    });
+    res.json({ success: true, consultations });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to retrieve consultations.' });
+  }
+});
+
+router.post('/consultations', authenticateToken, requireRole(['DOCTOR'], { allowCentralAdmin: false }), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { appointmentId, diagnosis, clinicalNotes, prescriptions, labTestIds, followUpDate } = req.body;
+    if (!appointmentId) {
+      res.status(400).json({ success: false, message: 'appointmentId is required to record a consultation.' });
+      return;
+    }
+
+    const doctor = await db.doctorProfile.findUnique({
+      where: { userId: req.user!.id },
+      include: { user: true }
+    });
+    if (!doctor) {
+      res.status(403).json({ success: false, message: 'Verified doctor profile required.' });
+      return;
+    }
+
+    const appointment = await db.appointment.findUnique({
+      where: { id: appointmentId },
+      include: { patient: { include: { user: true } }, hospital: true }
+    });
+    if (!appointment) {
+      res.status(404).json({ success: false, message: 'Appointment not found.' });
+      return;
+    }
+    if (appointment.doctorId !== doctor.id) {
+      res.status(403).json({ success: false, message: 'Forbidden: Only the assigned physician can sign this consultation.' });
+      return;
+    }
+
+    const rxItems = Array.isArray(prescriptions) ? prescriptions.filter((p: any) => p?.medicineName) : [];
+    const labIds = Array.isArray(labTestIds) ? labTestIds.filter(Boolean) : [];
+
+    const outcome = await db.$transaction(async (tx) => {
+      await tx.appointment.update({
+        where: { id: appointment.id },
+        data: {
+          status: 'Completed',
+          consultationNotes: clinicalNotes || diagnosis || 'Consultation signed',
+          ...(rxItems.length ? { prescriptions: JSON.stringify(rxItems) } : {}),
+          ...(labIds.length ? { labReferrals: JSON.stringify(labIds) } : {})
+        }
+      });
+
+      const consultation = await tx.consultation.upsert({
+        where: { appointmentId: appointment.id },
+        update: {
+          diagnosis: diagnosis || 'Clinical Evaluation',
+          clinicalNotes: clinicalNotes || 'OPD Consultation completed.',
+          followUpDate: followUpDate || null
+        },
+        create: {
+          appointmentId: appointment.id,
+          patientId: appointment.patientId,
+          doctorId: doctor.id,
+          hospitalId: appointment.hospitalId,
+          chiefComplaint: appointment.symptoms,
+          diagnosis: diagnosis || 'Clinical Evaluation',
+          clinicalNotes: clinicalNotes || 'OPD Consultation completed.',
+          followUpDate: followUpDate || null
+        }
+      });
+
+      let prescription = null;
+      if (rxItems.length > 0) {
+        const existingRx = await tx.prescription.findUnique({
+          where: { consultationId: consultation.id },
+          include: { items: true }
+        });
+        if (existingRx) {
+          prescription = existingRx;
+        } else {
+          prescription = await tx.prescription.create({
+            data: {
+              prescriptionNumber: `RX-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`,
+              consultationId: consultation.id,
+              appointmentId: appointment.id,
+              patientId: appointment.patientId,
+              doctorId: doctor.id,
+              diagnosis: diagnosis || 'Clinical Evaluation',
+              instructions: followUpDate ? `Follow-up on ${followUpDate}` : 'Take medications as directed.',
+              status: 'ACTIVE',
+              items: {
+                create: rxItems.map((item: any) => ({
+                  medicineName: String(item.medicineName),
+                  dosage: String(item.dosage || '1 Tablet'),
+                  frequency: String(item.frequency || 'Once Daily'),
+                  duration: String(item.duration || '5 Days'),
+                  instructions: String(item.instructions || 'After food')
+                }))
+              }
+            },
+            include: { items: true }
+          });
+        }
+      }
+
+      const createdLabBookings = [];
+      for (const tid of labIds) {
+        const test = await tx.diagnosticTest.findUnique({ where: { id: String(tid) } });
+        if (test && test.laboratoryId) {
+          const booking = await tx.testBooking.create({
+            data: {
+              bookingRef: `BHC-REF-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`,
+              patientId: appointment.patientId,
+              testId: test.id,
+              laboratoryId: test.laboratoryId,
+              collectionType: 'Lab Visit',
+              scheduledDate: appointment.date,
+              scheduledTime: '10:00 AM',
+              status: 'BOOKED'
+            }
+          });
+          createdLabBookings.push(booking);
+        }
+      }
+
+      await tx.medicalRecord.create({
+        data: {
+          patientId: appointment.patientId,
+          recordType: 'CLINICAL_NOTE',
+          title: `OPD Consultation — ${doctor.specialty}`,
+          summary: diagnosis || 'OPD Clinical Evaluation',
+          details: clinicalNotes || 'Consultation completed',
+          doctorName: doctor.user.fullName,
+          hospitalName: appointment.hospital.name,
+          recordDate: appointment.date
+        }
+      });
+
+      await tx.notification.create({
+        data: {
+          userId: appointment.patient.userId,
+          title: 'Consultation Summary & E-Prescription Ready',
+          message: `${doctor.user.fullName} completed your consultation${prescription ? ` and issued Rx ${prescription.prescriptionNumber}` : ''}.`,
+          category: 'appointment',
+          actionUrl: '/patient/records'
+        }
+      });
+
+      return { consultation, prescription, labBookings: createdLabBookings };
+    });
+
+    res.status(201).json({ success: true, ...outcome });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message || 'Failed to record consultation.' });
+  }
+});
+
+router.get('/prescriptions', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const where: Record<string, unknown> = {};
+    if (req.user!.role === 'PATIENT') {
+      const p = await db.patientProfile.findUnique({ where: { userId: req.user!.id } });
+      if (!p) { res.json({ success: true, prescriptions: [] }); return; }
+      where.patientId = p.id;
+    } else if (req.user!.role === 'DOCTOR') {
+      const d = await db.doctorProfile.findUnique({ where: { userId: req.user!.id } });
+      if (!d) { res.json({ success: true, prescriptions: [] }); return; }
+      where.doctorId = d.id;
+    }
+    const prescriptions = await db.prescription.findMany({
+      where,
+      include: {
+        items: true,
+        patient: { include: { user: { select: { id: true, fullName: true, abhaId: true, phone: true } } } },
+        doctor: { include: { user: { select: { fullName: true } } } }
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 50
+    });
+    res.json({ success: true, prescriptions });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to retrieve prescriptions.' });
+  }
+});
+
 export default router;

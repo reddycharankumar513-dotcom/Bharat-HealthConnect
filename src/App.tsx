@@ -107,6 +107,7 @@ import { LiveEmergencyTrackerPage } from './pages/emergency/LiveEmergencyTracker
 import { EmergencyControlRoomPage } from './pages/emergency/EmergencyControlRoomPage';
 import { GlobalSosWidget } from './components/emergency/GlobalSosWidget';
 import { GlobalSearchModal } from './components/common/GlobalSearchModal';
+import { OnboardingWizard } from './components/common/OnboardingWizard';
 import { BloodBankDashboard } from './pages/bloodbank/BloodBankDashboard';
 import { InsuranceAdminDashboard } from './pages/insurance/InsuranceAdminDashboard';
 import { HRStaffDashboard } from './pages/hospital/HRStaffDashboard';
@@ -122,6 +123,7 @@ export const App: React.FC = () => {
       <BrowserRouter>
         <GlobalSosWidget />
         <GlobalSearchModal />
+        <OnboardingWizard />
         <Suspense
           fallback={
             <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] dark:bg-[#020617] text-xs font-semibold text-[#0D9488]">

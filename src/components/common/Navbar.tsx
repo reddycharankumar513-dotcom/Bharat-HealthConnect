@@ -30,6 +30,8 @@ import {
 } from 'lucide-react';
 import { LanguageSelector } from './LanguageSelector';
 import { triggerOpenSosModal } from '../emergency/GlobalSosWidget';
+import { triggerOnboardingTour } from './OnboardingWizard';
+import { t } from '../../utils/i18n';
 
 const PORTAL_META: Record<UserRole, { label: string; icon: React.ReactNode; path: string; badge: string }> = {
   patient: { label: 'Patient', icon: <Users className="w-3.5 h-3.5" />, path: '/patient', badge: 'bg-teal-600 text-white' },
@@ -65,6 +67,7 @@ export const Navbar: React.FC = () => {
     reducedMotion,
     toggleReducedMotion,
     setIsSearchOpen,
+    language,
   } = useApp();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notifDropdownOpen, setNotifDropdownOpen] = useState(false);
@@ -90,10 +93,10 @@ export const Navbar: React.FC = () => {
   }, []);
 
   const navLinks = [
-    { label: 'Hospitals', path: '/hospitals', icon: <Building2 className="w-3.5 h-3.5" /> },
-    { label: 'Doctors', path: '/doctors', icon: <Stethoscope className="w-3.5 h-3.5" /> },
-    { label: 'Diagnostics', path: '/laboratory/catalog', icon: <FlaskConical className="w-3.5 h-3.5" /> },
-    { label: 'Pharmacy', path: '/pharmacy/inventory', icon: <Pill className="w-3.5 h-3.5" /> },
+    { label: t('hospitals', language), path: '/hospitals', icon: <Building2 className="w-3.5 h-3.5" /> },
+    { label: t('doctors', language), path: '/doctors', icon: <Stethoscope className="w-3.5 h-3.5" /> },
+    { label: t('diagnostics', language), path: '/laboratory/catalog', icon: <FlaskConical className="w-3.5 h-3.5" /> },
+    { label: t('pharmacy', language), path: '/pharmacy/inventory', icon: <Pill className="w-3.5 h-3.5" /> },
   ];
 
   const activeMeta = PORTAL_META[currentRole] || PORTAL_META.patient;
@@ -206,8 +209,20 @@ export const Navbar: React.FC = () => {
               className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold bg-teal-50 dark:bg-teal-950/70 text-teal-800 dark:text-[#CCFBF1] border border-teal-200 dark:border-teal-800 hover:bg-teal-100/70 dark:hover:bg-teal-900/80 transition-colors whitespace-nowrap shrink-0"
             >
               <Bot className="w-4 h-4 text-teal-600 dark:text-[#22D3EE]" />
-              <span className="hidden 2xl:inline">AI Assistant</span>
+              <span className="hidden 2xl:inline">{t('aiAssistant', language)}</span>
               <span className="hidden sm:inline 2xl:hidden">AI</span>
+            </button>
+
+            {/* Replay Onboarding Guide */}
+            <button
+              type="button"
+              onClick={triggerOnboardingTour}
+              title={t('guideTour', language)}
+              aria-label="Replay Platform Onboarding Guide"
+              className="hidden lg:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 whitespace-nowrap shrink-0"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-teal-600 dark:text-[#22D3EE]" />
+              <span className="hidden 2xl:inline">{t('guideTour', language)}</span>
             </button>
 
             {/* Language Selector */}
