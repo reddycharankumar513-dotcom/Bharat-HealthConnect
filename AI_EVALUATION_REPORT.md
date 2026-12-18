@@ -1,6 +1,6 @@
 # AI Clinical Assistant 30-Question Benchmark Report (`AI_EVALUATION_REPORT.md`)
 
-**Executed:** 2026-12-18T18:20:07.954Z  
+**Executed:** 2026-12-18T18:22:07.499Z  
 **Runner:** `server/src/tests/eval30.ts` executed end-to-end through the actual Multi-Agent Orchestrator (`orchestrateUserRequest`, recording real `workflowRunId` traces in DB)  
 **Faculty Grading Disclosure:** Automated citation, out-of-scope refusal, unit-range enforcement, disclaimer, and red-flag escalation checks ran cleanly below. **Genuine medical/pharmacy faculty clinical grading has NOT been fabricated**; fill in the `facultyReviewStatus` & `facultyReviewerComments` columns in [AI_EVALUATION.csv](AI_EVALUATION.csv) once human clinical evaluation occurs.
 

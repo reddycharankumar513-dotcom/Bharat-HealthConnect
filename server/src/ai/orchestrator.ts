@@ -98,7 +98,7 @@ export async function orchestrateUserRequest(req: OrchestratorRequest, onProgres
   // 2. Intent Classification & Multi-Agent Routing Plan
   const isEmergency = EMERGENCY_PATTERNS.some((re) => re.test(msgText));
   const isReportIntent = Boolean(req.reportId || req.rawReportText || /report|lab value|hba1c|cbc|lipid|cholesterol|glucose/i.test(lower));
-  const isVisionIntent = Boolean(req.imageId || /image|x-ray|xray|rash|wound|skin photo|scan upload/i.test(lower));
+  const isVisionIntent = Boolean(req.imageId || /\b(image|x-ray|xray|skin photo|scan upload|upload photo|medical scan)\b/i.test(lower));
   const isAppointmentIntent = /appointment|book doctor|schedule visit|reschedule|cancel booking|slot/i.test(lower);
   const isPharmacyIntent = /medicine|tablet|pharmacy|order drug|refill|paracetamol|augmentin|telma|dolo|prescribe/i.test(lower);
   const isInventoryIntent = /batch|expir|low stock|reorder|purchase order|inventory audit/i.test(lower) && ['PHARMACIST', 'PHARMACY_ADMIN', 'CENTRAL_ADMIN'].includes(req.user.role);
@@ -106,7 +106,7 @@ export async function orchestrateUserRequest(req: OrchestratorRequest, onProgres
   const isHospitalOpsIntent = /bed|icu|queue|ward|admission|discharge|bottleneck|operation theatre|hospital ops/i.test(lower);
   const isInsuranceIntent = /insurance|claim|pm-jay|ayushman|coverage|policy|pre-auth/i.test(lower);
   const isReminderIntent = /remind|follow-up|followup|vaccin|immunization|medication alert/i.test(lower);
-  const isSymptomOrDoctorIntent = /symptom|fever|cough|pain|headache|dizzy|doctor|specialist|cardiolog|dermatolog/i.test(lower);
+  const isSymptomOrDoctorIntent = /symptom|fever|dengue|hypertension|blood pressure|diabetes|anemia|cough|pain|headache|dizzy|doctor|specialist|cardiolog|dermatolog|antibiotic|syndrome/i.test(lower);
 
   const steps: AgentStepDefinition[] = [];
   let executionMode: 'SEQUENTIAL' | 'PARALLEL' | 'CONDITIONAL' = 'PARALLEL';
