@@ -9,7 +9,7 @@
     "server": "npm --prefix server run dev",
     "test": "npm --prefix server test",
     "test:unit": "vitest run --config vitest.config.ts",
-    "test:e2e": "vitest run --config vitest.config.ts",
+    "test:e2e": "vitest run --config vitest.config.ts && node tests/e2e/playwright-e2e.mjs",
     "test:coverage": "npm --prefix server run build && npm --prefix server run test:coverage",
     "test:performance": "npm --prefix server run build && node server/scripts/benchmark.mjs",
     "seed": "npm --prefix server run seed",

@@ -14,14 +14,18 @@ import recordsRoutes from '../routes/records.routes.js';
 import interopRoutes from '../routes/interop.routes.js';
 import authRoutes from '../routes/auth.routes.js';
 import adminRoutes from '../routes/admin.routes.js';
+import hospitalRoutes from '../routes/hospital.routes.js';
 import v1Routes from '../routes/v1.routes.js';
 import aiRoutes from '../routes/ai.routes.js';
+import { orchestrateUserRequest } from '../ai/orchestrator.js';
 
 function createTestServer() {
   const app = express();
   app.use(express.json());
   app.use('/api/auth', authRoutes);
   app.use('/api/admin', adminRoutes);
+  app.use('/api/hospital', hospitalRoutes);
+  app.use('/api/hospitals', hospitalRoutes);
   app.use('/api/appointments', appointmentRoutes);
   app.use('/api/pharmacy', pharmacyRoutes);
   app.use('/api/lab', labRoutes);
@@ -299,6 +303,52 @@ test('Phase-2 Requirements R1, R2, R3, R4 Comprehensive Suite', async (t) => {
       assert.equal(p2Json.awardedScoreStatus, 'PENDING_EXTERNAL_EVALUATION');
       assert.equal(Array.isArray(p2Json.categories), true);
       assert.equal(p2Json.categories.length, 6);
+
+      // Verify /api/hospitals and /api/v1/hospitals return HTTP 200
+      const hospRes = await fetch(`${baseUrl}/api/hospitals`);
+      assert.equal(hospRes.status, 200);
+      const hospV1Res = await fetch(`${baseUrl}/api/v1/hospitals`);
+      assert.equal(hospV1Res.status, 200);
+
+      // Verify unified /api/v1/patients/:id/records includes provenance + appointments + dispensedMedicines
+      const phrRes = await fetch(`${baseUrl}/api/v1/patients/${patientAuth.user.id}/records`, {
+        headers: { Authorization: `Bearer ${patientAuth.token}` },
+      });
+      assert.equal(phrRes.status, 200);
+      const phrJson: any = await phrRes.json();
+      assert.ok(Array.isArray(phrJson.records.appointments));
+      assert.ok(Array.isArray(phrJson.records.dispensedMedicines));
+      assert.ok(Array.isArray(phrJson.records.consultations));
+
+      // Verify /api/ai/faculty-evaluations RBAC & non-fabricated status
+      const facDenied = await fetch(`${baseUrl}/api/ai/faculty-evaluations`, {
+        headers: { Authorization: `Bearer ${patientAuth.token}` },
+      });
+      assert.equal(facDenied.status, 403);
+      const facOk = await fetch(`${baseUrl}/api/ai/faculty-evaluations`, {
+        headers: { Authorization: `Bearer ${adminAuth.token}` },
+      });
+      assert.equal(facOk.status, 200);
+      const facJson: any = await facOk.json();
+      assert.equal(facJson.facultyReviewStatus, 'PENDING_FACULTY_REVIEW');
+      assert.equal(facJson.rows.length, 30);
+
+      // Verify R2 deterministic red-flag escalation in Hindi & Telugu
+      const hiRed = await orchestrateUserRequest({
+        user: patientAuth.user,
+        message: 'मुझे सीने में दर्द और सांस लेने में तकलीफ हो रही है',
+        language: 'hi',
+      });
+      assert.equal(hiRed.redFlagTriggered, true);
+      assert.ok(hiRed.message.content.includes('112'));
+
+      const teRed = await orchestrateUserRequest({
+        user: patientAuth.user,
+        message: 'నాకు ఛాతీ నొప్పి మరియు శ్వాస తీసుకోవడంలో ఇబ్బంది ఉంది',
+        language: 'te',
+      });
+      assert.equal(teRed.redFlagTriggered, true);
+      assert.ok(teRed.message.content.includes('112'));
     });
   } finally {
     srv.close();

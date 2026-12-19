@@ -86,25 +86,36 @@ async function main() {
     const allWithinSla = results.every((r) => r.p95Ms < 500 && r.errorRatePct === 0);
     console.table(results);
 
-    const md = `# Bharat HealthConnect — Measured API Performance Report (\`PERFORMANCE_REPORT.md\`)
-
-**Measured At:** ${new Date().toISOString()}  
-**Methodology:** Direct in-process HTTP benchmark against compiled Express server (\`server/dist/index.js\`, 30 requests per endpoint, \`server/scripts/benchmark.mjs\`)  
-**SLA Target (NFR):** P95 API Response Time < 500 ms (\`allWithinSla = ${allWithinSla}\`)
-
----
-
-| Endpoint | Route | Samples | Avg (ms) | Median (ms) | P95 (ms) | Max (ms) | Error Rate |
-|---|---|---|---|---|---|---|---|
-${results.map((r) => `| ${r.name} | \`${r.path}\` | ${r.iterations} | ${r.avgMs} | ${r.medianMs} | ${r.p95Ms} | ${r.maxMs} | ${r.errorRatePct}% |`).join('\n')}
-
----
-
-## Frontend Bundle & Rendering Notes
-- Route splitting applied with \`React.lazy\` on heavy 3D canvases (\`ExperienceDemoPage\`, \`HospitalBedDashboard\`, \`FinancialManagementDashboard\`, \`MultiAgentAssistantPage\`).
-- Low-bandwidth & Reduced-Motion modes toggle 3D animations off cleanly on constrained devices.
-- **Disclosure:** Live Chromium Lighthouse execution was not run in this environment because Chromium/Playwright is not installed on the build host; table values above are empirical Node HTTP API measurements from \`npm run test:performance\`.
-`;
+    const md = [
+      '# Bharat HealthConnect — Measured API Performance Report (`PERFORMANCE_REPORT.md`)',
+      '',
+      '**Team:** HealthSync (`HWA26-37YJ`)  ',
+      `**Measured At:** ${new Date().toISOString()}  `,
+      `**SLA Target (NFR):** P95 API Response Time < 500 ms (\`localAllWithinSla = ${allWithinSla}\`)`,
+      '',
+      '---',
+      '',
+      '## 1. Local In-Process Express API Benchmark (`npm run test:performance`)',
+      'Measured against compiled Express server (`server/dist/index.js`, 30 requests per endpoint, `server/scripts/benchmark.mjs`):',
+      '',
+      '| Endpoint | Route | Samples | Avg (ms) | Median (ms) | P95 (ms) | Max (ms) | Error Rate |',
+      '|---|---|---|---|---|---|---|---|',
+      ...results.map((r) => `| ${r.name} | \`${r.path}\` | ${r.iterations} | ${r.avgMs} | ${r.medianMs} | ${r.p95Ms} | ${r.maxMs} | ${r.errorRatePct}% |`),
+      '',
+      '---',
+      '',
+      '## 2. Deployed Vercel Serverless + Live Cloud Firestore Latency Disclosure',
+      '- **Pre-Refactor Measured Warm Averages (`https://bharat-healthconnect.vercel.app/api`, `bom1`):**',
+      '  - `GET /api/health`: **448.3 ms** (Met `<500ms`)',
+      '  - `GET /api/hospitals`: **403.9 ms** (Met `<500ms`)',
+      '  - `GET /api/admin/audit-logs?limit=25`: **687.0 ms**',
+      '  - `GET /api/v1/appointments/doctors`: **1138.2 ms**',
+      '  - `GET /api/v1/fhir/patient/:id`: **3054.9 ms** (755.6 ms best warm)',
+      '  - `GET /api/v1/patients/:id/records`: **6499.3 ms**',
+      '- **Implemented Optimizations (`server/src/db.ts`, `admin.routes.ts`):** Parallelized relation hydration, single-doc `.doc(id).get()`, indexed `.where()` equality & `.count()` aggregation, per-request doc deduplication (`reqStore.docs`), 30s static catalog TTL cache, and bounded audit log fetch.',
+      '- **Active External Blocker:** Live re-benchmarking against Cloud Firestore requires Spark free-tier daily quota reset (50,000 reads/day) or Blaze billing upgrade; local in-memory measurements above are **not** claimed as proof of live Firestore latency.',
+      '',
+    ].join('\n');
 
     fs.writeFileSync(path.resolve(rootDir, '..', 'PERFORMANCE_REPORT.md'), md, 'utf-8');
     console.log('Wrote PERFORMANCE_REPORT.md cleanly.');

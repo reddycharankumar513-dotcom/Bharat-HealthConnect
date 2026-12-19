@@ -113,16 +113,19 @@ npm run seed
 ### 3. One-Command Setup, Tests, Coverage & Docker (Phase-2)
 
 ```bash
-# Copy environment templates and build backend server
+# Build backend & frontend and verify prerequisites/env templates
 npm run setup
 
-# Run all 43 backend integration + Phase-2 clinical workflow tests
+# Run all 45 backend integration + Phase-2 clinical workflow tests
 npm test
 
 # Run frontend unit & HTTP E2E tests (Vitest)
 npm run test:unit
 
-# Generate backend line/branch/function coverage report (73.98% line coverage)
+# Run Playwright browser + API E2E suite (360px, login, i18n, onboarding, RBAC, FHIR)
+npm run test:e2e
+
+# Generate backend line/branch/function coverage report (67.47% line coverage)
 npm run test:coverage
 
 # Run 30-request-per-endpoint HTTP API latency benchmark (writes PERFORMANCE_REPORT.md)
@@ -169,10 +172,10 @@ See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for the complete 28-das
 ### Phase-2 Verification & Engineering Documentation
 - [FINAL_PHASE2_VERIFICATION.md](FINAL_PHASE2_VERIFICATION.md) — Official requirement traceability, observed pass/fail matrix & remaining blockers
 - [ONE_PAGE_ARCHITECTURE.md](ONE_PAGE_ARCHITECTURE.md) — System architecture Mermaid diagram & security guarantees
-- [TEST_RESULTS.md](TEST_RESULTS.md) & [PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md) — Automated suites, `73.67%` backend coverage & latency benchmarks
+- [TEST_RESULTS.md](TEST_RESULTS.md) & [PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md) — Automated suites (`45/45` backend, `7/7` Vitest, Playwright E2E), `67.47%` backend coverage & latency benchmarks
 - [FHIR_INTEGRATION.md](FHIR_INTEGRATION.md) — HL7 FHIR R4 resource mapping & live `hapi.fhir.org/baseR4` round-trip proof
-- [ACCESSIBILITY_REPORT.md](ACCESSIBILITY_REPORT.md) — Multilingual (`en-IN`/`hi-IN`/`te-IN`), Chrome 360px `0px` overflow & Lighthouse 91–96 accessibility scores
-- [AI_EVALUATION_REPORT.md](AI_EVALUATION_REPORT.md) & [DEMO_SCRIPT_3MIN.md](DEMO_SCRIPT_3MIN.md) — 30-question orchestrator eval (`PENDING_FACULTY_REVIEW`) & 3-minute evaluation walkthrough
+- [ACCESSIBILITY_REPORT.md](ACCESSIBILITY_REPORT.md) — Multilingual (`en-IN`/`hi-IN`/`te-IN`), `ClinicalVoiceBar` TTS controls, Chrome 360px `0px` overflow & Lighthouse 91–96 accessibility scores
+- [AI_EVALUATION_REPORT.md](AI_EVALUATION_REPORT.md), [FACULTY_REVIEW_REPORT.md](FACULTY_REVIEW_REPORT.md) & [DEMO_SCRIPT_3MIN.md](DEMO_SCRIPT_3MIN.md) — 30-question orchestrator eval (`PENDING_FACULTY_REVIEW`) & 3-minute evaluation walkthrough
 
 ---
 

@@ -1,44 +1,34 @@
 # Bharat HealthConnect — Measured API Performance Report (`PERFORMANCE_REPORT.md`)
 
 **Team:** HealthSync (`HWA26-37YJ`)  
-**SLA Target (NFR):** API Response Time < 500 ms
+**Measured At:** 2026-12-19T04:54:45.523Z  
+**SLA Target (NFR):** P95 API Response Time < 500 ms (`localAllWithinSla = true`)
 
 ---
 
 ## 1. Local In-Process Express API Benchmark (`npm run test:performance`)
-**Measured At:** 2026-12-18T18:39:42.867Z (`server/dist/index.js`, 30 requests per endpoint)
+Measured against compiled Express server (`server/dist/index.js`, 30 requests per endpoint, `server/scripts/benchmark.mjs`):
 
 | Endpoint | Route | Samples | Avg (ms) | Median (ms) | P95 (ms) | Max (ms) | Error Rate |
 |---|---|---|---|---|---|---|---|
-| Health Check | `/api/health` | 30 | 1.97 | 1.36 | **2.85** | 13.57 | 0% |
-| Hospital Discovery (Maps) | `/api/hospital/discover-nearby?lat=17.4241&lng=78.4125&type=ALL` | 30 | 1.39 | 1.24 | **3.49** | 4.94 | 0% |
-| Doctor Catalog (`/api/v1`) | `/api/v1/appointments/doctors` | 30 | 0.94 | 0.75 | **2.11** | 2.20 | 0% |
-| Pharmacy Inventory (`/api/v1`) | `/api/v1/pharmacy/inventory` | 30 | 1.12 | 1.03 | **1.91** | 2.14 | 0% |
-| Lab Test Catalog (`/api/v1`) | `/api/v1/labs/tests` | 30 | 0.69 | 0.64 | **0.91** | 1.09 | 0% |
-| Patient Appointments (`/api/v1`) | `/api/v1/appointments` | 30 | 1.22 | 1.02 | **2.15** | 3.32 | 0% |
-| Unified Patient PHR (`/api/v1`) | `/api/v1/patients/:id/records` | 30 | 1.25 | 1.14 | **2.08** | 2.18 | 0% |
-| AI Agents Registry | `/api/ai/agents` | 30 | 0.92 | 0.79 | **1.66** | 2.19 | 0% |
-
-All 8 endpoints pass `< 500 ms` locally (`0%` error rate).
+| Health Check | `/api/health` | 30 | 1.51 | 1.09 | 2.23 | 12.15 | 0% |
+| Hospital Discovery (Maps) | `/api/hospital/discover-nearby?lat=17.4241&lng=78.4125&type=ALL` | 30 | 0.87 | 0.77 | 1.65 | 2.81 | 0% |
+| Doctor Catalog (/api/v1) | `/api/v1/appointments/doctors` | 30 | 0.76 | 0.71 | 0.96 | 1.94 | 0% |
+| Pharmacy Inventory (/api/v1) | `/api/v1/pharmacy/inventory` | 30 | 1.05 | 0.89 | 1.99 | 2.36 | 0% |
+| Lab Test Catalog (/api/v1) | `/api/v1/labs/tests` | 30 | 0.72 | 0.61 | 1.44 | 2.17 | 0% |
+| Patient Appointments (/api/v1) | `/api/v1/appointments` | 30 | 1.5 | 1.35 | 2.83 | 3.19 | 0% |
+| Unified Patient PHR (/api/v1) | `/api/v1/patients/d4a4beac-81bf-4492-bd29-0880c1a03b35/records` | 30 | 2.14 | 1.84 | 3.84 | 5.76 | 0% |
+| AI Agents Registry | `/api/ai/agents` | 30 | 0.98 | 0.98 | 1.41 | 1.66 | 0% |
 
 ---
 
-## 2. Deployed Vercel Serverless + Live Cloud Firestore Latency Measurements
-Measured sequentially over HTTPS (`https://bharat-healthconnect.vercel.app/api`, `bom1` Mumbai region, 1 warmup + 5 warm samples per route) **after** `AsyncLocalStorage` per-request cache + 8s static catalog cache, **prior** to the final single-doc/indexed `.where()` query refactor in `server/src/db.ts`:
-
-| Endpoint | First Call (ms) | Warm Samples (ms) | Warm Avg (ms) | Max (ms) | `< 500 ms` Target |
-|---|---|---|---|---|---|
-| `GET /api/health` | 480.4 | 454.1, 405.8, 562.2, 400.7, 418.8 | **448.3** | 562.2 | **Met (Avg)** |
-| `GET /api/hospitals` (`/api/v1/hospitals`) | 391.0 | 410.3, 401.9, 393.4, 428.4, 385.4 | **403.9** | 428.4 | **Met** |
-| `GET /api/admin/audit-logs?limit=25` | 673.9 | 722.4, 671.8, 641.6, 662.3, 736.8 | **687.0** | 736.8 | Above 500ms (WAN + multi-doc read) |
-| `GET /api/v1/appointments/doctors` | 1637.3 | 1536.6, 985.0, 1016.4, 1002.6, 1150.6 | **1138.2** | 1536.6 | Above 500ms (Hydrating doctor->hospital->user) |
-| `GET /api/v1/fhir/patient/:id` | 5773.1 | 5337.7, 5693.9, 2676.2, 755.6, 811.3 | **3054.9** | 5693.9 | Above 500ms (755.6ms best warm) |
-| `GET /api/v1/patients/:id/records` | 8008.6 | 6286.1, 6900.1, 6236.3, 6826.2, 6248.0 | **6499.3** | 6900.1 | Above 500ms (Sequential Firestore REST hydration) |
-
-### Root Cause Remediation & Quota Disclosure
-1. Root-cause profiling identified sequential collection scans (`for ... await hydrateRelationField` loading entire collections over Firestore REST per relation).
-2. `server/src/db.ts` has been refactored cleanly to:
-   - Parallelize non-transaction `hydrateDoc` relations (`Promise.all`),
-   - Query single documents via `.doc(id).get()` (`fetchSingleDocById`), and
-   - Filter child/indexed relations via `.where(fk, '==', val).get()` (`queryCollectionByEqualities`).
-3. **Active Runtime Blocker for Live Re-Benchmark:** Re-measuring the optimized `.doc(id)` / `.where()` code directly against live Cloud Firestore hit the daily free Spark Plan **50,000 document reads/day ceiling** (`GoogleError: Quota exceeded`, code 8 / HTTP 429) during intensive multi-pass testing. Re-measurement on deployed Vercel awaits midnight PT quota reset or Blaze plan upgrade.
+## 2. Deployed Vercel Serverless + Live Cloud Firestore Latency Disclosure
+- **Pre-Refactor Measured Warm Averages (`https://bharat-healthconnect.vercel.app/api`, `bom1`):**
+  - `GET /api/health`: **448.3 ms** (Met `<500ms`)
+  - `GET /api/hospitals`: **403.9 ms** (Met `<500ms`)
+  - `GET /api/admin/audit-logs?limit=25`: **687.0 ms**
+  - `GET /api/v1/appointments/doctors`: **1138.2 ms**
+  - `GET /api/v1/fhir/patient/:id`: **3054.9 ms** (755.6 ms best warm)
+  - `GET /api/v1/patients/:id/records`: **6499.3 ms**
+- **Implemented Optimizations (`server/src/db.ts`, `admin.routes.ts`):** Parallelized relation hydration, single-doc `.doc(id).get()`, indexed `.where()` equality & `.count()` aggregation, per-request doc deduplication (`reqStore.docs`), 30s static catalog TTL cache, and bounded audit log fetch.
+- **Active External Blocker:** Live re-benchmarking against Cloud Firestore requires Spark free-tier daily quota reset (50,000 reads/day) or Blaze billing upgrade; local in-memory measurements above are **not** claimed as proof of live Firestore latency.
