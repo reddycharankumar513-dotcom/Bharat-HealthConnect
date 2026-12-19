@@ -2,7 +2,7 @@ import { Router, Response } from 'express';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import { db, isFirestoreQuotaError } from '../db.js';
+import { db, sendRouteError } from '../db.js';
 import { authenticateToken, AuthenticatedRequest } from '../middleware/auth.js';
 import { getFirebaseAuth, isFirebaseAdminConfigured } from '../services/firebaseAdmin.js';
 import {
@@ -167,27 +167,8 @@ router.post('/login', async (req, res): Promise<void> => {
       }
     });
   } catch (error: any) {
-    console.error('Login error:', error);
-    const isFbMissing = !isFirebaseAdminConfigured() && process.env.VERCEL === '1';
-    const isQuota = isFirestoreQuotaError(error);
-    if (isQuota) {
-      const retryAfter = Number(error?.retryAfterSeconds || 60);
-      res.setHeader('Retry-After', String(retryAfter));
-      res.status(503).json({
-        success: false,
-        code: 'FIRESTORE_QUOTA_EXCEEDED',
-        retryable: true,
-        retryAfterSeconds: retryAfter,
-        message: 'Healthcare database service is temporarily unavailable because Cloud Firestore free-tier daily quota is exhausted. Please retry safely after quota recovery.',
-      });
-      return;
-    }
-    res.status(isFbMissing ? 503 : 500).json({
-      success: false,
-      message: isFbMissing
-        ? 'Firebase Firestore is not configured on Vercel yet. Add FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, and FIREBASE_PRIVATE_KEY in Vercel Environment Variables and redeploy.'
-        : 'Internal server error during login.',
-    });
+    console.error('Login error:', error?.message || error);
+    sendRouteError(res, error, 'Internal server error during login.');
   }
 });
 
@@ -300,24 +281,8 @@ router.post('/firebase-session', async (req, res): Promise<void> => {
       },
     });
   } catch (error: any) {
-    console.error('Firebase session error:', error);
-    const isQuota = isFirestoreQuotaError(error);
-    if (isQuota) {
-      const retryAfter = Number(error?.retryAfterSeconds || 60);
-      res.setHeader('Retry-After', String(retryAfter));
-      res.status(503).json({
-        success: false,
-        code: 'FIRESTORE_QUOTA_EXCEEDED',
-        retryable: true,
-        retryAfterSeconds: retryAfter,
-        message: 'Healthcare database service is temporarily unavailable because Cloud Firestore free-tier daily quota is exhausted. Please retry safely after quota recovery.',
-      });
-      return;
-    }
-    res.status(500).json({
-      success: false,
-      message: 'Failed to establish user session.',
-    });
+    console.error('Firebase session error:', error?.message || error);
+    sendRouteError(res, error, 'Failed to establish user session.');
   }
 });
 
@@ -580,7 +545,7 @@ router.get('/me', authenticateToken, async (req: AuthenticatedRequest, res: Resp
       redirectUrl: getRedirectUrlForRole(user.role)
     });
   } catch (error) {
-    res.status(500).json({ success: false, message: 'Failed to retrieve user profile.' });
+    sendRouteError(res, error, 'Failed to retrieve user profile.');
   }
 });
 
@@ -626,17 +591,7 @@ router.post('/logout', authenticateToken, async (req: AuthenticatedRequest, res:
     });
     res.json({ success: true, message: 'Signed out and session revoked.' });
   } catch (error: any) {
-    if (isFirestoreQuotaError(error)) {
-      res.setHeader('Retry-After', String(error?.retryAfterSeconds || 60));
-      res.status(503).json({
-        success: false,
-        code: 'FIRESTORE_QUOTA_EXCEEDED',
-        retryable: true,
-        message: 'Cloud Firestore quota exhausted while revoking session. Please retry shortly.'
-      });
-      return;
-    }
-    res.status(500).json({ success: false, message: 'Failed to sign out.' });
+    sendRouteError(res, error, 'Failed to sign out.');
   }
 });
 

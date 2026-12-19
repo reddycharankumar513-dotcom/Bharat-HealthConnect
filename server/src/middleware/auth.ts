@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
-import { db, isFirestoreQuotaError } from '../db.js';
+import { db, isFirestoreQuotaError, sendRouteError } from '../db.js';
 import { getPermissionsForRole, hasPermission } from '../config/rbac.js';
 import { getFirebaseAuth } from '../services/firebaseAdmin.js';
 
@@ -176,19 +176,7 @@ export const authenticateToken = async (
 
     next();
   } catch (error: any) {
-    if (isFirestoreQuotaError(error)) {
-      const retryAfter = Number(error?.retryAfterSeconds || 60);
-      res.setHeader('Retry-After', String(retryAfter));
-      res.status(503).json({
-        success: false,
-        code: 'FIRESTORE_QUOTA_EXCEEDED',
-        retryable: true,
-        retryAfterSeconds: retryAfter,
-        message: 'Healthcare database service is temporarily unavailable because Cloud Firestore free-tier daily quota is exhausted. Please retry safely after quota recovery.'
-      });
-      return;
-    }
-    res.status(403).json({ success: false, message: 'Invalid or expired authorization token.' });
+    sendRouteError(res, error, 'Invalid or expired authorization token.', 403);
   }
 };
 

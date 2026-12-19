@@ -10,6 +10,55 @@ interface RequestCacheStore {
   docs: Map<string, Map<string, Record<string, any> | null>>;
   docInFlight: Map<string, Promise<Record<string, any> | null>>;
   queryInFlight: Map<string, Promise<Record<string, any>[]>>;
+  firestoreReads: number;
+  firestoreWrites: number;
+  cacheHits: number;
+  queriesExecuted: number;
+}
+
+const globalDbMetrics = {
+  firestoreReads: 0,
+  firestoreWrites: 0,
+  cacheHits: 0,
+  queriesExecuted: 0,
+};
+
+function recordRead(count = 1): void {
+  globalDbMetrics.firestoreReads += count;
+  globalDbMetrics.queriesExecuted += 1;
+  const store = requestCacheAls.getStore();
+  if (store) {
+    store.firestoreReads += count;
+    store.queriesExecuted += 1;
+  }
+}
+
+function recordWrite(count = 1): void {
+  globalDbMetrics.firestoreWrites += count;
+  const store = requestCacheAls.getStore();
+  if (store) store.firestoreWrites += count;
+}
+
+function recordCacheHit(): void {
+  globalDbMetrics.cacheHits += 1;
+  const store = requestCacheAls.getStore();
+  if (store) store.cacheHits += 1;
+}
+
+export function getDbRequestMetrics() {
+  const store = requestCacheAls.getStore();
+  return store
+    ? {
+        firestoreReads: store.firestoreReads,
+        firestoreWrites: store.firestoreWrites,
+        cacheHits: store.cacheHits,
+        queriesExecuted: store.queriesExecuted,
+      }
+    : { firestoreReads: 0, firestoreWrites: 0, cacheHits: 0, queriesExecuted: 0 };
+}
+
+export function getGlobalDbMetrics() {
+  return { ...globalDbMetrics };
 }
 
 const requestCacheAls = new AsyncLocalStorage<RequestCacheStore>();
@@ -20,6 +69,7 @@ const STATIC_CATALOG_COLLECTIONS = new Set([
   'hospitalBranches',
   'departments',
   'hospitalServices',
+  'doctorProfiles',
   'diagnosticLaboratories',
   'diagnosticTests',
   'pharmacies',
@@ -34,11 +84,11 @@ const catalogTtlCache = new Map<string, { expiresAt: number; docs: Record<string
 
 export class FirestoreQuotaError extends Error {
   statusCode = 503;
-  code = 'FIRESTORE_QUOTA_EXCEEDED';
+  code = 'DATABASE_QUOTA_EXCEEDED';
   retryable = true;
   retryAfterSeconds = 60;
 
-  constructor(message = 'Healthcare database service is temporarily unavailable because Cloud Firestore free-tier daily quota is exhausted. Please retry after quota recovery.') {
+  constructor(message = 'Healthcare database service is temporarily unavailable because Cloud Firestore daily quota is exhausted. Please retry safely after quota recovery.') {
     super(message);
     this.name = 'FirestoreQuotaError';
   }
@@ -46,7 +96,13 @@ export class FirestoreQuotaError extends Error {
 
 export function isFirestoreQuotaError(err: any): boolean {
   if (!err) return false;
-  if (err instanceof FirestoreQuotaError || err?.code === 'FIRESTORE_QUOTA_EXCEEDED') return true;
+  if (
+    err instanceof FirestoreQuotaError ||
+    err?.code === 'DATABASE_QUOTA_EXCEEDED' ||
+    err?.code === 'FIRESTORE_QUOTA_EXCEEDED'
+  ) {
+    return true;
+  }
   const code = err?.code;
   const httpStatus = err?.httpStatusCode ?? err?.status ?? err?.statusCode;
   const msg = String(err?.message || err?.details || '');
@@ -100,31 +156,128 @@ export function runWithRequestCache<T>(fn: () => T): T {
       docs: new Map(),
       docInFlight: new Map(),
       queryInFlight: new Map(),
+      firestoreReads: 0,
+      firestoreWrites: 0,
+      cacheHits: 0,
+      queriesExecuted: 0,
     },
     fn
   );
 }
 
-export function sendRouteError(res: any, err: any, fallbackMessage: string, defaultStatus = 500): void {
+export function buildCentralErrorResponse(
+  err: any,
+  fallbackMessage = 'Internal server error occurred.',
+  defaultStatus = 500
+): { status: number; retryAfter?: number; body: Record<string, any> } {
   if (isFirestoreQuotaError(err)) {
     const retryAfter = Number(err?.retryAfterSeconds || 60);
-    if (typeof res.setHeader === 'function') {
-      res.setHeader('Retry-After', String(retryAfter));
-    }
-    res.status(503).json({
-      success: false,
-      code: 'FIRESTORE_QUOTA_EXCEEDED',
-      retryable: true,
-      retryAfterSeconds: retryAfter,
-      message: 'Healthcare database service is temporarily unavailable because Cloud Firestore free-tier daily quota is exhausted. Please retry safely after quota recovery.',
-    });
-    return;
+    return {
+      status: 503,
+      retryAfter,
+      body: {
+        success: false,
+        code: 'DATABASE_QUOTA_EXCEEDED',
+        retryable: true,
+        retryAfterSeconds: retryAfter,
+        message:
+          'Healthcare database service is temporarily unavailable because Cloud Firestore daily quota is exhausted. Please retry safely after quota recovery.',
+      },
+    };
   }
-  const status = err?.status || err?.statusCode || defaultStatus;
-  res.status(status).json({
-    success: false,
-    message: fallbackMessage,
-  });
+
+  const msg = String(err?.message || '');
+  const code = String(err?.code || '');
+
+  if (msg.startsWith('FIREBASE_NOT_CONFIGURED')) {
+    return {
+      status: 503,
+      body: {
+        success: false,
+        code: 'SERVICE_MISCONFIGURED',
+        message: 'Firebase database environment variables are missing on the server deployment.',
+      },
+    };
+  }
+
+  if (code.startsWith('auth/')) {
+    return {
+      status: 401,
+      body: {
+        success: false,
+        code: 'FIREBASE_AUTH_ERROR',
+        message: 'Firebase authentication verification failed. Please sign in again.',
+      },
+    };
+  }
+
+  if (
+    err?.name === 'JsonWebTokenError' ||
+    err?.name === 'TokenExpiredError' ||
+    err?.name === 'NotBeforeError'
+  ) {
+    return {
+      status: 401,
+      body: {
+        success: false,
+        code: 'INVALID_TOKEN',
+        message: 'Authentication session token is invalid or expired. Please sign in again.',
+      },
+    };
+  }
+
+  if (
+    err?.name === 'AbortError' ||
+    code === 'ETIMEDOUT' ||
+    code === 'ECONNABORTED' ||
+    code === 'DEADLINE_EXCEEDED' ||
+    /timeout|DEADLINE_EXCEEDED/i.test(msg)
+  ) {
+    return {
+      status: 504,
+      body: {
+        success: false,
+        code: 'UPSTREAM_TIMEOUT',
+        retryable: true,
+        message: 'Upstream healthcare service timed out. Please retry shortly.',
+      },
+    };
+  }
+
+  if (err?.name === 'ZodError') {
+    return {
+      status: 400,
+      body: {
+        success: false,
+        code: 'VALIDATION_ERROR',
+        message: 'Request validation failed.',
+        issues: err.issues,
+      },
+    };
+  }
+
+  const status = Number(err?.status || err?.statusCode || defaultStatus);
+  const safeMessage =
+    process.env.NODE_ENV === 'production' && status >= 500
+      ? fallbackMessage
+      : msg || fallbackMessage;
+
+  return {
+    status,
+    body: {
+      success: false,
+      ...(code ? { code } : {}),
+      message: safeMessage,
+    },
+  };
+}
+
+export function sendRouteError(res: any, err: any, fallbackMessage: string, defaultStatus = 500): void {
+  const { status, retryAfter, body } = buildCentralErrorResponse(err, fallbackMessage, defaultStatus);
+  if (retryAfter && typeof res.setHeader === 'function') {
+    res.setHeader('Retry-After', String(retryAfter));
+  }
+  res.status(status).json(body);
 }
 
 function invalidateCollectionCache(colName: string): void {
@@ -206,9 +359,9 @@ function cloneRecord(rec: Record<string, any>): Record<string, any> {
 }
 
 function assertVercelFirebaseConfigured(): void {
-  if (process.env.VERCEL === '1' && !isFirebaseAdminConfigured()) {
+  if ((process.env.VERCEL === '1' || process.env.NODE_ENV === 'production') && !isFirebaseAdminConfigured()) {
     throw new Error(
-      'FIREBASE_NOT_CONFIGURED: Firebase Firestore is not configured on Vercel yet. Add FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, and FIREBASE_PRIVATE_KEY in Vercel Project Environment Variables and redeploy.'
+      'FIREBASE_NOT_CONFIGURED: Firebase Firestore is not configured on this production deployment. Add FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, and FIREBASE_PRIVATE_KEY (or FIRESTORE_EMULATOR_HOST locally).'
     );
   }
 }
@@ -252,18 +405,23 @@ async function loadAllCollectionDocs(
     const reqStore = requestCacheAls.getStore();
     if (reqStore) {
       const cached = reqStore.collections.get(meta.collection);
-      if (cached) return cached;
+      if (cached) {
+        recordCacheHit();
+        return cached;
+      }
       let pending = reqStore.inFlight.get(meta.collection);
       if (!pending) {
         pending = (async () => {
           if (STATIC_CATALOG_COLLECTIONS.has(meta.collection)) {
             const ttlEntry = catalogTtlCache.get(meta.collection);
             if (ttlEntry && ttlEntry.expiresAt > Date.now()) {
+              recordCacheHit();
               reqStore.collections.set(meta.collection, ttlEntry.docs);
               return ttlEntry.docs;
             }
           }
           const snap = await withFirestoreBackoff(() => fsDb.collection(meta.collection).get());
+          recordRead(Math.max(1, snap.docs.length));
           const docs = snap.docs.map((d) => fromFirestoreValue({ id: d.id, ...d.data() }));
           reqStore.collections.set(meta.collection, docs);
           if (STATIC_CATALOG_COLLECTIONS.has(meta.collection)) {
@@ -283,10 +441,12 @@ async function loadAllCollectionDocs(
     if (STATIC_CATALOG_COLLECTIONS.has(meta.collection)) {
       const ttlEntry = catalogTtlCache.get(meta.collection);
       if (ttlEntry && ttlEntry.expiresAt > Date.now()) {
+        recordCacheHit();
         return ttlEntry.docs;
       }
     }
     const snap = await withFirestoreBackoff(() => fsDb.collection(meta.collection).get());
+    recordRead(Math.max(1, snap.docs.length));
     const docs = snap.docs.map((d) => fromFirestoreValue({ id: d.id, ...d.data() }));
     if (STATIC_CATALOG_COLLECTIONS.has(meta.collection)) {
       catalogTtlCache.set(meta.collection, { expiresAt: Date.now() + 30_000, docs });
@@ -319,6 +479,7 @@ async function writeDoc(
   const fsDb = getFirestoreDb();
   if (fsDb) {
     await withFirestoreBackoff(() => fsDb.collection(meta.collection).doc(docId).set(payload));
+    recordWrite(1);
     invalidateCollectionCache(meta.collection);
     return;
   }
@@ -346,6 +507,7 @@ async function deleteDoc(
   const fsDb = getFirestoreDb();
   if (fsDb) {
     await withFirestoreBackoff(() => fsDb.collection(meta.collection).doc(docId).delete());
+    recordWrite(1);
     invalidateCollectionCache(meta.collection);
     return;
   }
@@ -578,6 +740,7 @@ async function queryCollectionByEqualities(
     }
     if (limitN != null) q = q.limit(limitN);
     const snap: any = await withFirestoreBackoff(() => q.get());
+    recordRead(Math.max(1, snap.docs.length));
     const rows = snap.docs.map((d: any) => fromFirestoreValue({ id: d.id, ...d.data() }));
     if (reqStore) {
       let colDocs = reqStore.docs.get(meta.collection);
@@ -635,6 +798,7 @@ async function fetchSingleDocById(
   }
   const exec = (async () => {
     const snap = await withFirestoreBackoff(() => fsDb.collection(meta.collection).doc(docId).get());
+    recordRead(1);
     const doc = snap.exists ? fromFirestoreValue({ id: snap.id, ...snap.data() }) : null;
     if (reqStore) {
       let map = reqStore.docs.get(meta.collection);
@@ -981,6 +1145,7 @@ function createModelDelegate(modelKey: string, txState?: TxOverlayState) {
         const fsDb = getFirestoreDb();
         if (fsDb) {
           const agg = await withFirestoreBackoff(() => fsDb.collection(meta.collection).count().get());
+          recordRead(1);
           return agg.data().count;
         }
         return getMemoryCollection(meta.collection).size;
@@ -998,6 +1163,7 @@ function createModelDelegate(modelKey: string, txState?: TxOverlayState) {
               q = q.where(k, '==', v);
             }
             const agg: any = await withFirestoreBackoff(() => q.count().get());
+            recordRead(1);
             return agg.data().count;
           }
         }

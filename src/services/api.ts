@@ -50,17 +50,43 @@ async function parseResponse<T>(res: Response): Promise<ApiResponse<T>> {
   }
 }
 
+const inFlightGets = new Map<string, Promise<ApiResponse<any>>>();
+
 export const api = {
   get: async <T = any>(endpoint: string): Promise<ApiResponse<T>> => {
-    try {
-      const res = await fetch(`${BASE_URL}${endpoint}`, {
-        method: 'GET',
-        headers: getHeaders(),
-      });
-      return await parseResponse<T>(res);
-    } catch (error: any) {
-      return { success: false, message: error.message || 'Network request failed.' };
+    const token = localStorage.getItem('bhc_auth_token') || '';
+    const cacheKey = `${token.slice(-12)}:${endpoint}`;
+    const existing = inFlightGets.get(cacheKey);
+    if (existing) {
+      return existing as Promise<ApiResponse<T>>;
     }
+    const reqPromise = (async () => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 25_000);
+      try {
+        const res = await fetch(`${BASE_URL}${endpoint}`, {
+          method: 'GET',
+          headers: getHeaders(),
+          signal: controller.signal,
+        });
+        return await parseResponse<T>(res);
+      } catch (error: any) {
+        const isAbort = error?.name === 'AbortError';
+        return {
+          success: false,
+          status: isAbort ? 504 : undefined,
+          retryable: true,
+          message: isAbort
+            ? 'Request timed out while waiting for the healthcare API. Please retry.'
+            : error?.message || 'Network request failed.',
+        };
+      } finally {
+        clearTimeout(timer);
+        inFlightGets.delete(cacheKey);
+      }
+    })();
+    inFlightGets.set(cacheKey, reqPromise);
+    return reqPromise;
   },
 
   post: async <T = any>(endpoint: string, body: any): Promise<ApiResponse<T>> => {

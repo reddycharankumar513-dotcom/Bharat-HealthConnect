@@ -10,6 +10,8 @@ const router = Router();
 router.get('/doctors', async (req, res): Promise<void> => {
   try {
     const { search, specialty, language, maxFee, symptom } = req.query;
+    const page = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(String(req.query.limit || '50'), 10) || 50));
     const doctors = await db.doctorProfile.findMany({
       where: { verified: true },
       include: {
@@ -44,7 +46,10 @@ router.get('/doctors', async (req, res): Promise<void> => {
       return symMatch && qMatch && spMatch && langMatch && feeMatch;
     });
 
-    res.json({ success: true, doctors: filtered });
+    const total = filtered.length;
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const paged = filtered.slice((page - 1) * limit, page * limit);
+    res.json({ success: true, doctors: paged, total, page, totalPages });
   } catch (err) {
     sendRouteError(res, err, 'Failed to load verified doctors.');
   }

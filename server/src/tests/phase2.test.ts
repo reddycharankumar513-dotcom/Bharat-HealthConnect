@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import http from 'node:http';
-import { db, FirestoreQuotaError, isFirestoreQuotaError } from '../db.js';
+import { buildCentralErrorResponse, db, FirestoreQuotaError, isFirestoreQuotaError } from '../db.js';
 import { ensureFirestoreSeeded } from '../seedFirestore.js';
 import { retrieveCuratedGuidelines } from '../ai/ragEngine.js';
 import { createSlidingWindowLimiter, resetRateLimitBuckets } from '../middleware/rateLimiter.js';
@@ -349,6 +349,54 @@ test('Phase-2 Requirements R1, R2, R3, R4 Comprehensive Suite', async (t) => {
       });
       assert.equal(teRed.redFlagTriggered, true);
       assert.ok(teRed.message.content.includes('112'));
+
+      // Verify centralized error classification & firebase-admin/auth CommonJS compatibility
+      const quotaResp = buildCentralErrorResponse(quotaErr);
+      assert.equal(quotaResp.status, 503);
+      assert.equal(quotaResp.body.code, 'DATABASE_QUOTA_EXCEEDED');
+      assert.equal(quotaResp.body.retryable, true);
+
+      const authErrResp = buildCentralErrorResponse({ code: 'auth/id-token-expired', message: 'Expired' });
+      assert.equal(authErrResp.status, 401);
+      assert.equal(authErrResp.body.code, 'FIREBASE_AUTH_ERROR');
+
+      const jwtErrResp = buildCentralErrorResponse({ name: 'JsonWebTokenError', message: 'invalid signature' });
+      assert.equal(jwtErrResp.status, 401);
+      assert.equal(jwtErrResp.body.code, 'INVALID_TOKEN');
+
+      const timeoutResp = buildCentralErrorResponse({ name: 'AbortError', message: 'timeout' });
+      assert.equal(timeoutResp.status, 504);
+      assert.equal(timeoutResp.body.code, 'UPSTREAM_TIMEOUT');
+
+      const misconfigResp = buildCentralErrorResponse(new Error('FIREBASE_NOT_CONFIGURED: missing env'));
+      assert.equal(misconfigResp.status, 503);
+      assert.equal(misconfigResp.body.code, 'SERVICE_MISCONFIGURED');
+
+      // Verify firebase-admin/auth loads cleanly in CommonJS without ERR_REQUIRE_ESM
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const fbAuthMod = require('firebase-admin/auth');
+      assert.equal(typeof fbAuthMod.getAuth, 'function');
+
+      // Verify /api/pharmacy/inventory pagination & /api/auth/me + /api/auth/logout session restoration/revocation
+      const invRes = await fetch(`${baseUrl}/api/pharmacy/inventory?page=1&limit=10`);
+      assert.equal(invRes.status, 200);
+      const invJson: any = await invRes.json();
+      assert.equal(invJson.success, true);
+      assert.ok(Array.isArray(invJson.medicines));
+      assert.equal(invJson.page, 1);
+
+      const meRes = await fetch(`${baseUrl}/api/auth/me`, {
+        headers: { Authorization: `Bearer ${patientAuth.token}` },
+      });
+      assert.equal(meRes.status, 200);
+      const meJson: any = await meRes.json();
+      assert.equal(meJson.user.email, 'patient@bharathealth.in');
+
+      const logoutRes = await fetch(`${baseUrl}/api/auth/logout`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${patientAuth.token}` },
+      });
+      assert.equal(logoutRes.status, 200);
     });
   } finally {
     srv.close();

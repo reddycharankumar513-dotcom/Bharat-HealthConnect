@@ -144,6 +144,7 @@ export function getFirebaseAuth(): Auth | null {
       const { getAuth } = require('firebase-admin/auth') as typeof import('firebase-admin/auth');
       authInstance = getAuth(app);
     } catch (err: any) {
+      initError = `Auth load failed: ${err?.message || 'Unknown Firebase Auth error'}`;
       console.error('[FirebaseAdmin] Auth load failed:', err?.message);
       return null;
     }
@@ -186,9 +187,11 @@ export function getFirebaseMessaging(): Messaging | null {
 export function getFirebaseDiagnostics() {
   const app = ensureFirebaseAdminApp();
   const isEmulator = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
+  const authReady = app ? Boolean(getFirebaseAuth()) : false;
   return {
     provider: 'FIREBASE_FIRESTORE',
     configured: Boolean(app),
+    authReady,
     mode: isEmulator ? 'FIREBASE_EMULATOR_SUITE' : app ? 'CLOUD_FIRESTORE_LIVE' : 'MEMORY_DEV_FALLBACK',
     projectId: process.env.FIREBASE_PROJECT_ID || (isEmulator ? 'bharat-healthconnect-local' : null),
     databaseId: getFirestoreDatabaseId(),

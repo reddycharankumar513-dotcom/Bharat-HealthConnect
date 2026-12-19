@@ -1,29 +1,49 @@
 import { Router, Response } from 'express';
-import { db } from '../db.js';
+import { db, sendRouteError } from '../db.js';
 import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 
 const router = Router();
 
-// GET /api/pharmacy/inventory - Get all inventory with batches and threshold status
+// GET /api/pharmacy/inventory - Paginated inventory with parallel batch/pharmacy join (avoids N+1 Firestore scans)
 router.get('/inventory', async (req, res): Promise<void> => {
   try {
-    const medicines = await db.medicine.findMany({
-      include: {
-        inventories: {
-          include: {
-            pharmacy: true
-          }
-        },
-        batches: {
-          orderBy: { expiryDate: 'asc' }
-        }
-      }
-    });
+    const page = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(String(req.query.limit || '50'), 10) || 50));
 
-    res.json({ success: true, medicines });
+    const [allMedicines, allInventories, allBatches, allPharmacies] = await Promise.all([
+      db.medicine.findMany({ orderBy: { name: 'asc' } }),
+      db.inventory.findMany(),
+      db.medicineBatch.findMany({ orderBy: { expiryDate: 'asc' } }),
+      db.pharmacy.findMany(),
+    ]);
+
+    const pharmacyById = new Map(allPharmacies.map((p: any) => [p.id, p]));
+    const invByMed = new Map<string, any[]>();
+    for (const inv of allInventories) {
+      const enriched = { ...inv, pharmacy: pharmacyById.get(inv.pharmacyId) || null };
+      const list = invByMed.get(inv.medicineId) || [];
+      list.push(enriched);
+      invByMed.set(inv.medicineId, list);
+    }
+
+    const batchByMed = new Map<string, any[]>();
+    for (const b of allBatches) {
+      const list = batchByMed.get(b.medicineId) || [];
+      list.push(b);
+      batchByMed.set(b.medicineId, list);
+    }
+
+    const total = allMedicines.length;
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const paged = allMedicines.slice((page - 1) * limit, page * limit).map((m: any) => ({
+      ...m,
+      inventories: invByMed.get(m.id) || [],
+      batches: batchByMed.get(m.id) || [],
+    }));
+
+    res.json({ success: true, medicines: paged, total, page, totalPages });
   } catch (error) {
-    console.error('Error fetching inventory:', error);
-    res.status(500).json({ success: false, message: 'Failed to fetch inventory.' });
+    sendRouteError(res, error, 'Failed to fetch inventory.');
   }
 });
 
@@ -671,8 +691,7 @@ router.post('/prescriptions/:id/dispense', authenticateToken, requireRole(['PHAR
       ...outcome
     });
   } catch (error: any) {
-    const code = error.statusCode || 400;
-    res.status(code).json({ success: false, message: error.message || 'Failed to dispense prescription.' });
+    sendRouteError(res, error, error.message || 'Failed to dispense prescription.', error.statusCode || 400);
   }
 });
 

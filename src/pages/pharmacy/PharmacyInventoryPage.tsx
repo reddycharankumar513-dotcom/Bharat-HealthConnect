@@ -15,6 +15,7 @@ export const PharmacyInventoryPage: React.FC = () => {
   const { medicines, createPurchaseOrder, showToast, isAuthenticated } = useApp();
   const [liveMeds, setLiveMeds] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
+  const [inventoryError, setInventoryError] = useState<{ message: string; retryable?: boolean } | null>(null);
 
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
@@ -26,10 +27,13 @@ export const PharmacyInventoryPage: React.FC = () => {
   const loadInventory = async () => {
     if (!isAuthenticated) return;
     setLoading(true);
+    setInventoryError(null);
     try {
       const res = await api.get('/pharmacy/inventory');
       if (res.success && Array.isArray(res.medicines)) {
         setLiveMeds(res.medicines);
+      } else if (!res.success && res.message) {
+        setInventoryError({ message: res.message, retryable: Boolean(res.retryable || res.status === 503) });
       }
     } finally {
       setLoading(false);
@@ -98,6 +102,16 @@ export const PharmacyInventoryPage: React.FC = () => {
 
   return (
     <div className="space-y-6 pb-12">
+      {inventoryError && (
+        <div role="alert" className="p-4 rounded-2xl border border-amber-200 bg-amber-50 text-amber-900 flex items-center justify-between gap-3 text-xs">
+          <span>{inventoryError.message}</span>
+          {inventoryError.retryable && (
+            <button type="button" onClick={loadInventory} className="px-3 py-1.5 rounded-xl bg-amber-700 text-white font-bold hover:bg-amber-800 shrink-0">
+              Retry
+            </button>
+          )}
+        </div>
+      )}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">

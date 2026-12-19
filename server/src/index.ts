@@ -32,7 +32,7 @@ import v1Routes from './routes/v1.routes.js';
 import operationsRoutes from './routes/operations.routes.js';
 import { ensureFirestoreSeeded } from './seedFirestore.js';
 import { getFirebaseDiagnostics, isFirebaseAdminConfigured } from './services/firebaseAdmin.js';
-import { isFirestoreQuotaError, runWithRequestCache } from './db.js';
+import { buildCentralErrorResponse, getDbRequestMetrics, getGlobalDbMetrics, runWithRequestCache } from './db.js';
 
 dotenv.config();
 
@@ -72,12 +72,29 @@ app.use(cors({
 }));
 app.use(express.json({ limit: '12mb' }));
 app.use(express.urlencoded({ extended: true }));
-app.use((_req, _res, next) => runWithRequestCache(next));
+app.use((_req, res, next) =>
+  runWithRequestCache(() => {
+    const origJson = res.json.bind(res);
+    res.json = ((body: any) => {
+      const m = getDbRequestMetrics();
+      if (!res.headersSent) {
+        res.setHeader('X-Firestore-Reads', String(m.firestoreReads));
+        res.setHeader('X-Firestore-Cache-Hits', String(m.cacheHits));
+        res.setHeader('X-Firestore-Queries', String(m.queriesExecuted));
+      }
+      return origJson(body);
+    }) as any;
+    next();
+  })
+);
 
-// Auto-initialize Firestore collections with synthetic baseline data if empty
+// Auto-initialize Firestore collections only in local/emulator environments (or explicit AUTO_SEED_ON_BOOT=true)
+// Avoids burning Firestore Spark reads on every Vercel serverless cold start
 app.use(async (req, _res, next) => {
   if (req.path === '/api/health') return next();
-  if (process.env.VERCEL !== '1' || isFirebaseAdminConfigured()) {
+  const shouldAutoSeed =
+    process.env.VERCEL !== '1' || process.env.AUTO_SEED_ON_BOOT === 'true';
+  if (shouldAutoSeed) {
     try {
       await ensureFirestoreSeeded();
     } catch (e) {
@@ -115,6 +132,8 @@ app.get('/api/health', (req, res) => {
     tagline: 'One Nation. One Connected Healthcare Ecosystem.',
     databaseProvider: 'FIREBASE_FIRESTORE',
     firebase: getFirebaseDiagnostics(),
+    dbMetrics: getGlobalDbMetrics(),
+    nodeVersion: process.version,
     version: '3.0.0',
     timestamp: new Date().toISOString()
   });
@@ -156,30 +175,23 @@ app.use('/api/v1/insurance', insuranceRoutes);
 app.use('/api/finance', financeRoutes);
 app.use('/api/v1/finance', financeRoutes);
 
-// Error Handling Middleware (Sanitized in production to prevent stack/path leakage)
-app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
-  if (isFirestoreQuotaError(err)) {
-    const retryAfter = Number(err?.retryAfterSeconds || 60);
-    res.setHeader('Retry-After', String(retryAfter));
-    res.status(503).json({
-      success: false,
-      code: 'FIRESTORE_QUOTA_EXCEEDED',
-      retryable: true,
-      retryAfterSeconds: retryAfter,
-      message: 'Healthcare database service is temporarily unavailable because Cloud Firestore free-tier daily quota is exhausted. Please retry safely after quota recovery.'
-    });
-    return;
+// Centralized Error Handling Middleware (Sanitized in production to prevent stack/path leakage)
+app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  const { status, retryAfter, body } = buildCentralErrorResponse(
+    err,
+    'Internal server error occurred. Please contact support with your request timestamp.'
+  );
+  if (status >= 500 && body.code !== 'DATABASE_QUOTA_EXCEEDED') {
+    console.error('Unhandled server error:', err?.message || err);
   }
-  const status = err.status || err.statusCode || 500;
-  console.error('Unhandled server error:', err);
-  const safeMessage =
-    process.env.NODE_ENV === 'production' && status >= 500
-      ? 'Internal server error occurred. Please contact support with your request timestamp.'
-      : err.message || 'Internal server error occurred.';
-  res.status(status).json({
-    success: false,
-    message: safeMessage
-  });
+  if (retryAfter) {
+    res.setHeader('Retry-After', String(retryAfter));
+  }
+  res.status(status).json(body);
+});
+
+process.on('unhandledRejection', (reason: any) => {
+  console.error('[Server] Unhandled Promise Rejection:', reason?.message || reason);
 });
 
 // Start Server (only if executed directly outside serverless & test harnesses)

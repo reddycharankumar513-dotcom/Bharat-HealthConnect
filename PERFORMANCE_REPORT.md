@@ -1,7 +1,7 @@
 # Bharat HealthConnect — Measured API Performance Report (`PERFORMANCE_REPORT.md`)
 
 **Team:** HealthSync (`HWA26-37YJ`)  
-**Measured At:** 2026-12-19T04:54:45.523Z  
+**Measured At:** 2026-12-19T05:31:38.983Z  
 **SLA Target (NFR):** P95 API Response Time < 500 ms (`localAllWithinSla = true`)
 
 ---
@@ -11,14 +11,14 @@ Measured against compiled Express server (`server/dist/index.js`, 30 requests pe
 
 | Endpoint | Route | Samples | Avg (ms) | Median (ms) | P95 (ms) | Max (ms) | Error Rate |
 |---|---|---|---|---|---|---|---|
-| Health Check | `/api/health` | 30 | 1.51 | 1.09 | 2.23 | 12.15 | 0% |
-| Hospital Discovery (Maps) | `/api/hospital/discover-nearby?lat=17.4241&lng=78.4125&type=ALL` | 30 | 0.87 | 0.77 | 1.65 | 2.81 | 0% |
-| Doctor Catalog (/api/v1) | `/api/v1/appointments/doctors` | 30 | 0.76 | 0.71 | 0.96 | 1.94 | 0% |
-| Pharmacy Inventory (/api/v1) | `/api/v1/pharmacy/inventory` | 30 | 1.05 | 0.89 | 1.99 | 2.36 | 0% |
-| Lab Test Catalog (/api/v1) | `/api/v1/labs/tests` | 30 | 0.72 | 0.61 | 1.44 | 2.17 | 0% |
-| Patient Appointments (/api/v1) | `/api/v1/appointments` | 30 | 1.5 | 1.35 | 2.83 | 3.19 | 0% |
-| Unified Patient PHR (/api/v1) | `/api/v1/patients/d4a4beac-81bf-4492-bd29-0880c1a03b35/records` | 30 | 2.14 | 1.84 | 3.84 | 5.76 | 0% |
-| AI Agents Registry | `/api/ai/agents` | 30 | 0.98 | 0.98 | 1.41 | 1.66 | 0% |
+| Health Check | `/api/health` | 30 | 1.46 | 1.1 | 2.35 | 8.7 | 0% |
+| Hospital Discovery (Maps) | `/api/hospital/discover-nearby?lat=17.4241&lng=78.4125&type=ALL` | 30 | 0.91 | 0.82 | 1.21 | 2.85 | 0% |
+| Doctor Catalog (/api/v1) | `/api/v1/appointments/doctors` | 30 | 0.94 | 0.81 | 1.96 | 2.35 | 0% |
+| Pharmacy Inventory (/api/v1) | `/api/v1/pharmacy/inventory` | 30 | 1.03 | 0.83 | 2.05 | 3.7 | 0% |
+| Lab Test Catalog (/api/v1) | `/api/v1/labs/tests` | 30 | 0.71 | 0.61 | 1 | 2.1 | 0% |
+| Patient Appointments (/api/v1) | `/api/v1/appointments` | 30 | 1.1 | 0.92 | 2.27 | 2.33 | 0% |
+| Unified Patient PHR (/api/v1) | `/api/v1/patients/9b82cb17-2239-43fb-8f06-c6b2c4676927/records` | 30 | 1.22 | 1.04 | 2.1 | 3.15 | 0% |
+| AI Agents Registry | `/api/ai/agents` | 30 | 0.86 | 0.77 | 1.34 | 1.57 | 0% |
 
 ---
 

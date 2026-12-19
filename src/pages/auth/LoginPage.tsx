@@ -115,7 +115,14 @@ export const LoginPage: React.FC = () => {
         showToast(`Welcome back, ${response.user.fullName}!`, 'success');
         navigate(response.redirectUrl || `/${mappedRole}`);
       } else {
-        setRetryableError(Boolean(response.retryable || response.status === 503 || response.code === 'FIRESTORE_QUOTA_EXCEEDED'));
+        setRetryableError(
+          Boolean(
+            response.retryable ||
+              response.status === 503 ||
+              response.code === 'DATABASE_QUOTA_EXCEEDED' ||
+              response.code === 'FIRESTORE_QUOTA_EXCEEDED'
+          )
+        );
         setErrorMessage(response.message || 'Invalid login credentials.');
       }
     } catch (err: any) {
@@ -150,7 +157,14 @@ export const LoginPage: React.FC = () => {
         showToast(`Signed in via Google as ${response.user.fullName}`, 'success');
         navigate(response.redirectUrl || `/${mappedRole}`);
       } else {
-        setRetryableError(Boolean(response.retryable || response.status === 503 || response.code === 'FIRESTORE_QUOTA_EXCEEDED'));
+        setRetryableError(
+          Boolean(
+            response.retryable ||
+              response.status === 503 ||
+              response.code === 'DATABASE_QUOTA_EXCEEDED' ||
+              response.code === 'FIRESTORE_QUOTA_EXCEEDED'
+          )
+        );
         setErrorMessage(response.message || 'Google session verification failed.');
       }
     } catch (err: any) {
