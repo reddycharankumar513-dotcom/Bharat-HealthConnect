@@ -4,10 +4,12 @@ import pharmacyRoutes from './pharmacy.routes.js';
 import labRoutes from './lab.routes.js';
 import recordsRoutes from './records.routes.js';
 import interopRoutes from './interop.routes.js';
+import hospitalRoutes from './hospital.routes.js';
 
 const router = Router();
 
 // Versioned REST surface for Phase-2 R1 & R3 requirements
+router.use('/hospitals', hospitalRoutes);
 router.use('/appointments', appointmentRoutes);
 router.use('/consultations', (req, res, next) => {
   req.url = req.url === '/' ? '/consultations' : `/consultations${req.url}`;

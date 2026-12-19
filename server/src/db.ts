@@ -7,6 +7,9 @@ import { getFirestoreDb, isFirebaseAdminConfigured } from './services/firebaseAd
 interface RequestCacheStore {
   collections: Map<string, Record<string, any>[]>;
   inFlight: Map<string, Promise<Record<string, any>[]>>;
+  docs: Map<string, Map<string, Record<string, any> | null>>;
+  docInFlight: Map<string, Promise<Record<string, any> | null>>;
+  queryInFlight: Map<string, Promise<Record<string, any>[]>>;
 }
 
 const requestCacheAls = new AsyncLocalStorage<RequestCacheStore>();
@@ -90,7 +93,38 @@ async function withFirestoreBackoff<T>(fn: () => Promise<T>, maxRetries = 2): Pr
 }
 
 export function runWithRequestCache<T>(fn: () => T): T {
-  return requestCacheAls.run({ collections: new Map(), inFlight: new Map() }, fn);
+  return requestCacheAls.run(
+    {
+      collections: new Map(),
+      inFlight: new Map(),
+      docs: new Map(),
+      docInFlight: new Map(),
+      queryInFlight: new Map(),
+    },
+    fn
+  );
+}
+
+export function sendRouteError(res: any, err: any, fallbackMessage: string, defaultStatus = 500): void {
+  if (isFirestoreQuotaError(err)) {
+    const retryAfter = Number(err?.retryAfterSeconds || 60);
+    if (typeof res.setHeader === 'function') {
+      res.setHeader('Retry-After', String(retryAfter));
+    }
+    res.status(503).json({
+      success: false,
+      code: 'FIRESTORE_QUOTA_EXCEEDED',
+      retryable: true,
+      retryAfterSeconds: retryAfter,
+      message: 'Healthcare database service is temporarily unavailable because Cloud Firestore free-tier daily quota is exhausted. Please retry safely after quota recovery.',
+    });
+    return;
+  }
+  const status = err?.status || err?.statusCode || defaultStatus;
+  res.status(status).json({
+    success: false,
+    message: fallbackMessage,
+  });
 }
 
 function invalidateCollectionCache(colName: string): void {
@@ -99,6 +133,13 @@ function invalidateCollectionCache(colName: string): void {
   if (store) {
     store.collections.delete(colName);
     store.inFlight.delete(colName);
+    store.docs.delete(colName);
+    for (const k of Array.from(store.docInFlight.keys())) {
+      if (k.startsWith(`${colName}:`)) store.docInFlight.delete(k);
+    }
+    for (const k of Array.from(store.queryInFlight.keys())) {
+      if (k.startsWith(`${colName}:`)) store.queryInFlight.delete(k);
+    }
   }
 }
 
@@ -526,13 +567,39 @@ async function queryCollectionByEqualities(
       return limitN != null ? matched.slice(0, limitN) : matched;
     }
   }
-  let q: any = fsDb.collection(meta.collection);
-  for (const [k, v] of filters) {
-    q = q.where(k, '==', v);
+  const cacheKey = `${meta.collection}:${JSON.stringify(filters)}:${limitN ?? 'all'}`;
+  if (reqStore?.queryInFlight.has(cacheKey)) {
+    return reqStore.queryInFlight.get(cacheKey)!;
   }
-  if (limitN != null) q = q.limit(limitN);
-  const snap = await withFirestoreBackoff(() => q.get());
-  return snap.docs.map((d: any) => fromFirestoreValue({ id: d.id, ...d.data() }));
+  const exec = (async () => {
+    let q: any = fsDb.collection(meta.collection);
+    for (const [k, v] of filters) {
+      q = q.where(k, '==', v);
+    }
+    if (limitN != null) q = q.limit(limitN);
+    const snap: any = await withFirestoreBackoff(() => q.get());
+    const rows = snap.docs.map((d: any) => fromFirestoreValue({ id: d.id, ...d.data() }));
+    if (reqStore) {
+      let colDocs = reqStore.docs.get(meta.collection);
+      if (!colDocs) {
+        colDocs = new Map();
+        reqStore.docs.set(meta.collection, colDocs);
+      }
+      for (const r of rows) {
+        if (r?.id) colDocs.set(String(r.id), r);
+      }
+    }
+    return rows;
+  })();
+  if (reqStore) {
+    reqStore.queryInFlight.set(cacheKey, exec);
+    try {
+      return await exec;
+    } finally {
+      reqStore.queryInFlight.delete(cacheKey);
+    }
+  }
+  return exec;
 }
 
 async function fetchSingleDocById(
@@ -551,13 +618,44 @@ async function fetchSingleDocById(
       return ttlEntry.docs.find((d) => d.id === docId) || null;
     }
   }
+  const colCache = reqStore?.docs.get(meta.collection);
+  if (colCache?.has(docId)) {
+    const hit = colCache.get(docId);
+    return hit ? cloneRecord(hit) : null;
+  }
   const fsDb = getFirestoreDb();
   if (!fsDb) {
     const mem = getMemoryCollection(meta.collection).get(docId);
     return mem ? cloneRecord(mem) : null;
   }
-  const snap = await withFirestoreBackoff(() => fsDb.collection(meta.collection).doc(docId).get());
-  return snap.exists ? fromFirestoreValue({ id: snap.id, ...snap.data() }) : null;
+  const flightKey = `${meta.collection}:${docId}`;
+  if (reqStore?.docInFlight.has(flightKey)) {
+    const hit = await reqStore.docInFlight.get(flightKey)!;
+    return hit ? cloneRecord(hit) : null;
+  }
+  const exec = (async () => {
+    const snap = await withFirestoreBackoff(() => fsDb.collection(meta.collection).doc(docId).get());
+    const doc = snap.exists ? fromFirestoreValue({ id: snap.id, ...snap.data() }) : null;
+    if (reqStore) {
+      let map = reqStore.docs.get(meta.collection);
+      if (!map) {
+        map = new Map();
+        reqStore.docs.set(meta.collection, map);
+      }
+      map.set(docId, doc);
+    }
+    return doc;
+  })();
+  if (reqStore) {
+    reqStore.docInFlight.set(flightKey, exec);
+    try {
+      const res = await exec;
+      return res ? cloneRecord(res) : null;
+    } finally {
+      reqStore.docInFlight.delete(flightKey);
+    }
+  }
+  return exec;
 }
 
 async function hydrateRelationField(
@@ -886,6 +984,23 @@ function createModelDelegate(modelKey: string, txState?: TxOverlayState) {
           return agg.data().count;
         }
         return getMemoryCollection(meta.collection).size;
+      }
+      if (args.where && !txState && typeof args.where === 'object') {
+        const fsDb = getFirestoreDb();
+        if (fsDb) {
+          const entries = Object.entries(args.where);
+          const flatEq = entries.filter(
+            ([k, v]) => k !== 'OR' && k !== 'AND' && k !== 'NOT' && !meta.belongsTo[k] && !meta.hasMany[k] && v !== null && (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean')
+          );
+          if (flatEq.length === entries.length && flatEq.length > 0) {
+            let q: any = fsDb.collection(meta.collection);
+            for (const [k, v] of flatEq) {
+              q = q.where(k, '==', v);
+            }
+            const agg: any = await withFirestoreBackoff(() => q.count().get());
+            return agg.data().count;
+          }
+        }
       }
       const docs = await loadAllCollectionDocs(meta, txState);
       if (!args.where) return docs.length;

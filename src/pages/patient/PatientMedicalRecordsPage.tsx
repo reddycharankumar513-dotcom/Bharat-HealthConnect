@@ -17,8 +17,9 @@ import {
 
 export const PatientMedicalRecordsPage: React.FC = () => {
   const { patientProfile, showToast, language } = useApp();
-  const [activeTab, setActiveTab] = useState<'records' | 'prescriptions' | 'consent' | 'fhir' | 'audit'>('records');
+  const [activeTab, setActiveTab] = useState<'records' | 'appointments' | 'prescriptions' | 'dispensed' | 'consent' | 'fhir' | 'audit'>('records');
   const [phr, setPhr] = useState<any>(null);
+  const [loadError, setLoadError] = useState<{ message: string; retryable?: boolean } | null>(null);
   const [consents, setConsents] = useState<any[]>([]);
   const [doctors, setDoctors] = useState<any[]>([]);
   const [fhirBundleJson, setFhirBundleJson] = useState('');
@@ -37,11 +38,16 @@ export const PatientMedicalRecordsPage: React.FC = () => {
   const [showAddForm, setShowAddForm] = useState(false);
 
   const loadData = async () => {
+    setLoadError(null);
     const [phrRes, conRes] = await Promise.all([
       api.get('/records/phr'),
       api.get('/records/consent')
     ]);
-    if (phrRes.success && phrRes.phr) setPhr(phrRes.phr);
+    if (phrRes.success && phrRes.phr) {
+      setPhr(phrRes.phr);
+    } else if (!phrRes.success && phrRes.message) {
+      setLoadError({ message: phrRes.message, retryable: Boolean(phrRes.retryable || phrRes.status === 503) });
+    }
     if (conRes.success) {
       setConsents(conRes.consents || []);
       setDoctors(conRes.availableDoctors || []);
@@ -163,7 +169,10 @@ export const PatientMedicalRecordsPage: React.FC = () => {
   };
 
   const records = phr?.medicalRecords || [];
+  const appointments = phr?.appointments || [];
+  const consultations = phr?.consultations || [];
   const prescriptions = phr?.prescriptionRecords || [];
+  const dispensedMedicines = phr?.dispensedMedicines || [];
   const reports = phr?.diagnosticReports || [];
   const accessLogs = phr?.recordAccessLogs || [];
   const allergies = phr?.allergies || patientProfile.allergies.join(', ');
@@ -238,11 +247,24 @@ export const PatientMedicalRecordsPage: React.FC = () => {
         </form>
       )}
 
+      {loadError && (
+        <div role="alert" className="p-4 rounded-2xl border border-amber-200 bg-amber-50 text-amber-900 flex items-center justify-between gap-3 text-xs">
+          <span>{loadError.message}</span>
+          {loadError.retryable && (
+            <button type="button" onClick={loadData} className="px-3 py-1.5 rounded-xl bg-amber-700 text-white font-bold hover:bg-amber-800 shrink-0">
+              Retry
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Tabs */}
       <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto">
         {[
-          { id: 'records', label: `Clinical Timeline (${records.length + reports.length})` },
+          { id: 'records', label: `Clinical Timeline (${records.length + reports.length + consultations.length})` },
+          { id: 'appointments', label: `Appointments (${appointments.length})` },
           { id: 'prescriptions', label: `Digital Prescriptions (${prescriptions.length})` },
+          { id: 'dispensed', label: `Dispensed Medicines (${dispensedMedicines.length})` },
           { id: 'consent', label: `Consent Manager (${consents.filter(c => c.status === 'ACTIVE').length} Active)` },
           { id: 'fhir', label: 'HL7 FHIR R4 Exchange' },
           { id: 'audit', label: `Who Accessed My Records (${accessLogs.length})` }
@@ -278,6 +300,29 @@ export const PatientMedicalRecordsPage: React.FC = () => {
                 <p className="font-bold text-slate-900">{rec.summary}</p>
                 {rec.details && <p className="text-slate-600">{rec.details}</p>}
               </div>
+              <div className="flex flex-wrap gap-3 text-[11px] text-slate-400">
+                <span>Source: <strong className="text-slate-600">{rec.recordSource || rec.hospitalName || 'Clinical Locker'}</strong></span>
+                {rec.createdAt && <span>Created: {new Date(rec.createdAt).toLocaleString()}</span>}
+                {rec.updatedAt && <span>Updated: {new Date(rec.updatedAt).toLocaleString()}</span>}
+              </div>
+            </div>
+          ))}
+
+          {consultations.map((con: any) => (
+            <div key={con.id} className="bg-white rounded-3xl border border-slate-200 p-6 shadow-card space-y-2">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-sky-50 text-sky-700 border border-sky-200">CONSULTATION</span>
+                  <h3 className="font-bold text-base text-slate-900 mt-1">{con.diagnosis || con.chiefComplaint || 'OPD Clinical Consultation'}</h3>
+                </div>
+                <span className="text-xs font-medium text-slate-600">{con.recordSource || con.doctor?.user?.fullName || 'Physician'}</span>
+              </div>
+              {con.clinicalNotes && <p className="text-xs text-slate-700 bg-slate-50 p-3 rounded-xl">{con.clinicalNotes}</p>}
+              <div className="flex flex-wrap gap-3 text-[11px] text-slate-400">
+                <span>Source: <strong className="text-slate-600">{con.recordSource || 'OPD Consultation'}</strong></span>
+                {con.createdAt && <span>Created: {new Date(con.createdAt).toLocaleString()}</span>}
+                {con.updatedAt && <span>Updated: {new Date(con.updatedAt).toLocaleString()}</span>}
+              </div>
             </div>
           ))}
 
@@ -288,6 +333,11 @@ export const PatientMedicalRecordsPage: React.FC = () => {
                 <h3 className="font-bold text-base text-slate-900">{rep.testName}</h3>
                 <p className="text-xs text-slate-500">{rep.laboratory?.name} &bull; {rep.reportDate} &bull; {rep.pathologistName}</p>
                 {rep.summaryNotes && <p className="text-xs text-slate-700 bg-slate-50 p-2.5 rounded-xl mt-2">{rep.summaryNotes}</p>}
+                <div className="flex flex-wrap gap-3 text-[11px] text-slate-400 pt-1">
+                  <span>Source: <strong className="text-slate-600">{rep.recordSource || rep.laboratory?.name || 'Verified Lab'}</strong></span>
+                  {rep.createdAt && <span>Created: {new Date(rep.createdAt).toLocaleString()}</span>}
+                  {rep.updatedAt && <span>Updated: {new Date(rep.updatedAt).toLocaleString()}</span>}
+                </div>
               </div>
               <a
                 href={`/api/lab/reports/download/${rep.id}`}
@@ -300,6 +350,57 @@ export const PatientMedicalRecordsPage: React.FC = () => {
               </a>
             </div>
           ))}
+        </div>
+      )}
+
+      {activeTab === 'appointments' && (
+        <div className="space-y-3">
+          {appointments.length === 0 ? (
+            <div className="bg-white rounded-3xl border border-slate-200 p-6 text-xs text-slate-500">No appointments recorded yet.</div>
+          ) : (
+            appointments.map((apt: any) => (
+              <div key={apt.id} className="bg-white rounded-3xl border border-slate-200 p-5 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-teal-700 border border-teal-200">{apt.status}</span>
+                    <span className="text-xs text-slate-500">{apt.date} &bull; {apt.timeSlot}</span>
+                  </div>
+                  <h3 className="text-sm font-bold text-slate-900">{apt.doctor?.user?.fullName || 'Doctor'} — {apt.hospital?.name || apt.recordSource}</h3>
+                  <div className="flex flex-wrap gap-3 text-[11px] text-slate-400">
+                    <span>Source: <strong className="text-slate-600">{apt.recordSource}</strong></span>
+                    {apt.createdAt && <span>Created: {new Date(apt.createdAt).toLocaleString()}</span>}
+                    {apt.updatedAt && <span>Updated: {new Date(apt.updatedAt).toLocaleString()}</span>}
+                  </div>
+                </div>
+                <span className="text-xs font-semibold text-slate-700">{apt.type || 'In-Person'}</span>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {activeTab === 'dispensed' && (
+        <div className="space-y-3">
+          {dispensedMedicines.length === 0 ? (
+            <div className="bg-white rounded-3xl border border-slate-200 p-6 text-xs text-slate-500">No dispensed medicines recorded yet.</div>
+          ) : (
+            dispensedMedicines.map((dm: any) => (
+              <div key={dm.id} className="bg-white rounded-3xl border border-slate-200 p-5 shadow-card space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <span className="font-mono text-xs font-bold text-emerald-700">{dm.referenceNumber}</span>
+                    <h3 className="text-sm font-bold text-slate-900">{(dm.medicines || []).join(', ') || 'Dispensed Medication'}</h3>
+                  </div>
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">{dm.status}</span>
+                </div>
+                <div className="flex flex-wrap gap-3 text-[11px] text-slate-400">
+                  <span>Source: <strong className="text-slate-600">{dm.recordSource || dm.pharmacyName}</strong></span>
+                  {dm.createdAt && <span>Created: {new Date(dm.createdAt).toLocaleString()}</span>}
+                  {dm.updatedAt && <span>Updated: {new Date(dm.updatedAt).toLocaleString()}</span>}
+                </div>
+              </div>
+            ))
+          )}
         </div>
       )}
 

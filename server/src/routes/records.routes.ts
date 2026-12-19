@@ -1,8 +1,78 @@
 import { Router, Response } from 'express';
-import { db } from '../db.js';
+import { db, sendRouteError } from '../db.js';
 import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 
 const router = Router();
+
+function attachProvenanceToPhr(patient: any) {
+  if (!patient) return patient;
+  const appointments = (patient.appointments || []).map((a: any) => ({
+    ...a,
+    recordSource: a.hospital?.name || 'Bharat HealthConnect OPD',
+    createdAt: a.createdAt || a.date,
+    updatedAt: a.updatedAt || a.createdAt || a.date,
+  }));
+  const consultations = (patient.consultations || []).map((c: any) => ({
+    ...c,
+    recordSource: c.doctor?.user?.fullName ? `Dr. ${c.doctor.user.fullName}` : 'OPD Consultation',
+    createdAt: c.createdAt,
+    updatedAt: c.updatedAt || c.createdAt,
+  }));
+  const prescriptionRecords = (patient.prescriptionRecords || []).map((rx: any) => ({
+    ...rx,
+    recordSource: rx.doctor?.user?.fullName || 'Authorized Physician',
+    createdAt: rx.createdAt,
+    updatedAt: rx.updatedAt || rx.createdAt,
+  }));
+  const diagnosticReports = (patient.diagnosticReports || []).map((rep: any) => ({
+    ...rep,
+    recordSource: rep.laboratory?.name || 'Verified Diagnostic Lab',
+    createdAt: rep.createdAt || rep.reportDate,
+    updatedAt: rep.updatedAt || rep.createdAt || rep.reportDate,
+  }));
+  const medicalRecords = (patient.medicalRecords || []).map((rec: any) => ({
+    ...rec,
+    recordSource: rec.hospitalName || rec.doctorName || 'Patient / Clinical Locker',
+    createdAt: rec.createdAt || rec.recordDate,
+    updatedAt: rec.updatedAt || rec.createdAt || rec.recordDate,
+  }));
+  const dispensedMedicines = [
+    ...prescriptionRecords
+      .filter((rx: any) => rx.status === 'DISPENSED')
+      .map((rx: any) => ({
+        id: `rx-disp-${rx.id}`,
+        sourceType: 'PRESCRIPTION_DISPENSE',
+        referenceNumber: rx.prescriptionNumber,
+        medicines: (rx.items || []).map((i: any) => `${i.medicineName} (${i.dosage})`),
+        pharmacyName: rx.dispensedPharmacyName || 'Authorized Network Pharmacy',
+        recordSource: rx.dispensedPharmacyName || 'Authorized Network Pharmacy',
+        status: rx.status,
+        createdAt: rx.dispensedAt || rx.updatedAt || rx.createdAt,
+        updatedAt: rx.updatedAt || rx.dispensedAt || rx.createdAt,
+      })),
+    ...(patient.orders || []).map((ord: any) => ({
+      id: ord.id,
+      sourceType: 'PHARMACY_ORDER',
+      referenceNumber: ord.orderNumber || ord.id,
+      medicines: (ord.items || []).map((i: any) => `${i.medicineName || i.medicine?.name || 'Medicine'} x${i.quantity}`),
+      pharmacyName: ord.pharmacy?.name || 'Network Pharmacy',
+      recordSource: ord.pharmacy?.name || 'Network Pharmacy',
+      status: ord.status,
+      createdAt: ord.createdAt,
+      updatedAt: ord.updatedAt || ord.createdAt,
+    })),
+  ];
+
+  return {
+    ...patient,
+    appointments,
+    consultations,
+    prescriptionRecords,
+    diagnosticReports,
+    medicalRecords,
+    dispensedMedicines,
+  };
+}
 
 // ==========================================
 // 1. PATIENT UNIFIED PERSONAL HEALTH RECORD (PHR)
@@ -14,6 +84,19 @@ router.get('/phr', authenticateToken, async (req: AuthenticatedRequest, res: Res
       include: {
         user: { select: { id: true, fullName: true, email: true, phone: true, abhaId: true, city: true, state: true } },
         medicalRecords: { orderBy: { recordDate: 'desc' } },
+        appointments: {
+          include: {
+            doctor: { include: { user: { select: { fullName: true } } } },
+            hospital: { select: { name: true, city: true } }
+          },
+          orderBy: { date: 'desc' },
+          take: 30
+        },
+        orders: {
+          include: { pharmacy: { select: { name: true } }, items: true },
+          orderBy: { createdAt: 'desc' },
+          take: 30
+        },
         prescriptionRecords: {
           include: {
             doctor: { include: { user: { select: { fullName: true } } } },
@@ -22,7 +105,7 @@ router.get('/phr', authenticateToken, async (req: AuthenticatedRequest, res: Res
           orderBy: { createdAt: 'desc' }
         },
         diagnosticReports: {
-          include: { laboratory: { select: { name: true } } },
+          include: { laboratory: { select: { name: true } }, results: true, versions: true },
           orderBy: { reportDate: 'desc' }
         },
         admissions: {
@@ -42,9 +125,9 @@ router.get('/phr', authenticateToken, async (req: AuthenticatedRequest, res: Res
       return;
     }
 
-    res.json({ success: true, phr: patient });
-  } catch {
-    res.status(500).json({ success: false, message: 'Failed to retrieve Personal Health Record.' });
+    res.json({ success: true, phr: attachProvenanceToPhr(patient) });
+  } catch (err) {
+    sendRouteError(res, err, 'Failed to retrieve Personal Health Record.');
   }
 });
 
@@ -74,8 +157,8 @@ router.post('/phr', authenticateToken, async (req: AuthenticatedRequest, res: Re
       }
     });
     res.status(201).json({ success: true, record });
-  } catch {
-    res.status(500).json({ success: false, message: 'Failed to save medical record.' });
+  } catch (err) {
+    sendRouteError(res, err, 'Failed to save medical record.');
   }
 });
 
@@ -132,8 +215,8 @@ router.get('/patient/:patientId', authenticateToken, requireRole(['DOCTOR'], { a
     });
 
     res.json({ success: true, patient, consentScope: consent.scope });
-  } catch {
-    res.status(500).json({ success: false, message: 'Failed to fetch consented patient record.' });
+  } catch (err) {
+    sendRouteError(res, err, 'Failed to fetch consented patient record.');
   }
 });
 
@@ -166,8 +249,8 @@ router.get('/consent', authenticateToken, async (req: AuthenticatedRequest, res:
     ]);
 
     res.json({ success: true, consents, availableDoctors: doctors });
-  } catch {
-    res.status(500).json({ success: false, message: 'Failed to load consent records.' });
+  } catch (err) {
+    sendRouteError(res, err, 'Failed to load consent records.');
   }
 });
 
@@ -198,8 +281,8 @@ router.post('/consent', authenticateToken, async (req: AuthenticatedRequest, res
     });
 
     res.status(201).json({ success: true, message: 'ABHA health record consent granted.', consent });
-  } catch {
-    res.status(500).json({ success: false, message: 'Failed to grant consent.' });
+  } catch (err) {
+    sendRouteError(res, err, 'Failed to grant consent.');
   }
 });
 
@@ -217,8 +300,8 @@ router.patch('/consent/:id/revoke', authenticateToken, async (req: Authenticated
     });
 
     res.json({ success: true, message: 'Consent revoked immediately.', consent: updated });
-  } catch {
-    res.status(500).json({ success: false, message: 'Failed to revoke consent.' });
+  } catch (err) {
+    sendRouteError(res, err, 'Failed to revoke consent.');
   }
 });
 
@@ -233,6 +316,16 @@ router.get('/patients/:id/records', authenticateToken, async (req: Authenticated
       include: {
         user: { select: { id: true, fullName: true, email: true, phone: true, abhaId: true, city: true, state: true } },
         medicalRecords: { orderBy: { recordDate: 'desc' } },
+        appointments: {
+          include: { doctor: { include: { user: { select: { fullName: true } } } }, hospital: { select: { name: true, city: true } } },
+          orderBy: { date: 'desc' },
+          take: 30
+        },
+        orders: {
+          include: { pharmacy: { select: { name: true } }, items: true },
+          orderBy: { createdAt: 'desc' },
+          take: 30
+        },
         prescriptionRecords: {
           include: { doctor: { include: { user: { select: { fullName: true } } } }, items: true },
           orderBy: { createdAt: 'desc' }
@@ -281,9 +374,9 @@ router.get('/patients/:id/records', authenticateToken, async (req: Authenticated
       });
     }
 
-    res.json({ success: true, patientId: patient.id, records: patient });
-  } catch {
-    res.status(500).json({ success: false, message: 'Failed to retrieve unified patient records.' });
+    res.json({ success: true, patientId: patient.id, records: attachProvenanceToPhr(patient) });
+  } catch (err) {
+    sendRouteError(res, err, 'Failed to retrieve unified patient records.');
   }
 });
 

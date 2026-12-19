@@ -129,6 +129,7 @@ app.use('/api/admin', adminRoutes);
 app.use('/api/supplier', supplierRoutes);
 app.use('/api/beds', bedRoutes);
 app.use('/api/hospital', hospitalRoutes);
+app.use('/api/hospitals', hospitalRoutes);
 app.use('/api/queues', queueRoutes);
 app.use('/api/appointments', appointmentRoutes);
 app.use('/api/records', recordsRoutes);

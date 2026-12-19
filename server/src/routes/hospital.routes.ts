@@ -1,5 +1,5 @@
 import { Router, Response } from 'express';
-import { db } from '../db.js';
+import { db, sendRouteError } from '../db.js';
 import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 import { discoverNearbyFacilities } from '../services/mapsService.js';
 
@@ -15,7 +15,7 @@ const resolveHospitalScope = (req: AuthenticatedRequest): string => {
 // ==========================================
 // 1. PUBLIC HOSPITAL DISCOVERY & OVERVIEW
 // ==========================================
-router.get('/directory', async (req, res): Promise<void> => {
+const handleHospitalDirectory = async (req: any, res: any): Promise<void> => {
   try {
     const { city, search, emergencyOnly, ayushmanOnly } = req.query;
     const where: any = { verificationStatus: 'VERIFIED' };
@@ -42,9 +42,12 @@ router.get('/directory', async (req, res): Promise<void> => {
 
     res.json({ success: true, hospitals });
   } catch (error) {
-    res.status(500).json({ success: false, message: 'Failed to load hospital directory.' });
+    sendRouteError(res, error, 'Failed to load hospital directory.');
   }
-});
+};
+
+router.get('/', handleHospitalDirectory);
+router.get('/directory', handleHospitalDirectory);
 
 // Unified Google Maps & Firestore nearby discovery across hospitals, pharmacies, diagnostic labs, and blood banks
 router.get('/discover-nearby', async (req, res): Promise<void> => {
@@ -57,7 +60,7 @@ router.get('/discover-nearby', async (req, res): Promise<void> => {
     const result = await discoverNearbyFacilities({ lat, lng, type, city, limit });
     res.json({ success: true, ...result });
   } catch (error) {
-    res.status(500).json({ success: false, message: 'Failed to discover nearby healthcare facilities.' });
+    sendRouteError(res, error, 'Failed to discover nearby healthcare facilities.');
   }
 });
 

@@ -1,5 +1,5 @@
 import { Router, Response } from 'express';
-import { db } from '../db.js';
+import { db, sendRouteError } from '../db.js';
 import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 
 const router = Router();
@@ -45,8 +45,8 @@ router.get('/doctors', async (req, res): Promise<void> => {
     });
 
     res.json({ success: true, doctors: filtered });
-  } catch {
-    res.status(500).json({ success: false, message: 'Failed to load verified doctors.' });
+  } catch (err) {
+    sendRouteError(res, err, 'Failed to load verified doctors.');
   }
 });
 
@@ -62,8 +62,8 @@ router.get('/doctors/me', authenticateToken, requireRole(['DOCTOR']), async (req
       return;
     }
     res.json({ success: true, doctor });
-  } catch {
-    res.status(500).json({ success: false, message: 'Failed to load doctor profile.' });
+  } catch (err) {
+    sendRouteError(res, err, 'Failed to load doctor profile.');
   }
 });
 
@@ -79,8 +79,8 @@ router.patch('/doctors/availability', authenticateToken, requireRole(['DOCTOR'])
       }
     });
     res.json({ success: true, message: 'Doctor OPD schedule updated.', doctor });
-  } catch {
-    res.status(500).json({ success: false, message: 'Failed to update schedule.' });
+  } catch (err) {
+    sendRouteError(res, err, 'Failed to update schedule.');
   }
 });
 
@@ -121,8 +121,8 @@ router.get('/', authenticateToken, async (req: AuthenticatedRequest, res: Respon
     });
 
     res.json({ success: true, appointments });
-  } catch {
-    res.status(500).json({ success: false, message: 'Failed to retrieve appointments.' });
+  } catch (err) {
+    sendRouteError(res, err, 'Failed to retrieve appointments.');
   }
 });
 
@@ -244,7 +244,7 @@ router.post('/', authenticateToken, async (req: AuthenticatedRequest, res: Respo
       res.status(409).json({ success: false, message: 'Selected slot was just booked by another patient.' });
       return;
     }
-    res.status(500).json({ success: false, message: error.message || 'Failed to book appointment.' });
+    sendRouteError(res, error, error.message || 'Failed to book appointment.');
   }
 });
 
@@ -579,7 +579,7 @@ router.post('/consultations', authenticateToken, requireRole(['DOCTOR'], { allow
 
     res.status(201).json({ success: true, ...outcome });
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message || 'Failed to record consultation.' });
+    sendRouteError(res, error, error.message || 'Failed to record consultation.');
   }
 });
 
@@ -606,8 +606,8 @@ router.get('/prescriptions', authenticateToken, async (req: AuthenticatedRequest
       take: 50
     });
     res.json({ success: true, prescriptions });
-  } catch {
-    res.status(500).json({ success: false, message: 'Failed to retrieve prescriptions.' });
+  } catch (err) {
+    sendRouteError(res, err, 'Failed to retrieve prescriptions.');
   }
 });
 
