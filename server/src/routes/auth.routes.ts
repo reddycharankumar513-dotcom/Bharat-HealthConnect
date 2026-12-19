@@ -5,6 +5,7 @@ import jwt from 'jsonwebtoken';
 import { db, sendRouteError } from '../db.js';
 import { authenticateToken, AuthenticatedRequest } from '../middleware/auth.js';
 import { getFirebaseAuth, isFirebaseAdminConfigured } from '../services/firebaseAdmin.js';
+import { generateUniqueId } from '../services/uniqueIdService.js';
 import {
   getPermissionsForRole,
   getRedirectUrlForRole,
@@ -212,6 +213,7 @@ router.post('/firebase-session', async (req, res): Promise<void> => {
         res.status(400).json({ success: false, message: 'Verified email is required to provision user profile.' });
         return;
       }
+      const patientCode = await generateUniqueId('PATIENT');
       user = await db.user.create({
         data: {
           id: decoded.uid,
@@ -224,6 +226,7 @@ router.post('/firebase-session', async (req, res): Promise<void> => {
           abhaId: `ABHA-${Math.floor(1000 + Math.random() * 9000)}-${Math.floor(1000 + Math.random() * 9000)}`,
           patientProfile: {
             create: {
+              patientCode,
               preferredLanguage: 'en',
             },
           },
@@ -435,6 +438,7 @@ router.post('/register', async (req, res): Promise<void> => {
     }
 
     // Patient Registration (Always forced to role PATIENT, immediately active)
+    const patientCode = await generateUniqueId('PATIENT');
     const newUser = await db.user.create({
       data: {
         ...(firebaseUid ? { id: firebaseUid } : {}),
@@ -449,6 +453,7 @@ router.post('/register', async (req, res): Promise<void> => {
         abhaId: `ABHA-${Math.floor(1000 + Math.random() * 9000)}-${Math.floor(1000 + Math.random() * 9000)}`,
         patientProfile: {
           create: {
+            patientCode,
             address: address || '',
             preferredLanguage: 'en'
           }

@@ -90,7 +90,12 @@ function buildFhirR4Bundle(patient: any) {
             use: 'official',
             system: 'https://healthid.abdm.gov.in',
             value: patient.user.abhaId || 'UNLINKED'
-          }
+          },
+          ...(patient.patientCode ? [{
+            use: 'usual',
+            system: 'https://bharathealthconnect.in/id/patient',
+            value: patient.patientCode
+          }] : [])
         ],
         name: [{ use: 'official', text: patient.user.fullName }],
         gender: (patient.gender || 'unknown').toLowerCase(),
@@ -121,6 +126,11 @@ function buildFhirR4Bundle(patient: any) {
       resource: {
         resourceType: 'Encounter',
         id: con.id,
+        identifier: con.consultationNumber ? [{
+          use: 'official',
+          system: 'https://bharathealthconnect.in/id/consultation',
+          value: con.consultationNumber
+        }] : undefined,
         status: 'finished',
         class: { system: 'http://terminology.hl7.org/CodeSystem/v3-ActCode', code: 'AMB', display: 'ambulatory' },
         subject: { reference: `Patient/${patient.id}` },
@@ -139,7 +149,12 @@ function buildFhirR4Bundle(patient: any) {
       resource: {
         resourceType: 'MedicationRequest',
         id: rx.id,
-        status: rx.status === 'DISPENSED' ? 'completed' : 'active',
+        identifier: rx.prescriptionNumber ? [{
+          use: 'official',
+          system: 'https://bharathealthconnect.in/id/prescription',
+          value: rx.prescriptionNumber
+        }] : undefined,
+        status: ['DISPENSED', 'FULLY_DISPENSED'].includes(rx.status) ? 'completed' : rx.status === 'CANCELLED' ? 'cancelled' : 'active',
         intent: 'order',
         subject: { reference: `Patient/${patient.id}` },
         requester: rx.doctor?.user?.fullName ? { display: rx.doctor.user.fullName } : undefined,
@@ -165,6 +180,11 @@ function buildFhirR4Bundle(patient: any) {
         resource: {
           resourceType: 'Observation',
           id: obsId,
+          identifier: [{
+            use: 'official',
+            system: 'https://bharathealthconnect.in/id/observation',
+            value: `${rep.reportNumber || rep.id}-${r.id}`
+          }],
           status: 'final',
           category: [{ coding: [{ system: 'http://terminology.hl7.org/CodeSystem/observation-category', code: 'laboratory' }] }],
           code: { text: r.parameterName },
@@ -207,6 +227,11 @@ function buildFhirR4Bundle(patient: any) {
       resource: {
         resourceType: 'DiagnosticReport',
         id: rep.id,
+        identifier: rep.reportNumber ? [{
+          use: 'official',
+          system: 'https://bharathealthconnect.in/id/diagnostic-report',
+          value: rep.reportNumber
+        }] : undefined,
         status: rep.status === 'REVISED' ? 'amended' : 'final',
         code: { text: rep.testName },
         subject: { reference: `Patient/${patient.id}` },

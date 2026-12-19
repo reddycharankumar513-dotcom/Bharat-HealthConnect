@@ -14,6 +14,7 @@ import {
 import { getSearchTelemetrySanitized, testSearchConnection } from '../ai/medicalSearch.js';
 import { getMapsTelemetrySanitized, testMapsConnection } from '../services/mapsService.js';
 import { getFirebaseDiagnostics, getFirestoreDb } from '../services/firebaseAdmin.js';
+import { backfillMissingReferenceNumbers } from '../services/uniqueIdService.js';
 
 const router = Router();
 
@@ -628,6 +629,26 @@ router.get('/phase2-verification', authenticateToken, requireRole(['CENTRAL_ADMI
     });
   } catch (err: any) {
     res.status(500).json({ success: false, message: err?.message || 'Failed to load Phase-2 verification report.' });
+  }
+});
+
+// POST /api/admin/backfill-ids - Central Admin trigger for idempotent BHC reference number backfill
+router.post('/backfill-ids', authenticateToken, requireRole(['CENTRAL_ADMIN']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const summary = await backfillMissingReferenceNumbers();
+    await db.auditLog.create({
+      data: {
+        userId: req.user!.id,
+        userRole: req.user!.role,
+        action: 'BACKFILL_UNIQUE_IDS',
+        resource: 'SequenceCounter',
+        resourceId: 'all',
+        details: JSON.stringify(summary),
+      },
+    });
+    res.json({ success: true, message: 'Unique BHC reference number backfill completed safely.', summary });
+  } catch (error) {
+    sendRouteError(res, error, 'Failed to backfill unique reference numbers.');
   }
 });
 

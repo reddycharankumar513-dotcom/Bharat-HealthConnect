@@ -135,6 +135,7 @@ async function main() {
       '/hospitals',
       '/doctors',
       '/emergency',
+      '/verify',
       '/patient',
       '/patient/appointments',
       '/patient/records',

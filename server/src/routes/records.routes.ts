@@ -24,12 +24,17 @@ function attachProvenanceToPhr(patient: any) {
     createdAt: rx.createdAt,
     updatedAt: rx.updatedAt || rx.createdAt,
   }));
-  const diagnosticReports = (patient.diagnosticReports || []).map((rep: any) => ({
-    ...rep,
-    recordSource: rep.laboratory?.name || 'Verified Diagnostic Lab',
-    createdAt: rep.createdAt || rep.reportDate,
-    updatedAt: rep.updatedAt || rep.createdAt || rep.reportDate,
-  }));
+  const diagnosticReports = (patient.diagnosticReports || [])
+    .filter((rep: any) => {
+      const st = String(rep.status || '').toUpperCase();
+      return !st || ['AVAILABLE', 'PUBLISHED', 'REVISED', 'VERIFIED'].includes(st);
+    })
+    .map((rep: any) => ({
+      ...rep,
+      recordSource: rep.laboratory?.name || 'Verified Diagnostic Lab',
+      createdAt: rep.createdAt || rep.reportDate,
+      updatedAt: rep.updatedAt || rep.createdAt || rep.reportDate,
+    }));
   const medicalRecords = (patient.medicalRecords || []).map((rec: any) => ({
     ...rec,
     recordSource: rec.hospitalName || rec.doctorName || 'Patient / Clinical Locker',
@@ -38,11 +43,12 @@ function attachProvenanceToPhr(patient: any) {
   }));
   const dispensedMedicines = [
     ...prescriptionRecords
-      .filter((rx: any) => rx.status === 'DISPENSED')
+      .filter((rx: any) => ['DISPENSED', 'PARTIALLY_DISPENSED', 'FULLY_DISPENSED'].includes(rx.status))
       .map((rx: any) => ({
         id: `rx-disp-${rx.id}`,
         sourceType: 'PRESCRIPTION_DISPENSE',
         referenceNumber: rx.prescriptionNumber,
+        dispenseNumber: rx.dispenseNumber || null,
         medicines: (rx.items || []).map((i: any) => `${i.medicineName} (${i.dosage})`),
         pharmacyName: rx.dispensedPharmacyName || 'Authorized Network Pharmacy',
         recordSource: rx.dispensedPharmacyName || 'Authorized Network Pharmacy',
@@ -100,7 +106,8 @@ router.get('/phr', authenticateToken, async (req: AuthenticatedRequest, res: Res
         prescriptionRecords: {
           include: {
             doctor: { include: { user: { select: { fullName: true } } } },
-            items: true
+            items: true,
+            dispensings: true
           },
           orderBy: { createdAt: 'desc' }
         },
@@ -327,7 +334,7 @@ router.get('/patients/:id/records', authenticateToken, async (req: Authenticated
           take: 30
         },
         prescriptionRecords: {
-          include: { doctor: { include: { user: { select: { fullName: true } } } }, items: true },
+          include: { doctor: { include: { user: { select: { fullName: true } } } }, items: true, dispensings: true },
           orderBy: { createdAt: 'desc' }
         },
         diagnosticReports: {
@@ -377,6 +384,172 @@ router.get('/patients/:id/records', authenticateToken, async (req: Authenticated
     res.json({ success: true, patientId: patient.id, records: attachProvenanceToPhr(patient) });
   } catch (err) {
     sendRouteError(res, err, 'Failed to retrieve unified patient records.');
+  }
+});
+
+// ==========================================
+// 5. QR CODE VERIFICATION ENDPOINT (/api/v1/records/verify/:token)
+// ==========================================
+router.get('/verify/:token', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const rawToken = decodeURIComponent(String(req.params.token || '').trim());
+    if (!rawToken) {
+      res.status(400).json({ success: false, message: 'Verification token or record reference ID is required.' });
+      return;
+    }
+
+    const rx = await db.prescription.findFirst({
+      where: {
+        OR: [{ verificationToken: rawToken }, { prescriptionNumber: rawToken }, { id: rawToken }],
+      },
+      include: {
+        patient: { include: { user: { select: { id: true, fullName: true, abhaId: true } } } },
+        doctor: { include: { user: { select: { id: true, fullName: true } }, hospital: true } },
+        hospital: true,
+        consultation: true,
+        items: true,
+        dispensings: true,
+      },
+    });
+
+    if (rx) {
+      const isPatientOwner = rx.patient?.userId === req.user!.id;
+      const isIssuingDoctor = rx.doctor?.userId === req.user!.id;
+      const isAdmin = req.user!.role === 'CENTRAL_ADMIN';
+      const isPharmacist = ['PHARMACIST', 'PHARMACY_ADMIN'].includes(req.user!.role);
+      const isClinicalStaff = ['DOCTOR', 'NURSE', 'HOSPITAL_ADMIN'].includes(req.user!.role);
+
+      let hasConsent = false;
+      if (isClinicalStaff && !isIssuingDoctor) {
+        const c = await db.consentRecord.findFirst({
+          where: { patientId: rx.patient.userId, doctorId: req.user!.id, status: 'ACTIVE' },
+        });
+        hasConsent = Boolean(c);
+      }
+
+      if (!isPatientOwner && !isIssuingDoctor && !isAdmin && !isPharmacist && !hasConsent) {
+        res.status(403).json({
+          success: false,
+          message: 'Forbidden: You are not authorized to inspect this verified clinical record.',
+        });
+        return;
+      }
+
+      await db.auditLog.create({
+        data: {
+          userId: req.user!.id,
+          userRole: req.user!.role,
+          action: 'RECORD_QR_VERIFY',
+          resource: 'Prescription',
+          resourceId: rx.id,
+          details: JSON.stringify({ prescriptionNumber: rx.prescriptionNumber, verificationToken: rawToken }),
+        },
+      });
+
+      res.json({
+        success: true,
+        recordType: 'PRESCRIPTION',
+        verified: rx.status !== 'CANCELLED',
+        revoked: rx.status === 'CANCELLED',
+        metadata: {
+          referenceNumber: rx.prescriptionNumber,
+          recordId: rx.id,
+          issuingOrganization: rx.hospital?.name || rx.doctor?.hospital?.name || 'Bharat HealthConnect Authorized Clinic',
+          issuedAt: rx.createdAt,
+          verificationStatus: rx.status === 'CANCELLED' ? 'REVOKED' : rx.status === 'EXPIRED' ? 'EXPIRED' : 'VERIFIED_AUTHENTIC',
+          recordVersion: rx.recordVersion || 1,
+          status: rx.status,
+          revocationStatus: rx.status === 'CANCELLED' ? 'CANCELLED' : 'ACTIVE',
+          checksum: rx.checksum || null,
+        },
+        clinicalRecord: rx,
+      });
+      return;
+    }
+
+    const report = await db.diagnosticReport.findFirst({
+      where: {
+        OR: [{ verificationToken: rawToken }, { reportNumber: rawToken }, { id: rawToken }],
+      },
+      include: {
+        patient: { include: { user: { select: { id: true, fullName: true, abhaId: true } } } },
+        laboratory: true,
+        results: true,
+        versions: true,
+        booking: true,
+      },
+    });
+
+    if (report) {
+      const isPatientOwner = report.patient?.userId === req.user!.id;
+      const isIssuingLab = ['LAB_ADMIN', 'LAB_STAFF'].includes(req.user!.role) && (!req.user!.laboratoryId || req.user!.laboratoryId === report.laboratoryId);
+      const isAdmin = req.user!.role === 'CENTRAL_ADMIN';
+      const isClinicalStaff = ['DOCTOR', 'NURSE', 'HOSPITAL_ADMIN'].includes(req.user!.role);
+
+      let hasConsent = false;
+      if (isClinicalStaff) {
+        const c = await db.consentRecord.findFirst({
+          where: { patientId: report.patient.userId, doctorId: req.user!.id, status: 'ACTIVE' },
+        });
+        hasConsent = Boolean(c);
+      }
+
+      if (!isPatientOwner && !isIssuingLab && !isAdmin && !hasConsent) {
+        res.status(403).json({
+          success: false,
+          message: 'Forbidden: Patient consent or laboratory authorization required to view this diagnostic report.',
+        });
+        return;
+      }
+
+      if (isPatientOwner && !['AVAILABLE', 'PUBLISHED', 'REVISED', 'VERIFIED'].includes(String(report.status || '').toUpperCase())) {
+        res.status(403).json({
+          success: false,
+          message: 'This diagnostic report has not yet been verified and published to the patient.',
+        });
+        return;
+      }
+
+      await db.auditLog.create({
+        data: {
+          userId: req.user!.id,
+          userRole: req.user!.role,
+          action: 'RECORD_QR_VERIFY',
+          resource: 'DiagnosticReport',
+          resourceId: report.id,
+          details: JSON.stringify({ reportNumber: report.reportNumber, verificationToken: rawToken }),
+        },
+      });
+
+      res.json({
+        success: true,
+        recordType: 'DIAGNOSTIC_REPORT',
+        verified: ['VERIFIED', 'PUBLISHED', 'AVAILABLE', 'REVISED'].includes(String(report.status || '').toUpperCase()),
+        revoked: String(report.status || '').toUpperCase() === 'CANCELLED',
+        metadata: {
+          referenceNumber: report.reportNumber || report.id,
+          recordId: report.id,
+          issuingOrganization: report.laboratory?.name || 'Bharat HealthConnect Diagnostic Lab',
+          issuedAt: report.publishedAt || report.createdAt,
+          verificationStatus:
+            String(report.status || '').toUpperCase() === 'CANCELLED'
+              ? 'REVOKED'
+              : ['VERIFIED', 'PUBLISHED', 'AVAILABLE', 'REVISED'].includes(String(report.status || '').toUpperCase())
+                ? 'VERIFIED_AUTHENTIC'
+                : 'PENDING_VERIFICATION',
+          recordVersion: report.recordVersion || report.version || 1,
+          status: report.status,
+          revocationStatus: String(report.status || '').toUpperCase() === 'CANCELLED' ? 'CANCELLED' : 'ACTIVE',
+          checksum: report.checksum || null,
+        },
+        clinicalRecord: report,
+      });
+      return;
+    }
+
+    res.status(404).json({ success: false, message: 'No prescription or diagnostic report matched this QR verification token.' });
+  } catch (err) {
+    sendRouteError(res, err, 'Failed to verify record QR token.');
   }
 });
 

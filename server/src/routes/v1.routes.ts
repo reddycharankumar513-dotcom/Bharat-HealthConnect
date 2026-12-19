@@ -16,6 +16,11 @@ router.use('/consultations', (req, res, next) => {
   appointmentRoutes(req, res, next);
 });
 router.use('/prescriptions', (req, res, next) => {
+  if (req.method === 'POST' && /^\/[^/]+\/dispense$/.test(req.url)) {
+    req.url = `/prescriptions${req.url}`;
+    pharmacyRoutes(req, res, next);
+    return;
+  }
   req.url = req.url === '/' ? '/prescriptions' : `/prescriptions${req.url}`;
   appointmentRoutes(req, res, next);
 });

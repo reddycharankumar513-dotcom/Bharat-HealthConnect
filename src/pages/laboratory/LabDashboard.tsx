@@ -8,6 +8,7 @@ import { StatusBadge } from '../../components/common/StatusBadge';
 import { LabReportApprovalModal } from './LabReportApprovalModal';
 import { UploadReportModal } from '../../components/laboratory/UploadReportModal';
 import { Modal } from '../../components/common/Modal';
+import { PdfViewerModal } from '../../components/common/PdfViewerModal';
 import { DiagnosticBooking } from '../../types';
 import {
   FlaskConical,
@@ -22,6 +23,8 @@ import {
   FileCheck2,
   ListPlus,
   RefreshCw,
+  Eye,
+  Edit3
 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 
@@ -33,10 +36,57 @@ export const LabDashboard: React.FC = () => {
   const [approvalModalBooking, setApprovalModalBooking] = useState<DiagnosticBooking | null>(null);
   const [uploadModalBooking, setUploadModalBooking] = useState<DiagnosticBooking | null>(null);
   const [analyteBooking, setAnalyteBooking] = useState<any | null>(null);
+  const [viewingReport, setViewingReport] = useState<any | null>(null);
+  const [correctingReport, setCorrectingReport] = useState<any | null>(null);
+  const [correctionReason, setCorrectionReason] = useState('');
+  const [correctionNotes, setCorrectionNotes] = useState('');
   const [analyteRows, setAnalyteRows] = useState([
     { parameterName: 'Hemoglobin', observedValue: '14.1', unit: 'g/dL', referenceRange: '13.0 - 17.0', flag: 'NORMAL' },
     { parameterName: 'Total WBC Count', observedValue: '7200', unit: '/mcL', referenceRange: '4000 - 11000', flag: 'NORMAL' },
   ]);
+
+  const handleTransitionSample = async (bookingId: string, nextStatus: string) => {
+    const res = await api.patch(`/lab/bookings/${bookingId}/sample-status`, { status: nextStatus });
+    if (res.success) {
+      showToast(`Sample stage updated to ${nextStatus} (${res.booking?.sampleId || ''})`, 'success');
+      loadBookings();
+    } else {
+      showToast(res.message || 'Failed to update sample lifecycle stage', 'error');
+    }
+  };
+
+  const handleVerifyAndPublishReport = async (reportId: string) => {
+    const vRes = await api.post(`/v1/labs/reports/${reportId}/verify`, {});
+    if (!vRes.success) {
+      showToast(vRes.message || 'Verification failed', 'error');
+      return;
+    }
+    const pRes = await api.post(`/v1/labs/reports/${reportId}/publish`, {});
+    if (pRes.success) {
+      showToast(`Report ${pRes.report?.reportNumber || reportId} verified & published!`, 'success');
+      loadBookings();
+    } else {
+      showToast(pRes.message || 'Publish failed', 'error');
+    }
+  };
+
+  const handleSubmitCorrection = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!correctingReport?.id || !correctionReason.trim()) return;
+    const res = await api.post(`/lab/reports/${correctingReport.id}/correct`, {
+      correctionReason: correctionReason.trim(),
+      summaryNotes: correctionNotes.trim() || correctingReport.summaryNotes,
+    });
+    if (res.success) {
+      showToast(`Revised report published as ${res.report?.reportNumber || ''} v${res.newVersion}`, 'success');
+      setCorrectingReport(null);
+      setCorrectionReason('');
+      setCorrectionNotes('');
+      loadBookings();
+    } else {
+      showToast(res.message || 'Correction failed', 'error');
+    }
+  };
 
   const loadBookings = async () => {
     if (!isAuthenticated) return;
@@ -69,8 +119,10 @@ export const LabDashboard: React.FC = () => {
           scheduledDate: b.scheduledDate,
           scheduledTime: b.scheduledTime,
           status: b.status,
+          sampleId: b.sampleId || null,
           sampleBarcode: b.sampleBarcode,
           technicianName: b.technicianName,
+          report: b.report || null,
           priceINR: b.test?.priceINR || 0,
           isDemo: false,
         }))
@@ -115,7 +167,7 @@ export const LabDashboard: React.FC = () => {
       title: 'Test Requested',
       accent: 'border-t-[#2563EB]',
       badge: 'bg-blue-50 text-[#2563EB]',
-      items: normalizedBookings.filter((b) => ['BOOKED', 'Order Placed'].includes(b.status)),
+      items: normalizedBookings.filter((b) => ['REQUESTED', 'BOOKED', 'Order Placed'].includes(b.status)),
     },
     {
       id: 'collected',
@@ -126,25 +178,25 @@ export const LabDashboard: React.FC = () => {
     },
     {
       id: 'processing',
-      title: 'Testing in Progress',
+      title: 'Processing / Results',
       accent: 'border-t-[#D97706]',
       badge: 'bg-amber-50 text-amber-800',
-      items: normalizedBookings.filter((b) => ['PROCESSING', 'Processing', 'In Transit'].includes(b.status)),
+      items: normalizedBookings.filter((b) => ['PROCESSING', 'RESULTS_ENTERED', 'Processing', 'In Transit'].includes(b.status)),
     },
     {
       id: 'verification',
-      title: 'Report Verification',
+      title: 'Verified / Pending Publish',
       accent: 'border-t-purple-600',
       badge: 'bg-purple-50 text-purple-800',
-      items: normalizedBookings.filter((b) => ['REPORT_UPLOADED', 'COMPLETED'].includes(b.status)),
+      items: normalizedBookings.filter((b) => ['VERIFIED', 'REPORT_UPLOADED', 'COMPLETED'].includes(b.status)),
     },
     {
       id: 'completed',
-      title: 'Completed',
+      title: 'Published',
       accent: 'border-t-[#16A34A]',
       badge: 'bg-emerald-50 text-emerald-800',
       items: normalizedBookings.filter((b) =>
-        ['AVAILABLE_TO_PATIENT', 'Verified & Approved', 'Delivered to Patient'].includes(b.status)
+        ['PUBLISHED', 'REVISED', 'AVAILABLE_TO_PATIENT', 'Verified & Approved', 'Delivered to Patient'].includes(b.status)
       ),
     },
   ];
@@ -306,30 +358,83 @@ export const LabDashboard: React.FC = () => {
               <div>
                 <div className="font-bold text-sm text-[#080F20] dark:text-white">{selectedBooking.testName}</div>
                 <div className="text-[#475569] dark:text-slate-400 mt-0.5">Patient: {selectedBooking.patientName}</div>
-                <div className="text-[11px] text-slate-500">Barcode: {selectedBooking.sampleBarcode || 'Pending Phlebotomy'}</div>
+                <div className="text-[11px] font-mono text-slate-500">
+                  Sample: {selectedBooking.sampleId || selectedBooking.sampleBarcode || 'Pending Phlebotomy'}
+                </div>
+                {selectedBooking.report?.reportNumber && (
+                  <div className="text-[11px] font-mono font-bold text-emerald-700 mt-0.5">
+                    Report ID: {selectedBooking.report.reportNumber} (v{selectedBooking.report.recordVersion || 1})
+                  </div>
+                )}
               </div>
               <div className="p-2.5 rounded-xl bg-[#F5F7FA] dark:bg-[#080F20] space-y-1 text-[11px]">
-                <div className="font-bold text-[#2563EB]">Sample Lifecycle</div>
+                <div className="font-bold text-[#2563EB]">Sample & Report Lifecycle</div>
                 <div>Schedule: {selectedBooking.scheduledDate} {selectedBooking.scheduledTime}</div>
                 <div>Status: <strong>{selectedBooking.status}</strong></div>
               </div>
               <div className="flex flex-col gap-2">
+                {['REQUESTED', 'BOOKED', 'Order Placed'].includes(selectedBooking.status) && (
+                  <button
+                    type="button"
+                    onClick={() => handleTransitionSample(selectedBooking.id, 'SAMPLE_COLLECTED')}
+                    className="w-full py-2 rounded-xl bg-violet-600 text-white font-bold"
+                  >
+                    Collect Sample (Generate BHC-SMP)
+                  </button>
+                )}
+                {['SAMPLE_COLLECTED', 'Sample Collected'].includes(selectedBooking.status) && (
+                  <button
+                    type="button"
+                    onClick={() => handleTransitionSample(selectedBooking.id, 'PROCESSING')}
+                    className="w-full py-2 rounded-xl bg-amber-600 text-white font-bold"
+                  >
+                    Start Lab Processing
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setAnalyteBooking(selectedBooking)}
+                  className="w-full py-2 rounded-xl bg-slate-800 text-white font-bold"
+                >
+                  Enter / Edit Structured Results
+                </button>
                 <button
                   type="button"
                   onClick={() => setUploadModalBooking(selectedBooking)}
                   className="w-full py-2 rounded-xl bg-[#2563EB] text-white font-bold"
                 >
-                  Upload Verified PDF Report
+                  Upload Original PDF Report
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    showToast(`Re-test sample request flagged for ${selectedBooking.bookingRef}.`, 'info');
-                  }}
-                  className="w-full py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-bold"
-                >
-                  Request Sample Re-Test
-                </button>
+                {selectedBooking.report?.id && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setViewingReport(selectedBooking.report)}
+                      className="w-full py-2 rounded-xl bg-teal-600 text-white font-bold inline-flex items-center justify-center gap-1"
+                    >
+                      <Eye className="w-3.5 h-3.5" /> View / Download PDF
+                    </button>
+                    {!['PUBLISHED', 'AVAILABLE_TO_PATIENT', 'REVISED'].includes(selectedBooking.report.status) && (
+                      <button
+                        type="button"
+                        onClick={() => handleVerifyAndPublishReport(selectedBooking.report.id)}
+                        className="w-full py-2 rounded-xl bg-emerald-600 text-white font-bold"
+                      >
+                        Verify & Publish Report
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCorrectingReport(selectedBooking.report);
+                        setCorrectionNotes(selectedBooking.report.summaryNotes || '');
+                      }}
+                      className="w-full py-2 rounded-xl border border-amber-300 bg-amber-50 text-amber-800 font-bold inline-flex items-center justify-center gap-1"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" /> Issue Corrected Version
+                    </button>
+                  </>
+                )}
               </div>
             </aside>
           )}
@@ -493,6 +598,59 @@ export const LabDashboard: React.FC = () => {
         onClose={() => setApprovalModalBooking(null)}
         booking={approvalModalBooking}
       />
+
+      {viewingReport && (
+        <PdfViewerModal
+          isOpen={!!viewingReport}
+          onClose={() => setViewingReport(null)}
+          title={`Diagnostic Report ${viewingReport.reportNumber || viewingReport.id}`}
+          referenceNumber={viewingReport.reportNumber || viewingReport.id}
+          pdfEndpoint={`/v1/labs/reports/${viewingReport.id}/pdf`}
+          fileName={`${viewingReport.reportNumber || viewingReport.id}.pdf`}
+          verificationToken={viewingReport.verificationToken || viewingReport.reportNumber}
+        />
+      )}
+
+      {correctingReport && (
+        <Modal
+          isOpen={!!correctingReport}
+          onClose={() => setCorrectingReport(null)}
+          title={`Correct Published Report (${correctingReport.reportNumber || correctingReport.id})`}
+          subtitle="Retains original BHC-LAB ID, increments version number, archives prior version & logs audit"
+          maxWidth="md"
+        >
+          <form onSubmit={handleSubmitCorrection} className="space-y-3 text-xs">
+            <div>
+              <label className="font-bold block mb-1">Authorized Correction Reason *</label>
+              <input
+                type="text"
+                required
+                value={correctionReason}
+                onChange={(e) => setCorrectionReason(e.target.value)}
+                placeholder="e.g. Updated HbA1c unit calibration per rerun QC"
+                className="w-full p-2.5 border border-slate-200 rounded-xl"
+              />
+            </div>
+            <div>
+              <label className="font-bold block mb-1">Updated Pathologist Impression</label>
+              <textarea
+                rows={3}
+                value={correctionNotes}
+                onChange={(e) => setCorrectionNotes(e.target.value)}
+                className="w-full p-2.5 border border-slate-200 rounded-xl"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setCorrectingReport(null)} className="px-4 py-2 rounded-xl border border-slate-200 font-bold">
+                Cancel
+              </button>
+              <button type="submit" className="px-4 py-2 rounded-xl bg-amber-600 text-white font-bold">
+                Publish Correction (v+1)
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
     </div>
   );
 };

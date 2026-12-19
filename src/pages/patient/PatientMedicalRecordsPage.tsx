@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { api } from '../../services/api';
 import { useApp } from '../../context/AppContext';
 import { t } from '../../utils/i18n';
+import { PdfViewerModal } from '../../components/common/PdfViewerModal';
 import {
   FileText,
   Pill,
@@ -12,13 +14,25 @@ import {
   Eye,
   Plus,
   CheckCircle2,
-  History
+  History,
+  ShieldCheck,
+  Search
 } from 'lucide-react';
 
 export const PatientMedicalRecordsPage: React.FC = () => {
   const { patientProfile, showToast, language } = useApp();
+  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<'records' | 'appointments' | 'prescriptions' | 'dispensed' | 'consent' | 'fhir' | 'audit'>('records');
   const [phr, setPhr] = useState<any>(null);
+  const [rxSearch, setRxSearch] = useState('');
+  const [pdfModal, setPdfModal] = useState<{
+    title: string;
+    referenceNumber: string;
+    pdfEndpoint: string;
+    fileName: string;
+    verificationToken?: string;
+    reportId?: string;
+  } | null>(null);
   const [loadError, setLoadError] = useState<{ message: string; retryable?: boolean } | null>(null);
   const [consents, setConsents] = useState<any[]>([]);
   const [doctors, setDoctors] = useState<any[]>([]);
@@ -178,6 +192,23 @@ export const PatientMedicalRecordsPage: React.FC = () => {
   const allergies = phr?.allergies || patientProfile.allergies.join(', ');
   const conditions = phr?.chronicConditions || patientProfile.chronicConditions.join('; ');
   const abhaId = phr?.user?.abhaId || patientProfile.abhaId;
+  const patientCode = phr?.patientCode;
+
+  const handleDownloadBinary = async (endpoint: string, fileName: string) => {
+    const res = await api.fetchBlob(endpoint);
+    if (!res.success || !res.blob) {
+      showToast(res.message || 'Unable to download authorized document.', 'error');
+      return;
+    }
+    const url = URL.createObjectURL(res.blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <div className="space-y-6 pb-12 max-w-5xl mx-auto">
@@ -188,6 +219,11 @@ export const PatientMedicalRecordsPage: React.FC = () => {
             {t('abhaLockerTitle', language)}
           </h1>
           <p className="text-xs text-slate-500 mt-1">
+            {patientCode && (
+              <>
+                Patient ID: <strong className="font-mono text-teal-700">{patientCode}</strong> &bull;{' '}
+              </>
+            )}
             Linked to ABHA: <strong className="text-slate-800">{abhaId}</strong> &bull; Consent-controlled patient records & audit history
           </p>
         </div>
@@ -329,7 +365,10 @@ export const PatientMedicalRecordsPage: React.FC = () => {
           {reports.map((rep: any) => (
             <div key={rep.id} className="bg-white rounded-3xl border border-slate-200 p-6 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1">
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">DIAGNOSTIC REPORT</span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">DIAGNOSTIC REPORT</span>
+                  {rep.reportNumber && <span className="font-mono text-[11px] font-bold text-teal-700">{rep.reportNumber}</span>}
+                </div>
                 <h3 className="font-bold text-base text-slate-900">{rep.testName}</h3>
                 <p className="text-xs text-slate-500">{rep.laboratory?.name} &bull; {rep.reportDate} &bull; {rep.pathologistName}</p>
                 {rep.summaryNotes && <p className="text-xs text-slate-700 bg-slate-50 p-2.5 rounded-xl mt-2">{rep.summaryNotes}</p>}
@@ -339,15 +378,31 @@ export const PatientMedicalRecordsPage: React.FC = () => {
                   {rep.updatedAt && <span>Updated: {new Date(rep.updatedAt).toLocaleString()}</span>}
                 </div>
               </div>
-              <a
-                href={`/api/lab/reports/download/${rep.id}`}
-                target="_blank"
-                rel="noreferrer"
-                className="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0"
-              >
-                <Download className="w-4 h-4" />
-                <span>Authorized Download</span>
-              </a>
+              <div className="flex flex-wrap gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setPdfModal({
+                    title: `${rep.testName} — ${rep.reportNumber || rep.id}`,
+                    referenceNumber: rep.reportNumber || rep.id,
+                    pdfEndpoint: `/v1/labs/reports/${rep.id}/pdf`,
+                    fileName: `${rep.reportNumber || rep.id}.pdf`,
+                    verificationToken: rep.verificationToken || rep.reportNumber || rep.id,
+                    reportId: rep.id,
+                  })}
+                  className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold flex items-center gap-1.5"
+                >
+                  <Eye className="w-4 h-4" />
+                  <span>View PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDownloadBinary(`/v1/labs/reports/${rep.id}/pdf`, `${rep.reportNumber || rep.id}.pdf`)}
+                  className="px-3.5 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Download</span>
+                </button>
+              </div>
             </div>
           ))}
         </div>
@@ -406,22 +461,73 @@ export const PatientMedicalRecordsPage: React.FC = () => {
 
       {activeTab === 'prescriptions' && (
         <div className="space-y-4">
-          {prescriptions.map((rx: any) => (
+          <div className="relative">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={rxSearch}
+              onChange={(e) => setRxSearch(e.target.value)}
+              placeholder="Search by Prescription ID (BHC-RX-...), medicine, or doctor..."
+              className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-2xl text-xs"
+            />
+          </div>
+          {prescriptions
+            .filter((rx: any) => {
+              const q = rxSearch.trim().toLowerCase();
+              if (!q) return true;
+              const meds = (rx.items || []).map((i: any) => i.medicineName).join(' ').toLowerCase();
+              return (
+                String(rx.prescriptionNumber || '').toLowerCase().includes(q) ||
+                String(rx.diagnosis || '').toLowerCase().includes(q) ||
+                String(rx.doctor?.user?.fullName || '').toLowerCase().includes(q) ||
+                meds.includes(q)
+              );
+            })
+            .map((rx: any) => (
             <div key={rx.id} className="bg-white rounded-3xl border border-slate-200 p-6 shadow-card space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
                 <div>
                   <span className="font-mono text-xs font-bold text-teal-700">{rx.prescriptionNumber}</span>
                   <h3 className="font-bold text-sm text-slate-900">{rx.diagnosis}</h3>
                   <p className="text-xs text-slate-500">Prescribed by {rx.doctor?.user?.fullName || 'Physician'}</p>
                 </div>
-                <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">{rx.status}</span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">{rx.status}</span>
+                  <button
+                    type="button"
+                    onClick={() => setPdfModal({
+                      title: `Digital Prescription — ${rx.prescriptionNumber}`,
+                      referenceNumber: rx.prescriptionNumber,
+                      pdfEndpoint: `/v1/prescriptions/${rx.id}/pdf`,
+                      fileName: `${rx.prescriptionNumber}.pdf`,
+                      verificationToken: rx.verificationToken || rx.prescriptionNumber,
+                    })}
+                    className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold inline-flex items-center gap-1"
+                  >
+                    <Eye className="w-3.5 h-3.5" /> View PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadBinary(`/v1/prescriptions/${rx.id}/pdf`, `${rx.prescriptionNumber}.pdf`)}
+                    className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold inline-flex items-center gap-1"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Download PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/verify/${encodeURIComponent(rx.verificationToken || rx.prescriptionNumber)}`)}
+                    className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold inline-flex items-center gap-1"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" /> Verify QR
+                  </button>
+                </div>
               </div>
               <div className="divide-y divide-slate-100">
                 {(rx.items || []).map((item: any) => (
                   <div key={item.id} className="py-3 flex items-center justify-between text-xs">
                     <div>
                       <div className="font-bold text-slate-900 flex items-center gap-1.5"><Pill className="w-3.5 h-3.5 text-teal-600" />{item.medicineName}</div>
-                      <p className="text-teal-700 font-semibold">{item.dosage} &bull; {item.frequency}</p>
+                      <p className="text-teal-700 font-semibold">{item.dosage} &bull; {item.frequency}{item.route ? ` (${item.route})` : ''}</p>
                       <p className="text-slate-500">{item.instructions}</p>
                     </div>
                     <span className="px-2.5 py-1 rounded-full bg-slate-100 font-semibold">{item.duration}</span>
@@ -605,6 +711,23 @@ export const PatientMedicalRecordsPage: React.FC = () => {
             )}
           </div>
         </div>
+      )}
+      {pdfModal && (
+        <PdfViewerModal
+          isOpen={!!pdfModal}
+          onClose={() => setPdfModal(null)}
+          title={pdfModal.title}
+          referenceNumber={pdfModal.referenceNumber}
+          pdfEndpoint={pdfModal.pdfEndpoint}
+          fileName={pdfModal.fileName}
+          verificationToken={pdfModal.verificationToken}
+          onVerifyClick={(tok) => navigate(`/verify/${encodeURIComponent(tok)}`)}
+          onAnalyzeWithAi={
+            pdfModal.reportId
+              ? () => navigate(`/patient/report-analyzer?reportId=${encodeURIComponent(pdfModal.reportId!)}`)
+              : undefined
+          }
+        />
       )}
     </div>
   );

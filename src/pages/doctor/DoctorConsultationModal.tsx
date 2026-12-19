@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext';
 import { api } from '../../services/api';
 import { Appointment, PrescriptionItem } from '../../types';
 import { Modal } from '../../components/common/Modal';
+import { PdfViewerModal } from '../../components/common/PdfViewerModal';
 import { mockDiagnosticTests } from '../../data/mockLabTests';
 import { 
   FileText, 
@@ -14,7 +15,10 @@ import {
   CheckCircle2, 
   AlertTriangle,
   User,
-  Activity
+  Activity,
+  Eye,
+  Download,
+  ShieldCheck
 } from 'lucide-react';
 
 interface DoctorConsultationModalProps {
@@ -46,6 +50,19 @@ export const DoctorConsultationModal: React.FC<DoctorConsultationModalProps> = (
   const [liveTests, setLiveTests] = useState<Array<{ id: string; name: string }>>([]);
   const [selectedLabTests, setSelectedLabTests] = useState<string[]>([]);
   const [followUpDate, setFollowUpDate] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [issuedResult, setIssuedResult] = useState<{
+    consultationNumber?: string;
+    prescription?: any;
+  } | null>(null);
+  const [pdfOpen, setPdfOpen] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setIssuedResult(null);
+      setPdfOpen(false);
+    }
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen || !isAuthenticated) return;
@@ -66,6 +83,7 @@ export const DoctorConsultationModal: React.FC<DoctorConsultationModalProps> = (
         medicineName: '',
         dosage: '1 Tablet',
         frequency: 'Once Daily',
+        route: 'Oral',
         duration: '7 Days',
         instructions: 'Take after meals',
       }
@@ -95,20 +113,36 @@ export const DoctorConsultationModal: React.FC<DoctorConsultationModalProps> = (
     }${followUpDate ? `\nFollow-up: ${followUpDate}` : ''}`;
 
     if (isAuthenticated && !appointment.id.startsWith('apt-')) {
-      const labTestIds = selectedLabTests.filter((id) => liveTests.some((lt) => lt.id === id));
-      const res = await api.post('/v1/consultations', {
-        appointmentId: appointment.id,
-        clinicalNotes: summary,
-        diagnosis: clinicalNotes.slice(0, 120) || 'OPD Clinical Consultation',
-        prescriptions,
-        labTestIds,
-        followUpDate
-      });
-      if (!res.success) {
-        showToast(res.message || 'Failed to save consultation to database', 'error');
-        return;
+      setSubmitting(true);
+      try {
+        const labTestIds = selectedLabTests.filter((id) => liveTests.some((lt) => lt.id === id));
+        const res = await api.post('/v1/consultations', {
+          appointmentId: appointment.id,
+          clinicalNotes: summary,
+          diagnosis: clinicalNotes.slice(0, 120) || 'OPD Clinical Consultation',
+          prescriptions: prescriptions.map((p) => ({ ...p, route: p.route || 'Oral' })),
+          labTestIds,
+          followUpDate
+        });
+        if (!res.success) {
+          showToast(res.message || 'Failed to save consultation to database', 'error');
+          return;
+        }
+        if (onCompleted) onCompleted();
+        showToast(
+          `Consultation saved (${res.prescription?.prescriptionNumber || res.consultation?.consultationNumber || 'Done'})!`,
+          'success'
+        );
+        if (res.prescription) {
+          setIssuedResult({
+            consultationNumber: res.consultation?.consultationNumber,
+            prescription: res.prescription,
+          });
+          return;
+        }
+      } finally {
+        setSubmitting(false);
       }
-      if (onCompleted) onCompleted();
     } else {
       updateAppointmentStatus(appointment.id, 'Completed', summary);
       addNotification({
@@ -118,10 +152,28 @@ export const DoctorConsultationModal: React.FC<DoctorConsultationModalProps> = (
         targetRole: 'patient',
         actionUrl: '/patient/records'
       });
+      showToast(`Consultation completed for ${appointment.patientName}!`, 'success');
     }
 
-    showToast(`Consultation completed for ${appointment.patientName}!`, 'success');
     onClose();
+  };
+
+  const handleDownloadIssuedPdf = async () => {
+    const rx = issuedResult?.prescription;
+    if (!rx?.id) return;
+    const res = await api.fetchBlob(`/v1/prescriptions/${rx.id}/pdf`);
+    if (!res.success || !res.blob) {
+      showToast(res.message || 'Failed to download prescription PDF', 'error');
+      return;
+    }
+    const url = URL.createObjectURL(res.blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${rx.prescriptionNumber || rx.id}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -189,9 +241,9 @@ export const DoctorConsultationModal: React.FC<DoctorConsultationModalProps> = (
           </div>
 
           <div className="space-y-2">
-            {prescriptions.map((p, idx) => (
+            {prescriptions.map((p) => (
               <div key={p.id} className="p-3 bg-slate-50 border border-slate-200 rounded-2xl grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-                <div className="sm:col-span-4">
+                <div className="sm:col-span-3">
                   <input
                     type="text"
                     placeholder="Medicine Name (e.g. Augmentin 625)"
@@ -200,7 +252,7 @@ export const DoctorConsultationModal: React.FC<DoctorConsultationModalProps> = (
                     className="w-full p-2 bg-white border border-slate-200 rounded-xl text-xs font-medium"
                   />
                 </div>
-                <div className="sm:col-span-3">
+                <div className="sm:col-span-2">
                   <input
                     type="text"
                     placeholder="Dosage (e.g. 1 Tablet)"
@@ -208,6 +260,20 @@ export const DoctorConsultationModal: React.FC<DoctorConsultationModalProps> = (
                     onChange={e => handleUpdateMedicine(p.id, 'dosage', e.target.value)}
                     className="w-full p-2 bg-white border border-slate-200 rounded-xl text-xs"
                   />
+                </div>
+                <div className="sm:col-span-2">
+                  <select
+                    value={p.route || 'Oral'}
+                    onChange={e => handleUpdateMedicine(p.id, 'route', e.target.value)}
+                    className="w-full p-2 bg-white border border-slate-200 rounded-xl text-xs"
+                  >
+                    <option value="Oral">Oral</option>
+                    <option value="IV">IV</option>
+                    <option value="IM">IM</option>
+                    <option value="Topical">Topical</option>
+                    <option value="Inhalation">Inhalation</option>
+                    <option value="Sublingual">Sublingual</option>
+                  </select>
                 </div>
                 <div className="sm:col-span-4">
                   <input
@@ -275,7 +341,56 @@ export const DoctorConsultationModal: React.FC<DoctorConsultationModalProps> = (
           />
         </div>
 
-        {/* Actions */}
+        {/* Issued Prescription Actions */}
+        {issuedResult?.prescription ? (
+          <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="text-sm font-bold text-emerald-900">E-Prescription Issued & Saved to Firestore</h4>
+                <p className="text-xs font-mono text-emerald-800 mt-0.5">
+                  Rx ID: {issuedResult.prescription.prescriptionNumber}
+                  {issuedResult.consultationNumber ? ` | Consultation: ${issuedResult.consultationNumber}` : ''}
+                </p>
+              </div>
+              <span className="px-2.5 py-1 rounded-full bg-emerald-600 text-white text-[11px] font-bold">
+                {issuedResult.prescription.status || 'ISSUED'}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setPdfOpen(true)}
+                className="px-3.5 py-2 bg-teal-600 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 hover:bg-teal-700"
+              >
+                <Eye className="w-3.5 h-3.5" /> View / Print Prescription PDF
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadIssuedPdf}
+                className="px-3.5 py-2 bg-white border border-emerald-300 text-emerald-800 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 hover:bg-emerald-100"
+              >
+                <Download className="w-3.5 h-3.5" /> Download {issuedResult.prescription.prescriptionNumber}.pdf
+              </button>
+              {issuedResult.prescription.verificationToken && (
+                <a
+                  href={`/verify/${encodeURIComponent(issuedResult.prescription.verificationToken)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-3.5 py-2 bg-white border border-emerald-300 text-emerald-800 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 hover:bg-emerald-100"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" /> Verify QR
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                className="ml-auto px-4 py-2 bg-slate-900 text-white rounded-xl text-xs font-bold"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        ) : (
         <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
           <button
             type="button"
@@ -295,15 +410,28 @@ export const DoctorConsultationModal: React.FC<DoctorConsultationModalProps> = (
             </button>
             <button
               type="button"
+              disabled={submitting}
               onClick={handleCompleteConsultation}
-              className="px-5 py-2.5 bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold rounded-xl shadow-md transition-colors flex items-center gap-1.5"
+              className="px-5 py-2.5 bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold rounded-xl shadow-md transition-colors flex items-center gap-1.5 disabled:opacity-50"
             >
               <CheckCircle2 className="w-4 h-4" />
-              <span>Sign & Complete Consultation</span>
+              <span>{submitting ? 'Issuing Rx...' : 'Sign & Complete Consultation'}</span>
             </button>
           </div>
         </div>
+        )}
       </div>
+      {issuedResult?.prescription && (
+        <PdfViewerModal
+          isOpen={pdfOpen}
+          onClose={() => setPdfOpen(false)}
+          title={`Digital Prescription — ${issuedResult.prescription.prescriptionNumber}`}
+          referenceNumber={issuedResult.prescription.prescriptionNumber}
+          pdfEndpoint={`/v1/prescriptions/${issuedResult.prescription.id}/pdf`}
+          fileName={`${issuedResult.prescription.prescriptionNumber}.pdf`}
+          verificationToken={issuedResult.prescription.verificationToken}
+        />
+      )}
     </Modal>
   );
 };

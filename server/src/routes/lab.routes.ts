@@ -3,11 +3,106 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
-import { db } from '../db.js';
+import { db, sendRouteError } from '../db.js';
 import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 import { readPrivateMedicalFileBuffer, savePrivateMedicalFile } from '../services/privateStorage.js';
+import {
+  findIdempotencyRecordInTx,
+  generateNextUniqueIdInTx,
+  generateOpaqueVerificationToken,
+  saveIdempotencyRecordInTx,
+} from '../services/uniqueIdService.js';
+import {
+  generateDiagnosticReportPdfBuffer,
+  loadPrivatePdfBuffer,
+  sha256Checksum,
+  storeGeneratedPrivatePdf,
+} from '../services/documentService.js';
+import { createMultilingualNotificationInTx } from '../services/notificationService.js';
 
 const router = Router();
+
+async function buildAndStoreLabReportPdf(reportId: string): Promise<{ buffer: Buffer; report: any }> {
+  const rep = await db.diagnosticReport.findUnique({
+    where: { id: reportId },
+    include: {
+      patient: { include: { user: true } },
+      laboratory: true,
+      booking: true,
+      doctor: { include: { user: true } },
+      hospital: true,
+      consultation: true,
+      results: true,
+      versions: true,
+    },
+  });
+  if (!rep) {
+    throw Object.assign(new Error('Diagnostic report not found.'), { statusCode: 404 });
+  }
+  const reportNumber = rep.reportNumber || rep.booking?.bookingRef || rep.id;
+  const verificationToken = rep.verificationToken || generateOpaqueVerificationToken('BHC-VRF');
+
+  const pdfBuffer = await generateDiagnosticReportPdfBuffer({
+    reportNumber,
+    labRequestNumber: rep.booking?.bookingRef || rep.labRequestId,
+    sampleNumber: rep.sampleId || rep.booking?.sampleId || rep.booking?.sampleBarcode,
+    patientCode: rep.patient?.patientCode || rep.patientId,
+    patientName: rep.patient?.user?.fullName || 'Patient',
+    patientAge: rep.patient?.age || 'Adult',
+    patientGender: rep.patient?.gender || 'N/A',
+    hospitalName: rep.hospital?.name || 'Bharat HealthConnect Network',
+    consultationNumber: rep.consultation?.consultationNumber || rep.consultationId,
+    doctorName: rep.doctor?.user?.fullName || 'Referring Physician',
+    laboratoryName: rep.laboratory?.name || 'Verified Diagnostic Laboratory',
+    laboratoryAddress: rep.laboratory ? `${rep.laboratory.address || ''}, ${rep.laboratory.city || ''}`.replace(/^,\s*/, '') : 'India',
+    testName: rep.testName,
+    sampleType: rep.sampleType || 'Blood / Specimen',
+    collectionDateTime: rep.sampleCollectedAt
+      ? new Date(rep.sampleCollectedAt).toLocaleString('en-IN')
+      : rep.booking?.scheduledDate || rep.reportDate,
+    reportGenerationDate: new Date(rep.publishedAt || rep.createdAt || Date.now()).toLocaleString('en-IN'),
+    clinicalObservations: rep.summaryNotes || 'Verified clinical pathology findings.',
+    technicianName: rep.booking?.technicianName || rep.createdBy || 'Authorized Lab Technician',
+    pathologistName: rep.verifiedBy || rep.pathologistName || 'Authorized Pathologist',
+    status: rep.status || 'PUBLISHED',
+    recordVersion: rep.recordVersion || (rep.versions?.length || 0) + 1,
+    verificationToken,
+    results: (rep.results || []).map((r: any) => ({
+      parameterName: r.parameterName,
+      observedValue: r.observedValue,
+      unit: r.unit,
+      referenceRange: r.referenceRange,
+      flag: r.flag || 'NORMAL',
+    })),
+  });
+
+  const stored = await storeGeneratedPrivatePdf({
+    objectPath: `lab-reports/${rep.laboratoryId}/${reportNumber}-v${rep.recordVersion || 1}.pdf`,
+    localFileName: `${reportNumber}-v${rep.recordVersion || 1}.pdf`,
+    pdfBuffer,
+  });
+
+  const updated = await db.diagnosticReport.update({
+    where: { id: rep.id },
+    data: {
+      reportNumber,
+      verificationToken,
+      pdfPath: stored.path,
+      pdfChecksum: stored.checksum,
+      storageProvider: stored.storageProvider,
+      ...(rep.fileUrl?.startsWith('/api/lab/reports/structured/') ? { fileUrl: stored.path, fileName: `${reportNumber}.pdf`, mimeType: 'application/pdf' } : {}),
+    },
+    include: {
+      laboratory: true,
+      booking: { include: { test: true } },
+      results: true,
+      versions: true,
+      patient: { include: { user: { select: { id: true, fullName: true, abhaId: true } } } },
+    },
+  });
+
+  return { buffer: pdfBuffer, report: updated };
+}
 
 // Configure Multer for secure file storage with randomized UUID keys (fallback to /tmp on Vercel)
 const uploadDir = process.env.VERCEL === '1'
@@ -174,19 +269,28 @@ router.post('/bookings', authenticateToken, async (req: AuthenticatedRequest, re
       return;
     }
 
-    const bookingRef = `BHC-LAB-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
+    const idempotencyKey = (req.headers['idempotency-key'] as string) || req.body?.idempotencyKey || null;
 
     const result = await db.$transaction(async (tx) => {
+      const priorIdem = await findIdempotencyRecordInTx(tx, 'LAB_REQUEST', idempotencyKey);
+      if (priorIdem?.responseJson) {
+        return JSON.parse(priorIdem.responseJson);
+      }
+
+      const bookingRef = await generateNextUniqueIdInTx(tx, 'LAB_REQUEST');
       const booking = await tx.testBooking.create({
         data: {
           bookingRef,
           patientId: patientProfile.id,
+          doctorId: req.body?.doctorId || null,
+          hospitalId: req.body?.hospitalId || null,
+          consultationId: req.body?.consultationId || null,
           testId: test.id,
           laboratoryId: lab.id,
           collectionType: collectionType || 'Lab Visit',
           scheduledDate: scheduledDate || new Date().toISOString().split('T')[0],
           scheduledTime: scheduledTime || '09:00 AM',
-          status: 'BOOKED'
+          status: 'REQUESTED'
         },
         include: { test: true, laboratory: true }
       });
@@ -217,23 +321,144 @@ router.post('/bookings', authenticateToken, async (req: AuthenticatedRequest, re
         }
       });
 
-      return { booking, invoice };
+      const out = { booking, invoice };
+      await saveIdempotencyRecordInTx(tx, {
+        scope: 'LAB_REQUEST',
+        idempotencyKey,
+        resourceId: booking.id,
+        referenceNumber: bookingRef,
+        responsePayload: out,
+      });
+      return out;
     });
 
     res.status(201).json({
       success: true,
-      message: `Diagnostic test ${test.name} booked successfully. Reference: ${bookingRef}`,
+      message: `Diagnostic test ${test.name} booked successfully. Reference: ${result.booking.bookingRef}`,
       booking: result.booking,
       invoice: result.invoice
     });
   } catch (error) {
-    console.error('Booking error:', error);
-    res.status(500).json({ success: false, message: 'Failed to create test booking.' });
+    sendRouteError(res, error, 'Failed to create test booking.');
   }
 });
 
-// PUT /api/lab/bookings/:id/sample-status - Phlebotomy sample tracking workflow
-router.put('/bookings/:id/sample-status', authenticateToken, requireRole(['LAB_ADMIN', 'LAB_STAFF', 'CENTRAL_ADMIN']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+// POST /api/v1/labs/requests - Doctor/Patient creates standardized lab request (BHC-REQ-YYYYMMDD-000001)
+router.post('/requests', authenticateToken, requireRole(['DOCTOR', 'PATIENT', 'LAB_ADMIN', 'CENTRAL_ADMIN']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { patientId, testId, laboratoryId, consultationId, appointmentId, hospitalId, collectionType, scheduledDate, scheduledTime } = req.body;
+    if (!testId) {
+      res.status(400).json({ success: false, message: 'testId is required.' });
+      return;
+    }
+
+    let resolvedPatient = null;
+    if (req.user!.role === 'PATIENT') {
+      resolvedPatient = await db.patientProfile.findUnique({ where: { userId: req.user!.id }, include: { user: true } });
+    } else if (patientId) {
+      resolvedPatient = await db.patientProfile.findFirst({
+        where: { OR: [{ id: patientId }, { userId: patientId }, { patientCode: patientId }] },
+        include: { user: true },
+      });
+    }
+    if (!resolvedPatient) {
+      res.status(404).json({ success: false, message: 'Patient profile not found.' });
+      return;
+    }
+
+    const test = await db.diagnosticTest.findUnique({ where: { id: testId } });
+    if (!test) {
+      res.status(404).json({ success: false, message: 'Diagnostic test not found.' });
+      return;
+    }
+
+    const lab = laboratoryId
+      ? await db.diagnosticLaboratory.findUnique({ where: { id: laboratoryId } })
+      : test.laboratoryId
+        ? await db.diagnosticLaboratory.findUnique({ where: { id: test.laboratoryId } })
+        : await db.diagnosticLaboratory.findFirst({ where: { verificationStatus: 'VERIFIED' } });
+
+    if (!lab) {
+      res.status(400).json({ success: false, message: 'No verified diagnostic laboratory available.' });
+      return;
+    }
+
+    let doctorId = req.body?.doctorId || null;
+    let doctorName = req.user!.fullName;
+    if (req.user!.role === 'DOCTOR') {
+      const doc = await db.doctorProfile.findUnique({ where: { userId: req.user!.id }, include: { user: true } });
+      if (doc) {
+        doctorId = doc.id;
+        doctorName = doc.user?.fullName || doctorName;
+      }
+    }
+
+    const idempotencyKey = (req.headers['idempotency-key'] as string) || req.body?.idempotencyKey || null;
+    const result = await db.$transaction(async (tx) => {
+      const priorIdem = await findIdempotencyRecordInTx(tx, 'LAB_REQUEST', idempotencyKey);
+      if (priorIdem?.responseJson) {
+        return JSON.parse(priorIdem.responseJson);
+      }
+
+      const bookingRef = await generateNextUniqueIdInTx(tx, 'LAB_REQUEST');
+      const booking = await tx.testBooking.create({
+        data: {
+          bookingRef,
+          patientId: resolvedPatient!.id,
+          doctorId,
+          hospitalId: hospitalId || null,
+          consultationId: consultationId || null,
+          appointmentId: appointmentId || null,
+          testId: test.id,
+          laboratoryId: lab.id,
+          collectionType: collectionType || 'Lab Visit',
+          scheduledDate: scheduledDate || new Date().toISOString().split('T')[0],
+          scheduledTime: scheduledTime || '10:00 AM',
+          status: 'REQUESTED',
+        },
+        include: { test: true, laboratory: true },
+      });
+
+      const labStaff = await tx.laboratoryStaff.findMany({ where: { laboratoryId: lab.id } });
+      for (const ls of labStaff) {
+        await createMultilingualNotificationInTx(tx, {
+          userId: ls.userId,
+          event: 'LAB_REQUEST_RECEIVED',
+          category: 'diagnostic',
+          actionUrl: '/laboratory',
+          vars: { ref: bookingRef, actor: doctorName, subject: test.name },
+        });
+      }
+
+      await tx.auditLog.create({
+        data: {
+          userId: req.user!.id,
+          userRole: req.user!.role,
+          action: 'LAB_REQUEST_CREATED',
+          resource: 'TestBooking',
+          resourceId: booking.id,
+          details: JSON.stringify({ bookingRef, testName: test.name, patientId: resolvedPatient!.id }),
+        },
+      });
+
+      const out = { booking };
+      await saveIdempotencyRecordInTx(tx, {
+        scope: 'LAB_REQUEST',
+        idempotencyKey,
+        resourceId: booking.id,
+        referenceNumber: bookingRef,
+        responsePayload: out,
+      });
+      return out;
+    });
+
+    res.status(201).json({ success: true, ...result });
+  } catch (err) {
+    sendRouteError(res, err, 'Failed to create diagnostic lab request.');
+  }
+});
+
+async function handleSampleStatusUpdate(req: AuthenticatedRequest, res: Response): Promise<void> {
   const { id } = req.params;
   const { status, technicianName, barcode } = req.body;
 
@@ -253,21 +478,30 @@ router.put('/bookings/:id/sample-status', authenticateToken, requireRole(['LAB_A
       return;
     }
 
-    const validStatuses = ['BOOKED', 'SAMPLE_COLLECTED', 'PROCESSING', 'COMPLETED', 'REPORT_UPLOADED', 'AVAILABLE_TO_PATIENT', 'CANCELLED', 'SAMPLE_REJECTED'];
+    const validStatuses = ['REQUESTED', 'BOOKED', 'SAMPLE_COLLECTED', 'PROCESSING', 'RESULTS_ENTERED', 'VERIFIED', 'PUBLISHED', 'COMPLETED', 'REPORT_UPLOADED', 'AVAILABLE_TO_PATIENT', 'CANCELLED', 'SAMPLE_REJECTED'];
     if (!validStatuses.includes(status)) {
       res.status(400).json({ success: false, message: `Invalid diagnostic workflow stage: ${status}` });
       return;
     }
 
-    const autoBarcode = barcode || booking.sampleBarcode || `BAR-BHC-${Date.now().toString().slice(-6)}`;
-
     const updated = await db.$transaction(async (tx) => {
+      const sampleNumber =
+        booking.sampleId ||
+        (['SAMPLE_COLLECTED', 'PROCESSING', 'RESULTS_ENTERED', 'VERIFIED', 'PUBLISHED', 'COMPLETED'].includes(status)
+          ? await generateNextUniqueIdInTx(tx, 'SAMPLE')
+          : null);
+      const autoBarcode = barcode || booking.sampleBarcode || sampleNumber || `BAR-BHC-${Date.now().toString().slice(-6)}`;
+      const collectedAt = booking.sampleCollectedAt || (status === 'SAMPLE_COLLECTED' ? new Date() : null);
+
       const upd = await tx.testBooking.update({
         where: { id },
         data: {
           status,
           ...(technicianName ? { technicianName } : {}),
-          sampleBarcode: autoBarcode
+          sampleBarcode: autoBarcode,
+          ...(sampleNumber ? { sampleId: sampleNumber } : {}),
+          ...(collectedAt ? { sampleCollectedAt: collectedAt } : {}),
+          sampleType: req.body?.sampleType || booking.sampleType || booking.test.sampleType || 'Blood',
         }
       });
 
@@ -284,14 +518,19 @@ router.put('/bookings/:id/sample-status', authenticateToken, requireRole(['LAB_A
         if (existingSample) {
           await tx.sample.update({
             where: { id: existingSample.id },
-            data: { status: sampleState, ...(technicianName ? { collectorName: technicianName } : {}) }
+            data: {
+              status: sampleState,
+              ...(sampleNumber ? { sampleNumber } : {}),
+              ...(technicianName ? { collectorName: technicianName } : {}),
+            }
           });
         } else {
           await tx.sample.create({
             data: {
               bookingId: booking.id,
+              sampleNumber: sampleNumber || autoBarcode,
               barcode: autoBarcode,
-              sampleType: booking.test.sampleType || 'Blood',
+              sampleType: req.body?.sampleType || booking.test.sampleType || 'Blood',
               collectedAt: new Date(),
               collectorName: technicianName || req.user!.fullName,
               status: sampleState
@@ -323,7 +562,12 @@ router.put('/bookings/:id/sample-status', authenticateToken, requireRole(['LAB_A
   } catch (error) {
     res.status(500).json({ success: false, message: 'Failed to update sample status.' });
   }
-});
+}
+
+// PUT /api/lab/bookings/:id/sample-status - Phlebotomy sample tracking workflow
+router.put('/bookings/:id/sample-status', authenticateToken, requireRole(['LAB_ADMIN', 'LAB_STAFF', 'CENTRAL_ADMIN']), handleSampleStatusUpdate);
+router.patch('/bookings/:id/sample-status', authenticateToken, requireRole(['LAB_ADMIN', 'LAB_STAFF', 'CENTRAL_ADMIN']), handleSampleStatusUpdate);
+router.patch('/requests/:id/sample', authenticateToken, requireRole(['LAB_ADMIN', 'LAB_STAFF', 'CENTRAL_ADMIN']), handleSampleStatusUpdate);
 
 // POST /api/lab/reports/upload - Secure Diagnostic Report Upload (PDF / Image)
 router.post('/reports/upload', authenticateToken, requireRole(['LAB_ADMIN', 'LAB_STAFF', 'CENTRAL_ADMIN']), upload.single('reportFile'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
@@ -360,6 +604,8 @@ router.post('/reports/upload', authenticateToken, requireRole(['LAB_ADMIN', 'LAB
 
     const reportDate = new Date().toISOString().split('T')[0];
     const fileSizeFormatted = `${(file.size / 1024).toFixed(1)} KB`;
+    const fileBuf = fs.readFileSync(file.path);
+    const originalChecksum = sha256Checksum(fileBuf);
     const savedObj = await savePrivateMedicalFile({
       objectPath: `lab-reports/${booking.laboratoryId}/${file.filename}`,
       localFilePath: file.path,
@@ -371,39 +617,65 @@ router.post('/reports/upload', authenticateToken, requireRole(['LAB_ADMIN', 'LAB
 
     // Atomic upload registration and booking status update
     const report = await db.$transaction(async (tx) => {
-      // 1. Create DiagnosticReport
+      const reportNumber = await generateNextUniqueIdInTx(tx, 'DIAGNOSTIC_REPORT');
+      const sampleNumber = booking.sampleId || (await generateNextUniqueIdInTx(tx, 'SAMPLE'));
+      const verificationToken = generateOpaqueVerificationToken('BHC-VRF');
+
+      // 1. Create DiagnosticReport (preserving original uploaded document + checksum)
       const rep = await tx.diagnosticReport.create({
         data: {
+          reportNumber,
           bookingId: booking.id,
+          labRequestId: booking.id,
+          sampleId: sampleNumber,
+          sampleType: booking.sampleType || booking.test.sampleType || 'Blood',
+          sampleCollectedAt: booking.sampleCollectedAt || new Date(),
           patientId: booking.patientId,
+          doctorId: booking.doctorId || null,
+          hospitalId: booking.hospitalId || null,
+          consultationId: booking.consultationId || null,
           laboratoryId: booking.laboratoryId,
           testName: booking.test.name,
           reportDate,
           fileUrl: storedUrl,
+          originalPdfPath: storedUrl,
+          pdfPath: storedUrl,
+          pdfChecksum: originalChecksum,
+          storageProvider: savedObj.storageProvider,
           fileName: file.originalname,
           fileSize: fileSizeFormatted,
           mimeType: file.mimetype,
+          recordVersion: 1,
+          verificationToken,
+          createdBy: req.user!.fullName,
+          verifiedBy: pathologistName || req.user!.fullName,
+          verifiedAt: new Date(),
+          publishedBy: req.user!.fullName,
+          publishedAt: new Date(),
           pathologistName: pathologistName || req.user!.fullName,
           summaryNotes: summaryNotes || 'Clinical pathology review completed. Findings signed by verified pathologist.',
-          status: 'AVAILABLE'
+          status: 'PUBLISHED'
         }
       });
 
       // 2. Update booking status
       await tx.testBooking.update({
         where: { id: booking.id },
-        data: { status: 'AVAILABLE_TO_PATIENT' }
+        data: { status: 'PUBLISHED', sampleId: sampleNumber }
       });
 
-      // 3. Notify Patient
-      await tx.notification.create({
-        data: {
-          userId: booking.patient.user.id,
-          title: `Diagnostic Report Ready: ${booking.test.name}`,
-          message: `Your test report for ${booking.test.name} has been verified by ${pathologistName || req.user!.fullName} and is now ready for viewing.`,
-          category: 'diagnostic',
-          actionUrl: '/patient/records'
-        }
+      // 3. Multilingual Notification to Patient (+ referring doctor if linked)
+      await createMultilingualNotificationInTx(tx, {
+        userId: booking.patient.user.id,
+        event: 'REPORT_PUBLISHED',
+        preferredLanguage: booking.patient.preferredLanguage,
+        category: 'diagnostic',
+        actionUrl: '/patient/reports',
+        vars: {
+          ref: reportNumber,
+          actor: booking.laboratory?.name || 'Verified Diagnostic Lab',
+          subject: booking.test?.name || 'Diagnostic Report',
+        },
       });
 
       // 4. Audit Log
@@ -414,7 +686,7 @@ router.post('/reports/upload', authenticateToken, requireRole(['LAB_ADMIN', 'LAB
           action: 'REPORT_UPLOAD',
           resource: 'DiagnosticReport',
           resourceId: rep.id,
-          details: JSON.stringify({ bookingId: booking.id, testName: booking.test.name, fileName: file.originalname })
+          details: JSON.stringify({ reportNumber, bookingId: booking.id, testName: booking.test?.name || 'Diagnostic Report', fileName: file.originalname, checksum: originalChecksum })
         }
       });
 
@@ -435,7 +707,7 @@ router.post('/reports/upload', authenticateToken, requireRole(['LAB_ADMIN', 'LAB
   }
 });
 
-// GET /api/lab/reports/my-reports - Patient Report Access (Restricted to Authenticated Patient's own reports)
+// GET /api/lab/reports/my-reports - Patient Report Access (Only verified & published/revised reports)
 router.get('/reports/my-reports', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const patientProfile = await db.patientProfile.findUnique({
@@ -460,9 +732,13 @@ router.get('/reports/my-reports', authenticateToken, async (req: AuthenticatedRe
       orderBy: { reportDate: 'desc' }
     });
 
-    res.json({ success: true, reports });
+    const publishedOnly = reports.filter((r: any) =>
+      ['PUBLISHED', 'AVAILABLE', 'REVISED'].includes(String(r.status || '').toUpperCase())
+    );
+
+    res.json({ success: true, reports: publishedOnly });
   } catch (error) {
-    res.status(500).json({ success: false, message: 'Failed to retrieve reports.' });
+    sendRouteError(res, error, 'Failed to retrieve reports.');
   }
 });
 
@@ -522,18 +798,25 @@ router.get('/reports/download/:id', authenticateToken, async (req: Authenticated
       }
     });
 
-    // Check private Firebase Cloud Storage first, then local private FS
-    const absolutePath = path.resolve(process.cwd(), '.' + (report.fileUrl.startsWith('/') ? report.fileUrl : '/' + report.fileUrl));
-    const buf = await readPrivateMedicalFileBuffer(report.fileUrl.startsWith('/') ? absolutePath : report.fileUrl);
+    let buf: Buffer | null = null;
+    if (report.fileUrl && !report.fileUrl.startsWith('/api/lab/reports/structured/')) {
+      const absolutePath = path.resolve(process.cwd(), '.' + (report.fileUrl.startsWith('/') ? report.fileUrl : '/' + report.fileUrl));
+      buf = await readPrivateMedicalFileBuffer(report.fileUrl.startsWith('/') ? absolutePath : report.fileUrl);
+    }
+
     if (!buf) {
-      res.setHeader('Content-Type', 'text/plain');
-      res.setHeader('Content-Disposition', `attachment; filename="${report.fileName}"`);
-      res.send(`BHARAT HEALTHCONNECT - VERIFIED DIAGNOSTIC REPORT\n==============================================\nPatient: ${report.patient.user.fullName}\nTest: ${report.testName}\nDate: ${report.reportDate}\nPathologist: ${report.pathologistName}\nSummary: ${report.summaryNotes}\nStatus: Officially Verified & Digitally Signed\n==============================================`);
+      const generated = await buildAndStoreLabReportPdf(report.id);
+      buf = generated?.buffer || null;
+    }
+
+    if (!buf) {
+      res.status(404).json({ success: false, message: 'Report file unavailable.' });
       return;
     }
 
+    const downloadName = report.fileName || `${report.reportNumber || report.id}.pdf`;
     res.setHeader('Content-Type', report.mimeType || 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${report.fileName}"`);
+    res.setHeader('Content-Disposition', `${req.query.inline === '1' ? 'inline' : 'attachment'}; filename="${downloadName}"`);
     res.send(buf);
   } catch (error) {
     console.error('Download error:', error);
@@ -544,7 +827,8 @@ router.get('/reports/download/:id', authenticateToken, async (req: Authenticated
 // POST /api/lab/reports/:id/correct - Controlled Report Correction Workflow
 router.post('/reports/:id/correct', authenticateToken, requireRole(['LAB_ADMIN', 'LAB_STAFF', 'CENTRAL_ADMIN']), upload.single('revisedFile'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const { id } = req.params;
-  const { correctionReason, pathologistNotes } = req.body;
+  const { correctionReason, pathologistNotes, summaryNotes, entries } = req.body;
+  const notesText = pathologistNotes || summaryNotes;
   const file = req.file;
 
   if (!correctionReason) {
@@ -554,9 +838,9 @@ router.post('/reports/:id/correct', authenticateToken, requireRole(['LAB_ADMIN',
   }
 
   try {
-    const existing = await db.diagnosticReport.findUnique({
-      where: { id },
-      include: { patient: { include: { user: true } }, versions: true }
+    const existing = await db.diagnosticReport.findFirst({
+      where: { OR: [{ id }, { reportNumber: id }] },
+      include: { patient: { include: { user: true } }, doctor: true, versions: true }
     });
 
     if (!existing) {
@@ -571,50 +855,124 @@ router.post('/reports/:id/correct', authenticateToken, requireRole(['LAB_ADMIN',
       return;
     }
 
-    const versionNumber = existing.versions.length + 1;
+    const versionNumber = Number(existing.recordVersion || existing.versions.length || 1) + 1;
+
+    let uploadedSaved: { storageProvider: string; key: string } | null = null;
+    let uploadedChecksum: string | null = null;
+    if (file) {
+      const fBuf = fs.readFileSync(file.path);
+      uploadedChecksum = sha256Checksum(fBuf);
+      uploadedSaved = await savePrivateMedicalFile({
+        objectPath: `lab-reports/${existing.laboratoryId}/${file.filename}`,
+        localFilePath: file.path,
+        contentType: file.mimetype,
+      });
+    }
 
     await db.$transaction(async (tx) => {
-      // 1. Archive previous version in ReportVersion
+      // 1. Archive previous version in ReportVersion (preserving original version history)
       await tx.reportVersion.create({
         data: {
           reportId: existing.id,
-          versionNumber,
-          fileUrl: existing.fileUrl,
+          versionNumber: versionNumber - 1,
+          fileUrl: existing.originalPdfPath || existing.pdfPath || existing.fileUrl,
           fileName: existing.fileName,
           correctionReason,
           correctedBy: req.user!.fullName
         }
       });
 
-      // 2. Update report with revised file and notes
-      const newFileUrl = file ? `/uploads/reports/${file.filename}` : existing.fileUrl;
+      // 2. Update report retaining original reportNumber while incrementing recordVersion
+      const newFileUrl = uploadedSaved
+        ? uploadedSaved.storageProvider === 'FIREBASE_CLOUD_STORAGE'
+          ? uploadedSaved.key
+          : `/uploads/reports/${file!.filename}`
+        : existing.fileUrl;
       const newFileName = file ? file.originalname : existing.fileName;
 
       await tx.diagnosticReport.update({
         where: { id: existing.id },
         data: {
           fileUrl: newFileUrl,
+          ...(uploadedSaved ? { originalPdfPath: newFileUrl, pdfPath: newFileUrl, pdfChecksum: uploadedChecksum, storageProvider: uploadedSaved.storageProvider } : { pdfPath: null }),
           fileName: newFileName,
-          summaryNotes: pathologistNotes ? `${pathologistNotes} (Revision v${versionNumber}: ${correctionReason})` : existing.summaryNotes,
+          recordVersion: versionNumber,
+          summaryNotes: notesText ? `${notesText} (Revision v${versionNumber}: ${correctionReason})` : `${existing.summaryNotes || ''} (Revision v${versionNumber}: ${correctionReason})`.trim(),
           status: 'REVISED'
         }
       });
 
-      // 3. Notify patient about clinical correction
-      await tx.notification.create({
+      if (Array.isArray(entries) && entries.length > 0) {
+        await tx.reportResultEntry.deleteMany({ where: { reportId: existing.id } });
+        for (const item of entries) {
+          await tx.reportResultEntry.create({
+            data: {
+              reportId: existing.id,
+              parameterName: String(item.parameterName || 'Parameter'),
+              observedValue: String(item.observedValue || ''),
+              unit: String(item.unit || ''),
+              referenceRange: String(item.referenceRange || ''),
+              flag: String(item.flag || 'NORMAL'),
+            },
+          });
+        }
+      }
+
+      await tx.auditLog.create({
         data: {
-          userId: existing.patient.user.id,
-          title: `Diagnostic Report Corrected (v${versionNumber}): ${existing.testName}`,
-          message: `Vijaya Bio-Diagnostics has published a verified revision for your ${existing.testName} report. Reason: ${correctionReason}`,
-          category: 'diagnostic',
-          actionUrl: '/patient/records'
+          userId: req.user!.id,
+          userRole: req.user!.role,
+          action: 'REPORT_CORRECTED',
+          resource: 'DiagnosticReport',
+          resourceId: existing.id,
+          details: JSON.stringify({ reportNumber: existing.reportNumber, versionNumber, correctionReason })
         }
       });
+
+      // 3. Multilingual Notification to patient & referring doctor
+      await createMultilingualNotificationInTx(tx, {
+        userId: existing.patient.user.id,
+        event: 'REPORT_CORRECTED',
+        preferredLanguage: existing.patient.preferredLanguage,
+        category: 'diagnostic',
+        actionUrl: '/patient/reports',
+        vars: { ref: existing.reportNumber || existing.id, subject: existing.testName, reason: correctionReason },
+      });
+
+      if (existing.doctor?.userId) {
+        await createMultilingualNotificationInTx(tx, {
+          userId: existing.doctor.userId,
+          event: 'REPORT_CORRECTED',
+          category: 'diagnostic',
+          actionUrl: '/doctor/appointments',
+          vars: { ref: existing.reportNumber || existing.id, subject: existing.testName, reason: correctionReason },
+        });
+      }
     });
+
+    let refreshedReport: any = null;
+    if (!file) {
+      try {
+        const built = await buildAndStoreLabReportPdf(existing.id);
+        refreshedReport = built?.report || null;
+      } catch {
+        // non-fatal; PDF can be built on demand
+      }
+    }
+    if (!refreshedReport) {
+      refreshedReport = await db.diagnosticReport.findUnique({
+        where: { id: existing.id },
+        include: { results: true, versions: true, laboratory: true },
+      });
+    }
 
     res.json({
       success: true,
-      message: `Report revised successfully to version ${versionNumber}. Audit log and patient notice registered.`
+      reportNumber: existing.reportNumber,
+      versionNumber,
+      newVersion: versionNumber,
+      report: refreshedReport,
+      message: `Report ${existing.reportNumber || existing.id} revised successfully to version v${versionNumber}. Audit log and notifications registered.`
     });
   } catch (error: any) {
     if (file && fs.existsSync(file.path)) fs.unlinkSync(file.path);
@@ -650,21 +1008,39 @@ router.post('/bookings/:id/results', authenticateToken, requireRole(['LAB_ADMIN'
 
     const result = await db.$transaction(async (tx) => {
       let report = booking.report;
+      const sampleNumber = booking.sampleId || (await generateNextUniqueIdInTx(tx, 'SAMPLE'));
       if (!report) {
+        const reportNumber = await generateNextUniqueIdInTx(tx, 'DIAGNOSTIC_REPORT');
+        const verificationToken = generateOpaqueVerificationToken('BHC-VRF');
         report = await tx.diagnosticReport.create({
           data: {
+            reportNumber,
             bookingId: booking.id,
+            labRequestId: booking.id,
+            sampleId: sampleNumber,
+            sampleType: booking.sampleType || booking.test.sampleType || 'Blood',
+            sampleCollectedAt: booking.sampleCollectedAt || new Date(),
             patientId: booking.patientId,
+            doctorId: booking.doctorId || null,
+            hospitalId: booking.hospitalId || null,
+            consultationId: booking.consultationId || null,
             laboratoryId: booking.laboratoryId,
             testName: booking.test.name,
             reportDate: new Date().toISOString().split('T')[0],
-            fileUrl: `/api/lab/reports/structured/${booking.bookingRef}`,
-            fileName: `${booking.bookingRef}_Structured_Report.txt`,
-            fileSize: '4.2 KB',
-            mimeType: 'text/plain',
+            fileUrl: `/api/lab/reports/structured/${reportNumber}`,
+            fileName: `${reportNumber}.pdf`,
+            fileSize: 'Pending PDF',
+            mimeType: 'application/pdf',
+            recordVersion: 1,
+            verificationToken,
+            createdBy: req.user!.fullName,
+            verifiedBy: pathologistName || req.user!.fullName,
+            verifiedAt: new Date(),
+            publishedBy: req.user!.fullName,
+            publishedAt: new Date(),
             pathologistName: pathologistName || req.user!.fullName,
             summaryNotes: summaryNotes || 'Structured quantitative analyte panel entered and verified.',
-            status: 'AVAILABLE'
+            status: 'PUBLISHED'
           }
         });
       }
@@ -686,21 +1062,419 @@ router.post('/bookings/:id/results', authenticateToken, requireRole(['LAB_ADMIN'
 
       await tx.testBooking.update({
         where: { id: booking.id },
-        data: { status: 'AVAILABLE_TO_PATIENT' }
+        data: { status: 'PUBLISHED', sampleId: sampleNumber }
       });
 
       return { report, results: createdEntries };
     });
 
+    try {
+      const built = await buildAndStoreLabReportPdf(result.report.id);
+      result.report = built.report;
+    } catch {
+      // non-fatal; PDF can be built on demand
+    }
+
     res.status(201).json({
       success: true,
-      message: `Saved ${result.results.length} analyte results and published report to patient.`,
+      message: `Saved ${result.results.length} analyte results and published report (${result.report.reportNumber}) to patient.`,
       report: result.report,
       results: result.results
     });
   } catch (error: any) {
-    console.error('Structured lab results error:', error);
-    res.status(500).json({ success: false, message: error.message || 'Failed to save structured results.' });
+    sendRouteError(res, error, error.message || 'Failed to save structured results.');
+  }
+});
+
+// ==========================================
+// V1 DIAGNOSTIC REPORT LIFECYCLE ENDPOINTS
+// ==========================================
+async function resolveAuthorizedLabReport(idOrNumber: string, req: AuthenticatedRequest, res: Response) {
+  const report = await db.diagnosticReport.findFirst({
+    where: { OR: [{ id: idOrNumber }, { reportNumber: idOrNumber }] },
+    include: {
+      patient: { include: { user: { select: { id: true, fullName: true, abhaId: true, phone: true } } } },
+      laboratory: true,
+      booking: { include: { test: true } },
+      doctor: { include: { user: { select: { id: true, fullName: true } } } },
+      hospital: true,
+      consultation: true,
+      results: true,
+      versions: true,
+    },
+  });
+  if (!report) {
+    res.status(404).json({ success: false, message: 'Diagnostic report not found.' });
+    return null;
+  }
+
+  const isOwner = report.patient?.user?.id === req.user!.id;
+  const isLabStaff =
+    (req.user!.role === 'LAB_ADMIN' || req.user!.role === 'LAB_STAFF') &&
+    (!req.user!.laboratoryId || req.user!.laboratoryId === report.laboratoryId);
+  const isAdmin = req.user!.role === 'CENTRAL_ADMIN';
+
+  let isAuthorizedDoctor = false;
+  if (req.user!.role === 'DOCTOR') {
+    const isReferring = report.doctor?.userId === req.user!.id;
+    const consent = await db.consentRecord.findFirst({
+      where: { patientId: report.patient.user.id, doctorId: req.user!.id, status: 'ACTIVE' },
+    });
+    isAuthorizedDoctor = isReferring || Boolean(consent);
+  }
+
+  if (!isOwner && !isLabStaff && !isAdmin && !isAuthorizedDoctor) {
+    res.status(403).json({ success: false, message: 'Access Denied. Patient consent or lab authorization required.' });
+    return null;
+  }
+
+  // Patients only see verified & published/revised reports
+  if (isOwner && !['PUBLISHED', 'AVAILABLE', 'REVISED'].includes(String(report.status || '').toUpperCase())) {
+    res.status(403).json({ success: false, message: 'Report is pending laboratory verification and publication.' });
+    return null;
+  }
+
+  return report;
+}
+
+// POST /api/v1/labs/reports - Enter structured results and/or upload original PDF (BHC-LAB-YYYYMMDD-000001)
+router.post('/reports', authenticateToken, requireRole(['LAB_ADMIN', 'LAB_STAFF', 'CENTRAL_ADMIN']), upload.single('reportFile'), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const file = req.file;
+  try {
+    const { bookingId, labRequestId, summaryNotes, pathologistName, sampleType } = req.body;
+    const targetBookingId = bookingId || labRequestId;
+    if (!targetBookingId) {
+      if (file) fs.unlinkSync(file.path);
+      res.status(400).json({ success: false, message: 'bookingId (labRequestId) is required.' });
+      return;
+    }
+
+    let entries: any[] = [];
+    if (Array.isArray(req.body.entries)) {
+      entries = req.body.entries;
+    } else if (typeof req.body.entries === 'string') {
+      try { entries = JSON.parse(req.body.entries); } catch { entries = []; }
+    }
+
+    const booking = await db.testBooking.findUnique({
+      where: { id: targetBookingId },
+      include: { test: true, patient: { include: { user: true } }, laboratory: true, report: true },
+    });
+    if (!booking) {
+      if (file) fs.unlinkSync(file.path);
+      res.status(404).json({ success: false, message: 'Diagnostic lab request not found.' });
+      return;
+    }
+    if (req.user!.role !== 'CENTRAL_ADMIN' && req.user!.laboratoryId && booking.laboratoryId !== req.user!.laboratoryId) {
+      if (file) fs.unlinkSync(file.path);
+      res.status(403).json({ success: false, message: 'Forbidden: Lab request belongs to another laboratory.' });
+      return;
+    }
+
+    let uploadedSaved: { storageProvider: string; key: string } | null = null;
+    let uploadedChecksum: string | null = null;
+    if (file) {
+      uploadedChecksum = sha256Checksum(fs.readFileSync(file.path));
+      uploadedSaved = await savePrivateMedicalFile({
+        objectPath: `lab-reports/${booking.laboratoryId}/${file.filename}`,
+        localFilePath: file.path,
+        contentType: file.mimetype,
+      });
+    }
+
+    const idempotencyKey = (req.headers['idempotency-key'] as string) || req.body?.idempotencyKey || null;
+    const created = await db.$transaction(async (tx) => {
+      const priorIdem = await findIdempotencyRecordInTx(tx, 'LAB_REPORT_CREATE', idempotencyKey);
+      if (priorIdem?.responseJson) {
+        return JSON.parse(priorIdem.responseJson);
+      }
+
+      let rep = booking.report;
+      const sampleNumber = booking.sampleId || (await generateNextUniqueIdInTx(tx, 'SAMPLE'));
+      if (!rep) {
+        const reportNumber = await generateNextUniqueIdInTx(tx, 'DIAGNOSTIC_REPORT');
+        const verificationToken = generateOpaqueVerificationToken('BHC-VRF');
+        const origPath = uploadedSaved
+          ? uploadedSaved.storageProvider === 'FIREBASE_CLOUD_STORAGE'
+            ? uploadedSaved.key
+            : `/uploads/reports/${file!.filename}`
+          : null;
+
+        rep = await tx.diagnosticReport.create({
+          data: {
+            reportNumber,
+            bookingId: booking.id,
+            labRequestId: booking.id,
+            sampleId: sampleNumber,
+            sampleType: sampleType || booking.sampleType || booking.test.sampleType || 'Blood',
+            sampleCollectedAt: booking.sampleCollectedAt || new Date(),
+            patientId: booking.patientId,
+            doctorId: booking.doctorId || null,
+            hospitalId: booking.hospitalId || null,
+            consultationId: booking.consultationId || null,
+            laboratoryId: booking.laboratoryId,
+            testName: booking.test.name,
+            reportDate: new Date().toISOString().split('T')[0],
+            fileUrl: origPath || `/api/v1/labs/reports/${reportNumber}/pdf`,
+            originalPdfPath: origPath,
+            pdfPath: origPath,
+            pdfChecksum: uploadedChecksum,
+            storageProvider: uploadedSaved?.storageProvider || null,
+            fileName: file ? file.originalname : `${reportNumber}.pdf`,
+            fileSize: file ? `${(file.size / 1024).toFixed(1)} KB` : 'Generated PDF',
+            mimeType: file ? file.mimetype : 'application/pdf',
+            recordVersion: 1,
+            verificationToken,
+            createdBy: req.user!.fullName,
+            pathologistName: pathologistName || 'Pending Pathologist Verification',
+            summaryNotes: summaryNotes || 'Results entered; awaiting laboratory verification.',
+            status: 'RESULTS_ENTERED',
+          },
+        });
+      }
+
+      const createdEntries = [];
+      for (const entry of entries) {
+        const rec = await tx.reportResultEntry.create({
+          data: {
+            reportId: rep.id,
+            parameterName: String(entry.parameterName || 'Analyte'),
+            observedValue: String(entry.observedValue ?? ''),
+            unit: String(entry.unit || ''),
+            referenceRange: String(entry.referenceRange || 'See standard lab reference'),
+            flag: ['NORMAL', 'LOW', 'HIGH', 'CRITICAL'].includes(String(entry.flag)) ? String(entry.flag) : 'NORMAL',
+          },
+        });
+        createdEntries.push(rec);
+      }
+
+      await tx.testBooking.update({
+        where: { id: booking.id },
+        data: { status: 'RESULTS_ENTERED', sampleId: sampleNumber },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          userId: req.user!.id,
+          userRole: req.user!.role,
+          action: 'REPORT_RESULTS_ENTERED',
+          resource: 'DiagnosticReport',
+          resourceId: rep.id,
+          details: JSON.stringify({ reportNumber: rep.reportNumber, resultCount: createdEntries.length }),
+        },
+      });
+
+      const out = { report: rep, results: createdEntries };
+      await saveIdempotencyRecordInTx(tx, {
+        scope: 'LAB_REPORT_CREATE',
+        idempotencyKey,
+        resourceId: rep.id,
+        referenceNumber: rep.reportNumber,
+        responsePayload: out,
+      });
+      return out;
+    });
+
+    res.status(201).json({ success: true, ...created });
+  } catch (err) {
+    if (file && fs.existsSync(file.path)) fs.unlinkSync(file.path);
+    sendRouteError(res, err, 'Failed to save diagnostic report.');
+  }
+});
+
+// POST /api/v1/labs/reports/:id/verify - Verifying laboratory professional sign-off
+router.post('/reports/:id/verify', authenticateToken, requireRole(['LAB_ADMIN', 'LAB_STAFF', 'CENTRAL_ADMIN']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const existing = await db.diagnosticReport.findFirst({
+      where: { OR: [{ id: req.params.id }, { reportNumber: req.params.id }] },
+    });
+    if (!existing) {
+      res.status(404).json({ success: false, message: 'Diagnostic report not found.' });
+      return;
+    }
+    if (req.user!.role !== 'CENTRAL_ADMIN' && req.user!.laboratoryId && existing.laboratoryId !== req.user!.laboratoryId) {
+      res.status(403).json({ success: false, message: 'Forbidden: Report belongs to another laboratory.' });
+      return;
+    }
+
+    const verifierName = req.body?.verifiedBy || req.body?.pathologistName || req.user!.fullName;
+    const updated = await db.$transaction(async (tx) => {
+      const rep = await tx.diagnosticReport.update({
+        where: { id: existing.id },
+        data: {
+          status: 'VERIFIED',
+          verifiedBy: verifierName,
+          pathologistName: verifierName,
+          verifiedAt: new Date(),
+          ...(req.body?.summaryNotes ? { summaryNotes: String(req.body.summaryNotes) } : {}),
+        },
+      });
+      await tx.testBooking.update({
+        where: { id: existing.bookingId },
+        data: { status: 'VERIFIED' },
+      });
+      await tx.auditLog.create({
+        data: {
+          userId: req.user!.id,
+          userRole: req.user!.role,
+          action: 'REPORT_VERIFIED',
+          resource: 'DiagnosticReport',
+          resourceId: existing.id,
+          details: JSON.stringify({ reportNumber: existing.reportNumber, verifiedBy: verifierName }),
+        },
+      });
+      return rep;
+    });
+
+    res.json({ success: true, report: updated });
+  } catch (err) {
+    sendRouteError(res, err, 'Failed to verify diagnostic report.');
+  }
+});
+
+// POST /api/v1/labs/reports/:id/publish - Publish verified report to patient & referring doctor
+router.post('/reports/:id/publish', authenticateToken, requireRole(['LAB_ADMIN', 'LAB_STAFF', 'CENTRAL_ADMIN']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const existing = await db.diagnosticReport.findFirst({
+      where: { OR: [{ id: req.params.id }, { reportNumber: req.params.id }] },
+      include: { patient: { include: { user: true } }, laboratory: true, doctor: true },
+    });
+    if (!existing) {
+      res.status(404).json({ success: false, message: 'Diagnostic report not found.' });
+      return;
+    }
+    if (req.user!.role !== 'CENTRAL_ADMIN' && req.user!.laboratoryId && existing.laboratoryId !== req.user!.laboratoryId) {
+      res.status(403).json({ success: false, message: 'Forbidden: Report belongs to another laboratory.' });
+      return;
+    }
+    if (existing.status !== 'VERIFIED' && existing.status !== 'PUBLISHED' && existing.status !== 'AVAILABLE' && existing.status !== 'REVISED') {
+      res.status(409).json({ success: false, message: `Report must be VERIFIED before publishing (current status: ${existing.status}).` });
+      return;
+    }
+
+    const updated = await db.$transaction(async (tx) => {
+      const rep = await tx.diagnosticReport.update({
+        where: { id: existing.id },
+        data: {
+          status: 'PUBLISHED',
+          publishedBy: req.user!.fullName,
+          publishedAt: new Date(),
+        },
+      });
+      await tx.testBooking.update({
+        where: { id: existing.bookingId },
+        data: { status: 'PUBLISHED' },
+      });
+      await tx.auditLog.create({
+        data: {
+          userId: req.user!.id,
+          userRole: req.user!.role,
+          action: 'REPORT_PUBLISHED',
+          resource: 'DiagnosticReport',
+          resourceId: existing.id,
+          details: JSON.stringify({ reportNumber: existing.reportNumber }),
+        },
+      });
+      await createMultilingualNotificationInTx(tx, {
+        userId: existing.patient.user.id,
+        event: 'REPORT_PUBLISHED',
+        preferredLanguage: existing.patient.preferredLanguage,
+        category: 'diagnostic',
+        actionUrl: '/patient/reports',
+        vars: {
+          ref: existing.reportNumber || existing.id,
+          actor: existing.laboratory?.name || 'Verified Lab',
+          subject: existing.testName,
+        },
+      });
+      if (existing.doctor?.userId) {
+        await createMultilingualNotificationInTx(tx, {
+          userId: existing.doctor.userId,
+          event: 'REPORT_PUBLISHED',
+          category: 'diagnostic',
+          actionUrl: '/doctor/appointments',
+          vars: {
+            ref: existing.reportNumber || existing.id,
+            actor: existing.laboratory?.name || 'Verified Lab',
+            subject: existing.testName,
+          },
+        });
+      }
+      return rep;
+    });
+
+    if (!existing.originalPdfPath) {
+      try {
+        const built = await buildAndStoreLabReportPdf(existing.id);
+        res.json({ success: true, report: built.report });
+        return;
+      } catch {
+        // non-fatal
+      }
+    }
+
+    res.json({ success: true, report: updated });
+  } catch (err) {
+    sendRouteError(res, err, 'Failed to publish diagnostic report.');
+  }
+});
+
+// GET /api/v1/labs/reports/:id - Retrieve authorized diagnostic report metadata
+router.get('/reports/:id', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const report = await resolveAuthorizedLabReport(req.params.id, req, res);
+    if (!report) return;
+    await db.auditLog.create({
+      data: {
+        userId: req.user!.id,
+        userRole: req.user!.role,
+        action: 'REPORT_VIEW',
+        resource: 'DiagnosticReport',
+        resourceId: report.id,
+        details: JSON.stringify({ reportNumber: report.reportNumber }),
+      },
+    });
+    res.json({ success: true, report });
+  } catch (err) {
+    sendRouteError(res, err, 'Failed to retrieve diagnostic report.');
+  }
+});
+
+// GET /api/v1/labs/reports/:id/pdf - Stream original uploaded PDF or generated multi-page PDF
+router.get('/reports/:id/pdf', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const report = await resolveAuthorizedLabReport(req.params.id, req, res);
+    if (!report) return;
+
+    const preferOriginal = req.query.mode !== 'generated';
+    let buf = preferOriginal && report.originalPdfPath
+      ? await loadPrivatePdfBuffer(report.originalPdfPath)
+      : await loadPrivatePdfBuffer(report.pdfPath);
+
+    if (!buf) {
+      const built = await buildAndStoreLabReportPdf(report.id);
+      buf = built.buffer;
+    }
+
+    await db.auditLog.create({
+      data: {
+        userId: req.user!.id,
+        userRole: req.user!.role,
+        action: 'REPORT_VIEW_DOWNLOAD',
+        resource: 'DiagnosticReport',
+        resourceId: report.id,
+        details: JSON.stringify({ reportNumber: report.reportNumber, mode: preferOriginal ? 'original_or_stored' : 'generated' }),
+      },
+    });
+
+    const filename = `${report.reportNumber || report.id}.pdf`;
+    const disposition = req.query.inline === '1' ? 'inline' : 'attachment';
+    res.setHeader('Content-Type', report.mimeType && preferOriginal && report.originalPdfPath ? report.mimeType : 'application/pdf');
+    res.setHeader('Content-Disposition', `${disposition}; filename="${filename}"`);
+    res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+    res.send(buf);
+  } catch (err) {
+    sendRouteError(res, err, 'Failed to stream diagnostic report PDF.');
   }
 });
 

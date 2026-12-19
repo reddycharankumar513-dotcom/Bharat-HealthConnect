@@ -4,6 +4,7 @@ import express from 'express';
 import http from 'node:http';
 import { buildCentralErrorResponse, db, FirestoreQuotaError, isFirestoreQuotaError } from '../db.js';
 import { ensureFirestoreSeeded } from '../seedFirestore.js';
+import { generateUniqueId } from '../services/uniqueIdService.js';
 import { retrieveCuratedGuidelines } from '../ai/ragEngine.js';
 import { createSlidingWindowLimiter, resetRateLimitBuckets } from '../middleware/rateLimiter.js';
 import { requirePatientOwnership, requirePatientConsent } from '../middleware/auth.js';
@@ -57,6 +58,8 @@ test('Phase-2 Requirements R1, R2, R3, R4 Comprehensive Suite', async (t) => {
     const patientAuth = await loginAs(baseUrl, 'patient@bharathealth.in');
     const doctorAuth = await loginAs(baseUrl, 'doctor@bharathealth.in');
     const pharmacistAuth = await loginAs(baseUrl, 'pharmacy@bharathealth.in');
+    const labAdminAuth = await loginAs(baseUrl, 'laboratory@bharathealth.in');
+    const adminAuth = await loginAs(baseUrl, 'admin@bharathealth.in');
 
     await t.test('R1: Real Cross-Role 4-Role Workflow via /api/v1/* (Book -> Doctor Rx -> Pharmacy Dispense -> Records)', async () => {
       const doctorProf = await db.doctorProfile.findFirst();
@@ -118,7 +121,8 @@ test('Phase-2 Requirements R1, R2, R3, R4 Comprehensive Suite', async (t) => {
       });
       assert.equal(disp1.status, 200);
       const disp1Json: any = await disp1.json();
-      assert.equal(disp1Json.prescription.status, 'DISPENSED');
+      assert.equal(disp1Json.prescription.status, 'FULLY_DISPENSED');
+      assert.match(disp1Json.dispensingRecord.dispenseNumber, /^BHC-DSP-\d{8}-\d{6}$/);
       assert.ok(disp1Json.dispensedLines[0].remainingBatchQty >= 0);
 
       // 6. Double-dispense attempt blocked with 409
@@ -138,10 +142,321 @@ test('Phase-2 Requirements R1, R2, R3, R4 Comprehensive Suite', async (t) => {
       assert.ok(recJson.records.prescriptionRecords.some((p: any) => p.id === consultJson.prescription.id));
 
       // Cleanup test records
+      await db.dispensingRecord.deleteMany({ where: { prescriptionId: consultJson.prescription.id } });
       await db.prescriptionItem.deleteMany({ where: { prescriptionId: consultJson.prescription.id } });
       await db.prescription.delete({ where: { id: consultJson.prescription.id } });
       await db.consultation.delete({ where: { id: consultJson.consultation.id } });
       await db.appointment.delete({ where: { id: bookJson.appointment.id } });
+    });
+
+    await t.test('R1/R3/R4 Upgrade: Concurrent BHC IDs, Idempotency, Rx/Lab PDFs, Partial Dispense, Original PDF Versioning & QR Verify', async () => {
+      // 1. Concurrent Unique ID generation guarantees zero duplicates
+      const concurrentRxIds = await Promise.all(Array.from({ length: 10 }, () => generateUniqueId('PRESCRIPTION')));
+      assert.equal(new Set(concurrentRxIds).size, 10, 'Concurrent Rx IDs must be strictly unique');
+      for (const id of concurrentRxIds) {
+        assert.match(id, /^BHC-RX-\d{8}-\d{6}$/);
+      }
+      const concurrentPatIds = await Promise.all(Array.from({ length: 5 }, () => generateUniqueId('PATIENT')));
+      assert.equal(new Set(concurrentPatIds).size, 5, 'Concurrent Patient IDs must be strictly unique');
+      for (const pid of concurrentPatIds) {
+        assert.match(pid, /^BHC-PAT-\d{6}$/);
+      }
+
+      // 2. Idempotency check on Appointment creation
+      const doctorProf = await db.doctorProfile.findFirst();
+      const hospital = await db.hospital.findFirst();
+      assert.ok(doctorProf && hospital);
+      const idemKey = `test-idem-apt-${Date.now()}`;
+      const apt1Res = await fetch(`${baseUrl}/api/v1/appointments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${patientAuth.token}` },
+        body: JSON.stringify({
+          doctorId: doctorProf.id,
+          hospitalId: hospital.id,
+          date: '2027-04-10',
+          timeSlot: '09:30 AM',
+          symptoms: 'Idempotent checkup',
+          idempotencyKey: idemKey,
+        }),
+      });
+      assert.equal(apt1Res.status, 201);
+      const apt1Json: any = await apt1Res.json();
+      assert.match(apt1Json.appointment.appointmentNumber, /^BHC-APT-\d{8}-\d{6}$/);
+
+      const aptRetryRes = await fetch(`${baseUrl}/api/v1/appointments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${patientAuth.token}` },
+        body: JSON.stringify({
+          doctorId: doctorProf.id,
+          hospitalId: hospital.id,
+          date: '2027-04-10',
+          timeSlot: '09:30 AM',
+          symptoms: 'Idempotent checkup',
+          idempotencyKey: idemKey,
+        }),
+      });
+      assert.ok([200, 201].includes(aptRetryRes.status));
+      const aptRetryJson: any = await aptRetryRes.json();
+      assert.equal(aptRetryJson.appointment.id, apt1Json.appointment.id);
+      assert.equal(aptRetryJson.appointment.appointmentNumber, apt1Json.appointment.appointmentNumber);
+
+      // 3. Standalone Prescription creation -> PDF streaming -> QR Verification -> Partial/Full Dispense
+      const patProfile = await db.patientProfile.findFirst({ where: { userId: patientAuth.user.id } });
+      assert.ok(patProfile);
+
+      // Non-doctor cannot issue Rx (403)
+      const patRxForbidden = await fetch(`${baseUrl}/api/v1/prescriptions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${patientAuth.token}` },
+        body: JSON.stringify({ patientId: patProfile.id, items: [{ medicineName: 'Dolo 650', quantityPrescribed: 2 }] }),
+      });
+      assert.equal(patRxForbidden.status, 403);
+
+      const rxCreateRes = await fetch(`${baseUrl}/api/v1/prescriptions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${doctorAuth.token}` },
+        body: JSON.stringify({
+          patientId: patProfile.id,
+          appointmentId: apt1Json.appointment.id,
+          diagnosis: 'Seasonal Upper Respiratory Tract Infection',
+          clinicalNotes: 'Mild pharyngeal erythema; afebrile.',
+          items: [
+            { medicineName: 'Dolo 650', dosage: '650 mg', frequency: 'BD', route: 'Oral', duration: '3 Days', quantityPrescribed: 2, instructions: 'After meals' },
+          ],
+        }),
+      });
+      assert.equal(rxCreateRes.status, 201);
+      const rxCreateJson: any = await rxCreateRes.json();
+      const rx = rxCreateJson.prescription;
+      assert.match(rx.prescriptionNumber, /^BHC-RX-\d{8}-\d{6}$/);
+      assert.ok(rx.verificationToken?.startsWith('BHC-VRF-'));
+
+      // Patient can view and download real PDF
+      const rxGetRes = await fetch(`${baseUrl}/api/v1/prescriptions/${rx.prescriptionNumber}`, {
+        headers: { Authorization: `Bearer ${patientAuth.token}` },
+      });
+      assert.equal(rxGetRes.status, 200);
+
+      const rxPdfRes = await fetch(`${baseUrl}/api/v1/prescriptions/${rx.id}/pdf`, {
+        headers: { Authorization: `Bearer ${patientAuth.token}` },
+      });
+      assert.equal(rxPdfRes.status, 200);
+      assert.ok((rxPdfRes.headers.get('content-type') || '').includes('application/pdf'));
+      assert.ok((rxPdfRes.headers.get('content-disposition') || '').includes(`${rx.prescriptionNumber}.pdf`));
+      const rxPdfBuf = Buffer.from(await rxPdfRes.arrayBuffer());
+      assert.equal(rxPdfBuf.toString('latin1', 0, 5), '%PDF-');
+
+      // Unauthorized user (lab admin) cannot read patient's prescription PDF (403)
+      const unauthPdfRes = await fetch(`${baseUrl}/api/v1/prescriptions/${rx.id}/pdf`, {
+        headers: { Authorization: `Bearer ${labAdminAuth.token}` },
+      });
+      assert.equal(unauthPdfRes.status, 403);
+
+      // QR Verification works with auth and rejects unauthenticated requests
+      const unauthQrRes = await fetch(`${baseUrl}/api/v1/records/verify/${rx.verificationToken}`);
+      assert.equal(unauthQrRes.status, 401);
+      const forbiddenQrRes = await fetch(`${baseUrl}/api/v1/records/verify/${rx.verificationToken}`, {
+        headers: { Authorization: `Bearer ${labAdminAuth.token}` },
+      });
+      assert.equal(forbiddenQrRes.status, 403);
+      const okQrRes = await fetch(`${baseUrl}/api/v1/records/verify/${rx.verificationToken}`, {
+        headers: { Authorization: `Bearer ${pharmacistAuth.token}` },
+      });
+      assert.equal(okQrRes.status, 200);
+      const okQrJson: any = await okQrRes.json();
+      assert.equal(okQrJson.verified, true);
+      assert.equal(okQrJson.metadata.referenceNumber, rx.prescriptionNumber);
+
+      // Pharmacist search by BHC-RX ID, partial dispense, then remaining dispense
+      const pharmSearch = await fetch(`${baseUrl}/api/pharmacy/prescriptions?search=${encodeURIComponent(rx.prescriptionNumber)}`, {
+        headers: { Authorization: `Bearer ${pharmacistAuth.token}` },
+      });
+      assert.equal(pharmSearch.status, 200);
+      const pharmSearchJson: any = await pharmSearch.json();
+      assert.ok(pharmSearchJson.prescriptions.some((p: any) => p.id === rx.id));
+
+      const partialDispRes = await fetch(`${baseUrl}/api/v1/prescriptions/${rx.id}/dispense`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${pharmacistAuth.token}` },
+        body: JSON.stringify({ partial: true, quantityPerItem: 1 }),
+      });
+      assert.equal(partialDispRes.status, 200);
+      const partialDispJson: any = await partialDispRes.json();
+      assert.equal(partialDispJson.prescription.status, 'PARTIALLY_DISPENSED');
+      assert.match(partialDispJson.dispensingRecord.dispenseNumber, /^BHC-DSP-\d{8}-\d{6}$/);
+
+      const finalDispRes = await fetch(`${baseUrl}/api/v1/prescriptions/${rx.id}/dispense`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${pharmacistAuth.token}` },
+        body: JSON.stringify({ partial: false, quantityPerItem: 1 }),
+      });
+      assert.equal(finalDispRes.status, 200);
+      const finalDispJson: any = await finalDispRes.json();
+      assert.equal(finalDispJson.prescription.status, 'FULLY_DISPENSED');
+
+      // 4. Lab Request (BHC-REQ) -> Sample (BHC-SMP) -> Results Entered (hidden until publish) -> Verify -> Publish (BHC-LAB) -> Correction v2 -> PDF download
+      const labTest = await db.diagnosticTest.findFirst();
+      assert.ok(labTest);
+      const reqCreateRes = await fetch(`${baseUrl}/api/v1/labs/requests`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${doctorAuth.token}` },
+        body: JSON.stringify({
+          patientId: patProfile.id,
+          testId: labTest.id,
+          consultationId: rxCreateJson.consultation?.id,
+          scheduledDate: '2027-04-11',
+          scheduledTime: '08:30 AM',
+        }),
+      });
+      assert.equal(reqCreateRes.status, 201);
+      const reqCreateJson: any = await reqCreateRes.json();
+      const labBooking = reqCreateJson.booking;
+      assert.match(labBooking.bookingRef, /^BHC-REQ-\d{8}-\d{6}$/);
+
+      const smpRes = await fetch(`${baseUrl}/api/lab/bookings/${labBooking.id}/sample-status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${labAdminAuth.token}` },
+        body: JSON.stringify({ status: 'SAMPLE_COLLECTED', sampleType: 'EDTA Whole Blood' }),
+      });
+      assert.equal(smpRes.status, 200);
+      const smpJson: any = await smpRes.json();
+      assert.match(smpJson.booking.sampleId, /^BHC-SMP-\d{8}-\d{6}$/);
+
+      // Draft report (publish: false) is hidden from patient PDF download until verified & published
+      const draftRepRes = await fetch(`${baseUrl}/api/v1/labs/reports`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${labAdminAuth.token}` },
+        body: JSON.stringify({
+          bookingId: labBooking.id,
+          publish: false,
+          summaryNotes: 'Preliminary hematology results awaiting pathologist sign-off.',
+          entries: [{ parameterName: 'Hemoglobin', observedValue: '13.8', unit: 'g/dL', referenceRange: '13.0 - 17.0', flag: 'NORMAL' }],
+        }),
+      });
+      assert.equal(draftRepRes.status, 201);
+      const draftRepJson: any = await draftRepRes.json();
+      const labReport = draftRepJson.report;
+      assert.match(labReport.reportNumber, /^BHC-LAB-\d{8}-\d{6}$/);
+      assert.equal(labReport.status, 'RESULTS_ENTERED');
+
+      const blockedDraftPdf = await fetch(`${baseUrl}/api/v1/labs/reports/${labReport.id}/pdf`, {
+        headers: { Authorization: `Bearer ${patientAuth.token}` },
+      });
+      assert.equal(blockedDraftPdf.status, 403);
+
+      // Verify & Publish
+      const verifyRepRes = await fetch(`${baseUrl}/api/v1/labs/reports/${labReport.id}/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${labAdminAuth.token}` },
+        body: JSON.stringify({ pathologistName: 'Dr. Sunita Kulkarni, MD (Path)' }),
+      });
+      assert.equal(verifyRepRes.status, 200);
+
+      const pubRepRes = await fetch(`${baseUrl}/api/v1/labs/reports/${labReport.id}/publish`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${labAdminAuth.token}` },
+        body: JSON.stringify({}),
+      });
+      assert.equal(pubRepRes.status, 200);
+      const pubRepJson: any = await pubRepRes.json();
+      assert.equal(pubRepJson.report.status, 'PUBLISHED');
+
+      // Patient downloads real lab PDF & verifies QR
+      const labPdfRes = await fetch(`${baseUrl}/api/v1/labs/reports/${labReport.id}/pdf`, {
+        headers: { Authorization: `Bearer ${patientAuth.token}` },
+      });
+      assert.equal(labPdfRes.status, 200);
+      assert.ok((labPdfRes.headers.get('content-disposition') || '').includes(`${labReport.reportNumber}.pdf`));
+      const labPdfBuf = Buffer.from(await labPdfRes.arrayBuffer());
+      assert.equal(labPdfBuf.toString('latin1', 0, 5), '%PDF-');
+
+      const labQrRes = await fetch(`${baseUrl}/api/v1/records/verify/${labReport.verificationToken}`, {
+        headers: { Authorization: `Bearer ${patientAuth.token}` },
+      });
+      assert.equal(labQrRes.status, 200);
+
+      // Correction preserves original reportNumber and increments version to v2
+      const corrRes = await fetch(`${baseUrl}/api/lab/reports/${labReport.id}/correct`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${labAdminAuth.token}` },
+        body: JSON.stringify({
+          correctionReason: 'Corrected instrument decimal calibration',
+          summaryNotes: 'Corrected Hemoglobin value confirmed at 13.9 g/dL.',
+          entries: [{ parameterName: 'Hemoglobin', observedValue: '13.9', unit: 'g/dL', referenceRange: '13.0 - 17.0', flag: 'NORMAL' }],
+        }),
+      });
+      assert.equal(corrRes.status, 200);
+      const corrJson: any = await corrRes.json();
+      assert.equal(corrJson.report.reportNumber, labReport.reportNumber);
+      assert.equal(corrJson.newVersion, 2);
+      assert.equal(corrJson.report.status, 'REVISED');
+
+      // 5. Original Uploaded PDF Upload + Download test
+      const req2Res = await fetch(`${baseUrl}/api/v1/labs/requests`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${doctorAuth.token}` },
+        body: JSON.stringify({ patientId: patProfile.id, testId: labTest.id, scheduledDate: '2027-04-12', scheduledTime: '10:00 AM' }),
+      });
+      assert.equal(req2Res.status, 201);
+      const req2Json: any = await req2Res.json();
+      const origPdfBytes = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n', 'latin1');
+      const uploadForm = new FormData();
+      uploadForm.append('bookingId', req2Json.booking.id);
+      uploadForm.append('pathologistName', 'Dr. Sunita Kulkarni, MD');
+      uploadForm.append('summaryNotes', 'Original PDF instrument printout');
+      uploadForm.append('reportFile', new Blob([origPdfBytes], { type: 'application/pdf' }), 'original-instrument.pdf');
+      const origUploadRes = await fetch(`${baseUrl}/api/lab/reports/upload`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${labAdminAuth.token}` },
+        body: uploadForm,
+      });
+      assert.equal(origUploadRes.status, 201);
+      const origUploadJson: any = await origUploadRes.json();
+      assert.match(origUploadJson.report.reportNumber, /^BHC-LAB-\d{8}-\d{6}$/);
+      const origDlRes = await fetch(`${baseUrl}/api/v1/labs/reports/${origUploadJson.report.id}/pdf`, {
+        headers: { Authorization: `Bearer ${patientAuth.token}` },
+      });
+      assert.equal(origDlRes.status, 200);
+      const origDlBuf = Buffer.from(await origDlRes.arrayBuffer());
+      assert.equal(origDlBuf.toString('latin1'), origPdfBytes.toString('latin1'));
+
+      // 6. FHIR R4 Bundle includes BHC-* identifiers + Backfill endpoint requires CENTRAL_ADMIN
+      const fhirRes = await fetch(`${baseUrl}/api/v1/fhir/patient/${patProfile.id}`, {
+        headers: { Authorization: `Bearer ${patientAuth.token}` },
+      });
+      assert.equal(fhirRes.status, 200);
+      const fhirJson: any = await fhirRes.json();
+      const medReqs = fhirJson.fhirBundle.entry.filter((e: any) => e.resource.resourceType === 'MedicationRequest').map((e: any) => e.resource);
+      const diagReps = fhirJson.fhirBundle.entry.filter((e: any) => e.resource.resourceType === 'DiagnosticReport').map((e: any) => e.resource);
+      assert.ok(medReqs.some((m: any) => m.identifier?.some((i: any) => i.value === rx.prescriptionNumber)));
+      assert.ok(diagReps.some((d: any) => d.identifier?.some((i: any) => i.value === labReport.reportNumber)));
+
+      const backfillDenied = await fetch(`${baseUrl}/api/admin/backfill-ids`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${patientAuth.token}` },
+      });
+      assert.equal(backfillDenied.status, 403);
+      const backfillOk = await fetch(`${baseUrl}/api/admin/backfill-ids`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminAuth.token}` },
+      });
+      assert.equal(backfillOk.status, 200);
+
+      // Cleanup synthetic records created in this test
+      await db.reportResultEntry.deleteMany({ where: { reportId: labReport.id } });
+      await db.reportVersion.deleteMany({ where: { reportId: labReport.id } });
+      await db.diagnosticReport.delete({ where: { id: labReport.id } });
+      await db.diagnosticReport.delete({ where: { id: origUploadJson.report.id } });
+      await db.sample.deleteMany({ where: { bookingId: labBooking.id } });
+      await db.testBooking.delete({ where: { id: labBooking.id } });
+      await db.testBooking.delete({ where: { id: req2Json.booking.id } });
+      await db.dispensingRecord.deleteMany({ where: { prescriptionId: rx.id } });
+      await db.prescriptionItem.deleteMany({ where: { prescriptionId: rx.id } });
+      await db.prescription.delete({ where: { id: rx.id } });
+      if (rx.consultationId) {
+        await db.consultation.delete({ where: { id: rx.consultationId } }).catch(() => {});
+      }
+      await db.appointment.delete({ where: { id: apt1Json.appointment.id } });
     });
 
     await t.test('R2: Curated Clinical RAG cites WHO/ICMR/MoHFW sources and refuses out-of-scope queries cleanly', () => {

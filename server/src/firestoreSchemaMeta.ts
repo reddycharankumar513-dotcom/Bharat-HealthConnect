@@ -1117,9 +1117,19 @@ export const FIRESTORE_SCHEMA_META: Record<string, FirestoreModelMeta> = {
         "fkField": "testId",
         "targetKey": "id"
       },
-      "laboratory": {
-        "targetModel": "diagnosticLaboratory",
-        "fkField": "laboratoryId",
+      "doctor": {
+        "targetModel": "doctorProfile",
+        "fkField": "doctorId",
+        "targetKey": "id"
+      },
+      "hospital": {
+        "targetModel": "hospital",
+        "fkField": "hospitalId",
+        "targetKey": "id"
+      },
+      "consultation": {
+        "targetModel": "consultation",
+        "fkField": "consultationId",
         "targetKey": "id"
       }
     },
@@ -1183,6 +1193,21 @@ export const FIRESTORE_SCHEMA_META: Record<string, FirestoreModelMeta> = {
       "laboratory": {
         "targetModel": "diagnosticLaboratory",
         "fkField": "laboratoryId",
+        "targetKey": "id"
+      },
+      "doctor": {
+        "targetModel": "doctorProfile",
+        "fkField": "doctorId",
+        "targetKey": "id"
+      },
+      "hospital": {
+        "targetModel": "hospital",
+        "fkField": "hospitalId",
+        "targetKey": "id"
+      },
+      "consultation": {
+        "targetModel": "consultation",
+        "fkField": "consultationId",
         "targetKey": "id"
       }
     },
@@ -2538,11 +2563,27 @@ export const FIRESTORE_SCHEMA_META: Record<string, FirestoreModelMeta> = {
         "targetModel": "doctorProfile",
         "fkField": "doctorId",
         "targetKey": "id"
+      },
+      "hospital": {
+        "targetModel": "hospital",
+        "fkField": "hospitalId",
+        "targetKey": "id"
+      },
+      "appointment": {
+        "targetModel": "appointment",
+        "fkField": "appointmentId",
+        "targetKey": "id"
       }
     },
     "hasMany": {
       "items": {
         "targetModel": "prescriptionItem",
+        "fkField": "prescriptionId",
+        "targetKey": "id",
+        "isList": true
+      },
+      "dispensings": {
+        "targetModel": "dispensingRecord",
         "fkField": "prescriptionId",
         "targetKey": "id",
         "isList": true
@@ -3701,6 +3742,55 @@ export const FIRESTORE_SCHEMA_META: Record<string, FirestoreModelMeta> = {
     "uniqueFields": [],
     "compoundUniques": [],
     "belongsTo": {},
+    "hasMany": {}
+  },
+  "sequenceCounter": {
+    "modelName": "SequenceCounter",
+    "collection": "sequenceCounters",
+    "defaults": {
+      "seq": 0
+    },
+    "uniqueFields": [],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  "idempotencyRecord": {
+    "modelName": "IdempotencyRecord",
+    "collection": "idempotencyRecords",
+    "defaults": {},
+    "uniqueFields": [],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  "dispensingRecord": {
+    "modelName": "DispensingRecord",
+    "collection": "dispensingRecords",
+    "defaults": {
+      "status": "COMPLETED"
+    },
+    "uniqueFields": [
+      "dispenseNumber"
+    ],
+    "compoundUniques": [],
+    "belongsTo": {
+      "prescription": {
+        "targetModel": "prescription",
+        "fkField": "prescriptionId",
+        "targetKey": "id"
+      },
+      "pharmacy": {
+        "targetModel": "pharmacy",
+        "fkField": "pharmacyId",
+        "targetKey": "id"
+      },
+      "patient": {
+        "targetModel": "patientProfile",
+        "fkField": "patientId",
+        "targetKey": "id"
+      }
+    },
     "hasMany": {}
   }
 };

@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { api } from '../../services/api';
 import { StatusBadge } from '../../components/common/StatusBadge';
-import { ShoppingCart, Truck, CheckCircle2, PackageCheck, Pill, XCircle, RefreshCw } from 'lucide-react';
+import { PdfViewerModal } from '../../components/common/PdfViewerModal';
+import { ShoppingCart, Truck, CheckCircle2, PackageCheck, Pill, XCircle, RefreshCw, Search, QrCode, FileText, Download } from 'lucide-react';
 
 export const PharmacyOrdersPage: React.FC = () => {
   const { purchaseOrders, updatePOStatus, receiveGoods, isAuthenticated, showToast } = useApp();
@@ -11,14 +12,22 @@ export const PharmacyOrdersPage: React.FC = () => {
   const [prescriptions, setPrescriptions] = useState<any[]>([]);
   const [livePOs, setLivePOs] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
+  const [rxSearch, setRxSearch] = useState('');
+  const [qrInput, setQrInput] = useState('');
+  const [viewingRxPdf, setViewingRxPdf] = useState<any | null>(null);
+  const [lastReceipt, setLastReceipt] = useState<any | null>(null);
 
-  const loadOrders = async () => {
+  const loadOrders = async (searchQuery?: string) => {
     if (!isAuthenticated) return;
     setLoading(true);
     try {
+      const q = searchQuery !== undefined ? searchQuery : rxSearch;
+      const rxUrl = q.trim()
+        ? `/pharmacy/prescriptions?search=${encodeURIComponent(q.trim())}`
+        : '/pharmacy/prescriptions';
       const [ordRes, rxRes, poRes] = await Promise.all([
         api.get('/marketplace/orders'),
-        api.get('/pharmacy/prescriptions'),
+        api.get(rxUrl),
         api.get('/pharmacy/purchase-orders'),
       ]);
       if (ordRes.success && Array.isArray(ordRes.orders)) setPatientOrders(ordRes.orders);
@@ -29,14 +38,51 @@ export const PharmacyOrdersPage: React.FC = () => {
     }
   };
 
-  const handleDispenseRx = async (rxId: string) => {
-    const res = await api.post(`/pharmacy/prescriptions/${rxId}/dispense`, { quantityPerItem: 1 });
+  const handleScanOrLookupQr = async () => {
+    const raw = qrInput.trim();
+    if (!raw) return;
+    const token = raw.includes('/verify/') ? raw.split('/verify/').pop() || raw : raw;
+    const res = await api.get(`/v1/records/verify/${encodeURIComponent(token)}`);
+    if (res.success && res.recordType === 'PRESCRIPTION' && res.clinicalRecord) {
+      setActiveTab('doctor_prescriptions');
+      setRxSearch(res.clinicalRecord.prescriptionNumber || token);
+      loadOrders(res.clinicalRecord.prescriptionNumber || token);
+      showToast(`Verified QR: ${res.metadata?.referenceNumber} (${res.metadata?.verificationStatus})`, 'success');
+    } else {
+      showToast(res.message || 'QR verification failed for prescription', 'error');
+    }
+  };
+
+  const handleDispenseRx = async (rxId: string, partial = false) => {
+    const res = await api.post(`/v1/prescriptions/${rxId}/dispense`, {
+      quantityPerItem: 1,
+      partial,
+    });
     if (res.success) {
       showToast(res.message || 'Prescription verified & dispensed atomically', 'success');
+      if (res.receipt || res.dispensingRecord) {
+        setLastReceipt(res.receipt || res.dispensingRecord);
+      }
       loadOrders();
     } else {
       showToast(res.message || 'Failed to dispense prescription', 'error');
     }
+  };
+
+  const handleDownloadRxPdf = async (rx: any) => {
+    const res = await api.fetchBlob(`/v1/prescriptions/${rx.id}/pdf`);
+    if (!res.success || !res.blob) {
+      showToast(res.message || 'Unable to download prescription PDF', 'error');
+      return;
+    }
+    const url = URL.createObjectURL(res.blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${rx.prescriptionNumber || rx.id}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
   };
 
   useEffect(() => {
@@ -95,7 +141,7 @@ export const PharmacyOrdersPage: React.FC = () => {
         </div>
 
         <button
-          onClick={loadOrders}
+          onClick={() => loadOrders()}
           className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1.5"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -215,48 +261,148 @@ export const PharmacyOrdersPage: React.FC = () => {
           )}
         </div>
       ) : activeTab === 'doctor_prescriptions' ? (
-        <div className="space-y-3">
+        <div className="space-y-4">
+          {/* Search by Prescription ID & QR Verification */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="flex gap-2">
+              <div className="relative flex-1">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={rxSearch}
+                  onChange={(e) => setRxSearch(e.target.value)}
+                  placeholder="Search by BHC-RX-YYYYMMDD-... or patient name"
+                  className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => loadOrders(rxSearch)}
+                className="px-3.5 py-2 bg-teal-600 text-white rounded-xl text-xs font-bold"
+              >
+                Search Rx
+              </button>
+            </div>
+            <div className="flex gap-2">
+              <div className="relative flex-1">
+                <QrCode className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={qrInput}
+                  onChange={(e) => setQrInput(e.target.value)}
+                  placeholder="Paste QR token (BHC-VRF-...) or verify URL"
+                  className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={handleScanOrLookupQr}
+                className="px-3.5 py-2 bg-slate-900 text-white rounded-xl text-xs font-bold whitespace-nowrap"
+              >
+                Verify QR
+              </button>
+            </div>
+          </div>
+
+          {lastReceipt && (
+            <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div>
+                <span className="font-mono font-bold text-emerald-800">{lastReceipt.dispenseNumber}</span>
+                <span className="text-emerald-900 ml-2">
+                  Dispensing Receipt issued for {lastReceipt.prescriptionNumber} ({lastReceipt.pharmacyName})
+                </span>
+              </div>
+              <button type="button" onClick={() => setLastReceipt(null)} className="text-emerald-700 font-bold underline">
+                Dismiss
+              </button>
+            </div>
+          )}
+
           {prescriptions.length === 0 ? (
             <div className="bg-white rounded-3xl border border-slate-200 p-10 text-center text-xs text-slate-400">
-              No electronic prescriptions issued by doctors yet.
+              No electronic prescriptions matched your search.
             </div>
           ) : (
-            prescriptions.map((rx) => (
-              <div key={rx.id} className="bg-white rounded-2xl border border-slate-200 p-5 shadow-card space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
-                  <div>
-                    <span className="font-mono text-xs font-bold text-slate-900">{rx.prescriptionNumber}</span>
-                    <span className="text-xs text-slate-500 ml-3">
-                      Patient: <strong>{rx.patient?.user?.fullName || 'Patient'}</strong> &bull; Dr.{' '}
-                      <strong>{rx.doctor?.user?.fullName || 'Clinician'}</strong>
-                    </span>
-                  </div>
-                  <StatusBadge status={rx.status || 'ACTIVE'} />
-                </div>
-                <div className="space-y-1 text-xs">
-                  {rx.items?.map((it: any) => (
-                    <div key={it.id} className="text-slate-700">
-                      <strong>{it.medicineName}</strong> &bull; {it.dosage} &bull; {it.frequency} ({it.duration}) — {it.instructions}
+            prescriptions.map((rx) => {
+              const isFullyDispensed = ['DISPENSED', 'FULLY_DISPENSED'].includes(rx.status);
+              const isBlocked = ['CANCELLED', 'EXPIRED'].includes(rx.status);
+              return (
+                <div key={rx.id} className="bg-white rounded-2xl border border-slate-200 p-5 shadow-card space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                    <div>
+                      <span className="font-mono text-xs font-bold text-slate-900">{rx.prescriptionNumber}</span>
+                      <span className="text-xs text-slate-500 ml-3">
+                        Patient: <strong>{rx.patient?.user?.fullName || 'Patient'}</strong> &bull; Dr.{' '}
+                        <strong>{rx.doctor?.user?.fullName || 'Clinician'}</strong>
+                      </span>
                     </div>
-                  ))}
+                    <div className="flex items-center gap-2">
+                      {rx.dispenseNumber && (
+                        <span className="font-mono text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                          {rx.dispenseNumber}
+                        </span>
+                      )}
+                      <StatusBadge status={rx.status || 'ISSUED'} />
+                    </div>
+                  </div>
+                  <div className="space-y-1 text-xs">
+                    {rx.items?.map((it: any) => (
+                      <div key={it.id} className="text-slate-700 flex flex-wrap items-center justify-between gap-2">
+                        <span>
+                          <strong>{it.medicineName}</strong> &bull; {it.dosage} &bull; {it.frequency} ({it.duration}) — {it.instructions}
+                        </span>
+                        <span className="text-[11px] font-mono text-slate-500">
+                          Dispensed: {it.quantityDispensed || 0}/{it.quantityPrescribed || 1}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setViewingRxPdf(rx)}
+                        className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold inline-flex items-center gap-1"
+                      >
+                        <FileText className="w-3.5 h-3.5" /> View PDF
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadRxPdf(rx)}
+                        className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold inline-flex items-center gap-1"
+                      >
+                        <Download className="w-3.5 h-3.5" /> Download
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {!isFullyDispensed && !isBlocked ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleDispenseRx(rx.id, true)}
+                            className="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-xl text-xs font-bold"
+                          >
+                            Partial Dispense
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDispenseRx(rx.id, false)}
+                            className="px-3.5 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Dispense Full Rx Atomically</span>
+                          </button>
+                        </>
+                      ) : (
+                        <span className="px-3 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl text-[11px] font-bold">
+                          {rx.status === 'CANCELLED' ? 'Cancelled' : rx.status === 'EXPIRED' ? 'Expired' : 'Verified & Fully Dispensed'}
+                        </span>
+                      )}
+                    </div>
+                  </div>
                 </div>
-                <div className="flex items-center justify-end pt-2">
-                  {rx.status !== 'DISPENSED' ? (
-                    <button
-                      onClick={() => handleDispenseRx(rx.id)}
-                      className="px-3.5 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Verify Rx & Dispense Atomically</span>
-                    </button>
-                  ) : (
-                    <span className="px-3 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl text-[11px] font-bold">
-                      Verified & Dispensed
-                    </span>
-                  )}
-                </div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
       ) : (
@@ -324,6 +470,17 @@ export const PharmacyOrdersPage: React.FC = () => {
             </table>
           </div>
         </div>
+      )}
+      {viewingRxPdf && (
+        <PdfViewerModal
+          isOpen={!!viewingRxPdf}
+          onClose={() => setViewingRxPdf(null)}
+          title={`E-Prescription ${viewingRxPdf.prescriptionNumber}`}
+          referenceNumber={viewingRxPdf.prescriptionNumber}
+          pdfEndpoint={`/v1/prescriptions/${viewingRxPdf.id}/pdf`}
+          fileName={`${viewingRxPdf.prescriptionNumber || viewingRxPdf.id}.pdf`}
+          verificationToken={viewingRxPdf.verificationToken || viewingRxPdf.prescriptionNumber}
+        />
       )}
     </div>
   );

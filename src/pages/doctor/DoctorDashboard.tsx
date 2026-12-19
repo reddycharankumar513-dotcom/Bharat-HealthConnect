@@ -9,6 +9,7 @@ import { mockMedicalRecords } from '../../data/mockRecords';
 import { Appointment, PrescriptionItem } from '../../types';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { DoctorConsultationModal } from './DoctorConsultationModal';
+import { PdfViewerModal } from '../../components/common/PdfViewerModal';
 import {
   Users,
   Calendar,
@@ -28,6 +29,7 @@ import {
   AlertTriangle,
   Save,
   XCircle,
+  Eye,
 } from 'lucide-react';
 
 type ClinicalTab = 'consultation' | 'history' | 'reports' | 'diagnostics' | 'prescription' | 'followup';
@@ -41,6 +43,21 @@ export const DoctorDashboard: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'PENDING' | 'COMPLETED'>('ALL');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [centerTab, setCenterTab] = useState<ClinicalTab>('consultation');
+  const [consentedRecords, setConsentedRecords] = useState<{ reports: any[]; prescriptions: any[]; error?: string } | null>(null);
+  const [docPdfModal, setDocPdfModal] = useState<{ title: string; ref: string; endpoint: string; fileName: string; token?: string } | null>(null);
+
+  const loadConsentedRecords = async (patientId?: string) => {
+    if (!patientId || !isAuthenticated) return;
+    const res = await api.get(`/v1/patients/${encodeURIComponent(patientId)}/records`);
+    if (res.success && res.records) {
+      setConsentedRecords({
+        reports: res.records.diagnosticReports || [],
+        prescriptions: res.records.prescriptionRecords || [],
+      });
+    } else {
+      setConsentedRecords({ reports: [], prescriptions: [], error: res.message || 'Active ABHA patient consent required to load clinical records.' });
+    }
+  };
 
   // Interactive clinical & Rx state for the selected appointment
   const [clinicalNotes, setClinicalNotes] = useState('');
@@ -364,16 +381,76 @@ export const DoctorDashboard: React.FC = () => {
               )}
 
               {centerTab === 'reports' && (
-                <div className="space-y-2 text-xs">
-                  <div className="p-4 rounded-xl bg-[#F5F7FA] dark:bg-[#080F20] border border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                <div className="space-y-3 text-xs">
+                  <div className="p-4 rounded-xl bg-[#F5F7FA] dark:bg-[#080F20] border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <div className="font-bold">Diagnostic &amp; Imaging Results</div>
-                      <p className="text-[11px] text-slate-500">Review lab analytes or open the Medical Computer Vision queue.</p>
+                      <p className="text-[11px] text-slate-500">Fetch consent-authorized lab reports &amp; past prescriptions or open Medical Vision.</p>
                     </div>
-                    <Link to="/vision" className="px-3 py-1.5 rounded-lg bg-[#2563EB] text-white font-bold text-[11px]">
-                      Open Imaging
-                    </Link>
+                    <div className="flex gap-2">
+                      {isAuthenticated && activePatient?.patientId && (
+                        <button
+                          type="button"
+                          onClick={() => loadConsentedRecords(activePatient.patientId)}
+                          className="px-3 py-1.5 rounded-lg bg-teal-600 text-white font-bold text-[11px]"
+                        >
+                          Load Consented Records
+                        </button>
+                      )}
+                      <Link to="/vision" className="px-3 py-1.5 rounded-lg bg-[#2563EB] text-white font-bold text-[11px]">
+                        Open Imaging
+                      </Link>
+                    </div>
                   </div>
+                  {consentedRecords?.error && (
+                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-medium">
+                      {consentedRecords.error}
+                    </div>
+                  )}
+                  {(consentedRecords?.reports || []).map((rep: any) => (
+                    <div key={rep.id} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                      <div>
+                        <span className="font-mono text-[10px] font-bold text-teal-700">{rep.reportNumber || rep.id}</span>
+                        <div className="font-bold">{rep.testName}</div>
+                        <div className="text-[11px] text-slate-500">{rep.reportDate} &bull; {rep.status}</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setDocPdfModal({
+                          title: `${rep.testName} (${rep.reportNumber || rep.id})`,
+                          ref: rep.reportNumber || rep.id,
+                          endpoint: `/v1/labs/reports/${rep.id}/pdf`,
+                          fileName: `${rep.reportNumber || rep.id}.pdf`,
+                          token: rep.verificationToken || rep.reportNumber,
+                        })}
+                        className="px-3 py-1.5 rounded-lg bg-teal-600 text-white font-bold text-[11px] inline-flex items-center gap-1"
+                      >
+                        <Eye className="w-3.5 h-3.5" /> View PDF
+                      </button>
+                    </div>
+                  ))}
+                  {(consentedRecords?.prescriptions || []).map((rx: any) => (
+                    <div key={rx.id} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                      <div>
+                        <span className="font-mono text-[10px] font-bold text-indigo-700">{rx.prescriptionNumber}</span>
+                        <div className="font-bold">{rx.diagnosis || 'Prescription'}</div>
+                        <div className="text-[11px] text-slate-500">{rx.status}</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setDocPdfModal({
+                          title: `Prescription ${rx.prescriptionNumber}`,
+                          ref: rx.prescriptionNumber,
+                          endpoint: `/v1/prescriptions/${rx.id}/pdf`,
+                          fileName: `${rx.prescriptionNumber}.pdf`,
+                          token: rx.verificationToken || rx.prescriptionNumber,
+                        })}
+                        className="px-3 py-1.5 rounded-lg bg-slate-800 text-white font-bold text-[11px] inline-flex items-center gap-1"
+                      >
+                        <Eye className="w-3.5 h-3.5" /> View Rx PDF
+                      </button>
+                    </div>
+                  ))}
                 </div>
               )}
 
@@ -646,6 +723,17 @@ export const DoctorDashboard: React.FC = () => {
         onClose={() => setActiveConsultation(null)}
         appointment={activeConsultation}
       />
+      {docPdfModal && (
+        <PdfViewerModal
+          isOpen={!!docPdfModal}
+          onClose={() => setDocPdfModal(null)}
+          title={docPdfModal.title}
+          referenceNumber={docPdfModal.ref}
+          pdfEndpoint={docPdfModal.endpoint}
+          fileName={docPdfModal.fileName}
+          verificationToken={docPdfModal.token}
+        />
+      )}
     </div>
   );
 };

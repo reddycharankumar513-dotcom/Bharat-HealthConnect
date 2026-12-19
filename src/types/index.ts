@@ -195,6 +195,8 @@ export interface PrescriptionItem {
   medicineName: string;
   dosage: string;
   frequency: string;
+  route?: string;
+  quantityPrescribed?: number;
   duration: string;
   instructions: string;
 }

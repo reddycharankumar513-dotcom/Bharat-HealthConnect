@@ -142,4 +142,31 @@ export const api = {
       return { success: false, message: error.message || 'Network request failed.' };
     }
   },
+
+  fetchBlob: async (
+    endpoint: string
+  ): Promise<{ success: boolean; blob?: Blob; contentType?: string; fileName?: string; status?: number; message?: string }> => {
+    try {
+      const res = await fetch(`${BASE_URL}${endpoint}`, {
+        method: 'GET',
+        headers: getHeaders(true),
+      });
+      if (!res.ok) {
+        const parsed = await parseResponse(res);
+        return { success: false, status: res.status, message: parsed.message || `HTTP ${res.status}` };
+      }
+      const blob = await res.blob();
+      const disp = res.headers.get('content-disposition') || '';
+      const fnMatch = disp.match(/filename="?([^"]+)"?/i);
+      return {
+        success: true,
+        blob,
+        contentType: res.headers.get('content-type') || blob.type || 'application/pdf',
+        fileName: fnMatch?.[1] || undefined,
+        status: res.status,
+      };
+    } catch (error: any) {
+      return { success: false, message: error?.message || 'Failed to download binary record.' };
+    }
+  },
 };

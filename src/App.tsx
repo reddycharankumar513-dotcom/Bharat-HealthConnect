@@ -10,6 +10,7 @@ import { AppShell } from './layouts/AppShell';
 import { LandingPage } from './pages/public/LandingPage';
 import { RoleSelectorPage } from './pages/public/RoleSelectorPage';
 import { EmergencyPage } from './pages/public/EmergencyPage';
+import { VerifyRecordPage } from './pages/public/VerifyRecordPage';
 const ExperienceDemoPage = lazy(() =>
   import('./pages/public/ExperienceDemoPage').then((m) => ({ default: m.ExperienceDemoPage }))
 );
@@ -138,6 +139,8 @@ export const App: React.FC = () => {
             <Route path="/experience" element={<ExperienceDemoPage />} />
             <Route path="/roles" element={<RoleSelectorPage />} />
             <Route path="/emergency" element={<EmergencyPage />} />
+            <Route path="/verify" element={<VerifyRecordPage />} />
+            <Route path="/verify/:token" element={<VerifyRecordPage />} />
             <Route path="/emergency/track/:sosRef" element={<LiveEmergencyTrackerPage />} />
             <Route path="/emergency/share/:token" element={<LiveEmergencyTrackerPage />} />
             <Route path="/login" element={<LoginPage />} />

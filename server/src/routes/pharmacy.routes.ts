@@ -1,6 +1,12 @@
 import { Router, Response } from 'express';
 import { db, sendRouteError } from '../db.js';
 import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
+import {
+  findIdempotencyRecordInTx,
+  generateNextUniqueIdInTx,
+  saveIdempotencyRecordInTx,
+} from '../services/uniqueIdService.js';
+import { createMultilingualNotificationInTx } from '../services/notificationService.js';
 
 const router = Router();
 
@@ -505,9 +511,10 @@ router.post('/batches/qr-generate', authenticateToken, requireRole(['PHARMACIST'
   }
 });
 
-// GET /api/pharmacy/prescriptions - Doctor-signed electronic prescriptions awaiting or completed verification
+// GET /api/pharmacy/prescriptions - Doctor-signed electronic prescriptions awaiting or completed verification (supports Rx ID & QR token lookup)
 router.get('/prescriptions', authenticateToken, requireRole(['PHARMACIST', 'PHARMACY_ADMIN', 'DOCTOR', 'PATIENT', 'CENTRAL_ADMIN']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
+    const { rxNumber, search, token } = req.query;
     const where: Record<string, unknown> = {};
     if (req.user!.role === 'PATIENT') {
       const p = await db.patientProfile.findUnique({ where: { userId: req.user!.id } });
@@ -522,29 +529,89 @@ router.get('/prescriptions', authenticateToken, requireRole(['PHARMACIST', 'PHAR
       where,
       include: {
         items: true,
+        dispensings: true,
         patient: { include: { user: { select: { id: true, fullName: true, phone: true, abhaId: true } } } },
-        doctor: { include: { user: { select: { fullName: true } } } }
+        doctor: { include: { user: { select: { fullName: true } }, hospital: true } }
       },
       orderBy: { createdAt: 'desc' },
-      take: 50
+      take: 60
     });
-    res.json({ success: true, prescriptions });
+
+    const rawToken = String(token || '').trim();
+    const extractedToken = rawToken.includes('/verify/') ? rawToken.split('/verify/').pop()?.split('?')[0] || rawToken : rawToken;
+    const needle = String(rxNumber || search || '').trim().toLowerCase();
+
+    const filtered = prescriptions.filter((rx: any) => {
+      if (extractedToken) {
+        return (
+          String(rx.verificationToken || '').toLowerCase() === extractedToken.toLowerCase() ||
+          String(rx.prescriptionNumber || '').toLowerCase() === extractedToken.toLowerCase()
+        );
+      }
+      if (needle) {
+        return (
+          String(rx.prescriptionNumber || '').toLowerCase().includes(needle) ||
+          String(rx.patient?.user?.fullName || '').toLowerCase().includes(needle) ||
+          String(rx.patient?.patientCode || '').toLowerCase().includes(needle)
+        );
+      }
+      return true;
+    });
+
+    res.json({ success: true, prescriptions: filtered });
   } catch (err) {
-    res.status(500).json({ success: false, message: 'Failed to retrieve prescriptions for pharmacy review.' });
+    sendRouteError(res, err, 'Failed to retrieve prescriptions for pharmacy review.');
   }
 });
 
-// POST /api/pharmacy/prescriptions/:id/dispense - Atomic Rx verification, expiry check, FEFO stock deduction & double-dispense prevention
+// GET /api/pharmacy/dispensings - Dispensing history and receipts
+router.get('/dispensings', authenticateToken, requireRole(['PHARMACIST', 'PHARMACY_ADMIN', 'DOCTOR', 'PATIENT', 'CENTRAL_ADMIN']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const where: Record<string, unknown> = {};
+    if (req.user!.role === 'PATIENT') {
+      const p = await db.patientProfile.findUnique({ where: { userId: req.user!.id } });
+      if (!p) { res.json({ success: true, dispensings: [] }); return; }
+      where.patientId = p.id;
+    } else if (req.user!.pharmacyId && req.user!.role !== 'CENTRAL_ADMIN' && req.user!.role !== 'DOCTOR') {
+      where.pharmacyId = req.user!.pharmacyId;
+    }
+    const dispensings = await db.dispensingRecord.findMany({
+      where,
+      include: {
+        prescription: { select: { prescriptionNumber: true, status: true } },
+        pharmacy: { select: { name: true, city: true } },
+        patient: { include: { user: { select: { fullName: true } } } },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 60,
+    });
+    res.json({ success: true, dispensings });
+  } catch (err) {
+    sendRouteError(res, err, 'Failed to retrieve dispensing history.');
+  }
+});
+
+// POST /api/pharmacy/prescriptions/:id/dispense - Atomic Rx verification, expiry check, partial/full FEFO stock deduction & double-dispense prevention
 router.post('/prescriptions/:id/dispense', authenticateToken, requireRole(['PHARMACIST', 'PHARMACY_ADMIN', 'CENTRAL_ADMIN']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const { id } = req.params;
   const requestedQtyPerItem = Math.max(1, parseInt(String(req.body?.quantityPerItem || 1), 10) || 1);
+  const isPartialFlag = req.body?.partial === true;
+  const partialItemsReq: Array<{ medicineName: string; quantity: number }> | null = Array.isArray(req.body?.items)
+    ? req.body.items
+    : null;
+  const idempotencyKey = (req.headers['idempotency-key'] as string) || req.body?.idempotencyKey || null;
 
   try {
     const today = new Date().toISOString().split('T')[0];
 
     const outcome = await db.$transaction(async (tx) => {
-      const rx = await tx.prescription.findUnique({
-        where: { id },
+      const priorIdem = await findIdempotencyRecordInTx(tx, 'RX_DISPENSE', idempotencyKey);
+      if (priorIdem?.responseJson) {
+        return JSON.parse(priorIdem.responseJson);
+      }
+
+      const rx = await tx.prescription.findFirst({
+        where: { OR: [{ id }, { prescriptionNumber: id }] },
         include: {
           items: true,
           patient: { include: { user: true } },
@@ -555,8 +622,14 @@ router.post('/prescriptions/:id/dispense', authenticateToken, requireRole(['PHAR
       if (!rx) {
         throw Object.assign(new Error('Electronic prescription not found.'), { statusCode: 404 });
       }
-      if (rx.status === 'DISPENSED') {
-        throw Object.assign(new Error(`Prescription ${rx.prescriptionNumber} has already been dispensed. Double dispensing is blocked.`), { statusCode: 409 });
+      if (rx.status === 'DISPENSED' || rx.status === 'FULLY_DISPENSED') {
+        throw Object.assign(new Error(`Prescription ${rx.prescriptionNumber} has already been fully dispensed. Double dispensing is blocked.`), { statusCode: 409 });
+      }
+      if (rx.status === 'CANCELLED') {
+        throw Object.assign(new Error(`Prescription ${rx.prescriptionNumber} was cancelled and cannot be dispensed.`), { statusCode: 409 });
+      }
+      if (rx.status === 'EXPIRED' || (rx.expiresAt && new Date(rx.expiresAt) < new Date())) {
+        throw Object.assign(new Error(`Prescription ${rx.prescriptionNumber} is expired.`), { statusCode: 409 });
       }
       if (!rx.items || rx.items.length === 0) {
         throw Object.assign(new Error('Prescription contains no medication line items.'), { statusCode: 400 });
@@ -570,10 +643,35 @@ router.post('/prescriptions/:id/dispense', authenticateToken, requireRole(['PHAR
         throw Object.assign(new Error('No verified pharmacy entity associated with staff account.'), { statusCode: 400 });
       }
 
-      const dispensedLines: Array<{ medicineName: string; batchNumber: string; quantityDeducted: number; remainingBatchQty: number }> = [];
+      const dispenseNumber = await generateNextUniqueIdInTx(tx, 'DISPENSING');
+      const dispensedLines: Array<{
+        medicineName: string;
+        batchNumber: string;
+        quantityDeducted: number;
+        remainingBatchQty: number;
+        unitPrice: number;
+      }> = [];
       const allMeds = await tx.medicine.findMany();
+      let allItemsSatisfied = true;
 
       for (const item of rx.items) {
+        const reqOverride = partialItemsReq?.find(
+          (p) => String(p.medicineName || '').toLowerCase() === String(item.medicineName || '').toLowerCase()
+        );
+        const prescribedQty = Math.max(1, Number(item.quantityPrescribed || requestedQtyPerItem));
+        const alreadyDispensed = Number(item.quantityDispensed || 0);
+        const remainingAllowed = Math.max(0, prescribedQty - alreadyDispensed);
+        const qtyToDispense = partialItemsReq
+          ? Math.min(remainingAllowed, Math.max(0, Number(reqOverride?.quantity || 0)))
+          : isPartialFlag
+            ? Math.min(remainingAllowed, requestedQtyPerItem)
+            : Math.max(1, remainingAllowed || requestedQtyPerItem);
+
+        if (qtyToDispense <= 0) {
+          if (alreadyDispensed < prescribedQty) allItemsSatisfied = false;
+          continue;
+        }
+
         const needle = item.medicineName.toLowerCase().split(' ')[0];
         const matchedMed =
           allMeds.find((m) => m.name.toLowerCase() === item.medicineName.toLowerCase()) ||
@@ -592,7 +690,7 @@ router.post('/prescriptions/:id/dispense', authenticateToken, requireRole(['PHAR
           orderBy: { expiryDate: 'asc' }
         });
 
-        const validBatch = candidateBatches.find((b) => b.expiryDate >= today && b.quantity >= requestedQtyPerItem);
+        const validBatch = candidateBatches.find((b) => b.expiryDate >= today && b.quantity >= qtyToDispense);
         if (!validBatch) {
           const onlyExpired = candidateBatches.length > 0 && candidateBatches.every((b) => b.expiryDate < today);
           throw Object.assign(
@@ -606,7 +704,7 @@ router.post('/prescriptions/:id/dispense', authenticateToken, requireRole(['PHAR
         }
 
         const qtyBefore = validBatch.quantity;
-        const qtyAfter = qtyBefore - requestedQtyPerItem;
+        const qtyAfter = qtyBefore - qtyToDispense;
         if (qtyAfter < 0) {
           throw Object.assign(new Error('Negative stock prevented.'), { statusCode: 409 });
         }
@@ -619,46 +717,82 @@ router.post('/prescriptions/:id/dispense', authenticateToken, requireRole(['PHAR
         if (validBatch.inventoryId) {
           const inv = await tx.inventory.findUnique({ where: { id: validBatch.inventoryId } });
           if (inv) {
-            const newTotal = Math.max(0, inv.totalQuantity - requestedQtyPerItem);
+            const newTotal = Math.max(0, inv.totalQuantity - qtyToDispense);
+            const nextStatus = newTotal === 0 ? 'OUT_OF_STOCK' : newTotal <= inv.lowStockThreshold ? 'LOW_STOCK' : 'IN_STOCK';
             await tx.inventory.update({
               where: { id: inv.id },
               data: {
                 totalQuantity: newTotal,
-                status: newTotal === 0 ? 'OUT_OF_STOCK' : newTotal <= inv.lowStockThreshold ? 'LOW_STOCK' : 'IN_STOCK'
+                status: nextStatus
               }
             });
           }
         }
 
+        const nextDispensedForItem = alreadyDispensed + qtyToDispense;
+        if (nextDispensedForItem < prescribedQty) allItemsSatisfied = false;
+        await tx.prescriptionItem.update({
+          where: { id: item.id },
+          data: { quantityDispensed: nextDispensedForItem },
+        });
+
         await tx.inventoryTransaction.create({
           data: {
-            transactionRef: `TX-RX-${rx.prescriptionNumber}-${Date.now().toString().slice(-4)}`,
+            transactionRef: `${dispenseNumber}-${matchedMed.id.slice(0, 6)}`,
             pharmacyId: targetPharmacy.id,
             medicineName: matchedMed.name,
             batchNumber: validBatch.batchNumber,
             batchId: validBatch.id,
             quantityBefore: qtyBefore,
-            quantityChange: -requestedQtyPerItem,
+            quantityChange: -qtyToDispense,
             quantityAfter: qtyAfter,
             source: 'PRESCRIPTION_DISPENSE',
             staffId: req.user!.id,
             staffName: req.user!.fullName,
             status: 'COMPLETED',
-            notes: `Dispensed against Dr. ${rx.doctor?.user?.fullName || 'Clinician'} Rx ${rx.prescriptionNumber}`
+            notes: `Dispensed (${dispenseNumber}) against Dr. ${rx.doctor?.user?.fullName || 'Clinician'} Rx ${rx.prescriptionNumber}`
           }
         });
 
         dispensedLines.push({
           medicineName: matchedMed.name,
           batchNumber: validBatch.batchNumber,
-          quantityDeducted: requestedQtyPerItem,
-          remainingBatchQty: qtyAfter
+          quantityDeducted: qtyToDispense,
+          remainingBatchQty: qtyAfter,
+          unitPrice: Number(validBatch.unitPrice || matchedMed.unitPrice || 0),
         });
       }
 
+      if (dispensedLines.length === 0) {
+        throw Object.assign(new Error('No eligible medication quantities were provided to dispense.'), { statusCode: 400 });
+      }
+
+      const nextRxStatus = allItemsSatisfied ? 'FULLY_DISPENSED' : 'PARTIALLY_DISPENSED';
       const updatedRx = await tx.prescription.update({
         where: { id: rx.id },
-        data: { status: 'DISPENSED' }
+        data: {
+          status: nextRxStatus,
+          dispensedPharmacyName: targetPharmacy.name,
+          dispensedAt: new Date(),
+          lastDispenseNumber: dispenseNumber,
+        }
+      });
+
+      const totalAmount = dispensedLines.reduce((acc, l) => acc + l.unitPrice * l.quantityDeducted, 0);
+      const dispensingRecord = await tx.dispensingRecord.create({
+        data: {
+          dispenseNumber,
+          prescriptionId: rx.id,
+          prescriptionNumber: rx.prescriptionNumber,
+          pharmacyId: targetPharmacy.id,
+          pharmacyName: targetPharmacy.name,
+          pharmacistId: req.user!.id,
+          pharmacistName: req.user!.fullName,
+          patientId: rx.patientId,
+          itemsJson: JSON.stringify(dispensedLines),
+          totalAmount,
+          status: nextRxStatus,
+        },
       });
 
       await tx.auditLog.create({
@@ -668,26 +802,64 @@ router.post('/prescriptions/:id/dispense', authenticateToken, requireRole(['PHAR
           action: 'PRESCRIPTION_DISPENSED',
           resource: 'Prescription',
           resourceId: rx.id,
-          details: JSON.stringify({ prescriptionNumber: rx.prescriptionNumber, pharmacyId: targetPharmacy.id, dispensedLines })
+          details: JSON.stringify({
+            dispenseNumber,
+            prescriptionNumber: rx.prescriptionNumber,
+            pharmacyId: targetPharmacy.id,
+            status: nextRxStatus,
+            dispensedLines,
+          })
         }
       });
 
-      await tx.notification.create({
-        data: {
-          userId: rx.patient.user.id,
-          title: `Prescription Dispensed: ${rx.prescriptionNumber}`,
-          message: `${targetPharmacy.name} verified & dispensed ${dispensedLines.map((d) => d.medicineName).join(', ')}.`,
+      await createMultilingualNotificationInTx(tx, {
+        userId: rx.patient.user.id,
+        event: 'MEDICINE_DISPENSED',
+        preferredLanguage: rx.patient.preferredLanguage,
+        category: 'pharmacy',
+        actionUrl: '/patient/records',
+        vars: {
+          ref: dispenseNumber,
+          actor: targetPharmacy.name,
+          subject: rx.prescriptionNumber,
+        },
+      });
+
+      if (rx.doctor?.userId) {
+        await createMultilingualNotificationInTx(tx, {
+          userId: rx.doctor.userId,
+          event: 'MEDICINE_DISPENSED',
           category: 'pharmacy',
-          actionUrl: '/patient/records'
-        }
-      });
+          actionUrl: '/doctor/appointments',
+          vars: {
+            ref: dispenseNumber,
+            actor: targetPharmacy.name,
+            subject: rx.prescriptionNumber,
+          },
+        });
+      }
 
-      return { prescription: updatedRx, dispensedLines, pharmacyName: targetPharmacy.name };
+      const out = {
+        dispenseNumber,
+        dispensingRecord,
+        prescription: updatedRx,
+        dispensedLines,
+        pharmacyName: targetPharmacy.name,
+        totalAmount,
+      };
+      await saveIdempotencyRecordInTx(tx, {
+        scope: 'RX_DISPENSE',
+        idempotencyKey,
+        resourceId: dispensingRecord.id,
+        referenceNumber: dispenseNumber,
+        responsePayload: out,
+      });
+      return out;
     });
 
     res.json({
       success: true,
-      message: `Prescription ${outcome.prescription.prescriptionNumber} verified & dispensed atomically.`,
+      message: `Prescription ${outcome.prescription.prescriptionNumber} verified & dispensed (${outcome.dispenseNumber}).`,
       ...outcome
     });
   } catch (error: any) {

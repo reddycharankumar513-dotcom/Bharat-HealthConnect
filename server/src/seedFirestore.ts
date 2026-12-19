@@ -3,6 +3,7 @@ import { getModelConfigurations } from './ai/providerRegistry.js';
 import { db, isFirestoreQuotaError } from './db.js';
 import bcrypt from 'bcryptjs';
 import { ROLE_MATRIX } from './config/rbac.js';
+import { backfillMissingReferenceNumbers } from './services/uniqueIdService.js';
 
 
 export async function runFirestoreSeed() {
@@ -4313,6 +4314,9 @@ export async function runFirestoreSeed() {
   console.log('  Ambulance Operator: ambulance@bharathealth.in');
   console.log('  Blood Bank Admin: bloodbank@bharathealth.in');
   console.log('  Insurance Admin: insurance@bharathealth.in');
+
+  const backfilled = await backfillMissingReferenceNumbers();
+  console.log('  Unique ID backfill summary:', backfilled);
 }
 
 

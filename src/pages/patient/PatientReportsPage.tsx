@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { t } from '../../utils/i18n';
 import { api } from '../../services/api';
+import { useNavigate } from 'react-router-dom';
+import { PdfViewerModal } from '../../components/common/PdfViewerModal';
 import { 
   FlaskConical, 
   FileText, 
@@ -15,7 +17,8 @@ import {
   Search, 
   X,
   FileCheck2,
-  Lock
+  Lock,
+  Sparkles
 } from 'lucide-react';
 
 interface ReportResultItem {
@@ -30,6 +33,9 @@ interface ReportResultItem {
 interface ReportData {
   id: string;
   bookingId: string;
+  reportNumber?: string;
+  verificationToken?: string;
+  recordVersion?: number;
   testName: string;
   reportDate: string;
   fileName: string;
@@ -45,15 +51,18 @@ interface ReportData {
   };
   booking?: {
     bookingRef: string;
+    sampleId?: string;
   };
 }
 
 export const PatientReportsPage: React.FC = () => {
   const { showToast, language } = useApp();
+  const navigate = useNavigate();
   const [reports, setReports] = useState<ReportData[]>([]);
   const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [viewingReport, setViewingReport] = useState<ReportData | null>(null);
+  const [viewingPdfReport, setViewingPdfReport] = useState<ReportData | null>(null);
 
   const fetchReports = async () => {
     setLoading(true);
@@ -115,45 +124,32 @@ export const PatientReportsPage: React.FC = () => {
   }, []);
 
   const handleDownload = async (report: ReportData) => {
-    showToast(`Downloading verified report: ${report.fileName}`, 'info');
+    const dlName = report.reportNumber ? `${report.reportNumber}.pdf` : report.fileName;
+    showToast(`Downloading verified report: ${dlName}`, 'info');
     try {
-      const response = await fetch(`/api/lab/reports/download/${report.id}`, {
-        headers: {
-          'Authorization': `Bearer ${localStorage.getItem('bhc_auth_token') || ''}`
-        }
-      });
-
-      if (!response.ok) {
-        throw new Error('Download failed');
+      const res = await api.fetchBlob(`/v1/labs/reports/${report.id}/pdf`);
+      if (!res.success || !res.blob) {
+        throw new Error(res.message || 'Download failed');
       }
 
-      const blob = await response.blob();
-      const url = window.URL.createObjectURL(blob);
+      const url = window.URL.createObjectURL(res.blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = report.fileName;
+      a.download = dlName;
       document.body.appendChild(a);
       a.click();
       window.URL.revokeObjectURL(url);
       document.body.removeChild(a);
       showToast('Report downloaded successfully!', 'success');
-    } catch {
-      // Demo download simulation fallback
-      const element = document.createElement('a');
-      const file = new Blob([
-        `BHARAT HEALTHCONNECT - CLINICAL DIAGNOSTIC REPORT\n================================================\nTest: ${report.testName}\nDate: ${report.reportDate}\nLaboratory: ${report.laboratory?.name || 'Vijaya Bio-Diagnostics'}\nPathologist: ${report.pathologistName}\n\nClinical Summary:\n${report.summaryNotes}\n\nDigitally Signed and Verified via Ayushman Bharat Digital Mission (ABDM)\n================================================`
-      ], { type: 'text/plain' });
-      element.href = URL.createObjectURL(file);
-      element.download = report.fileName.replace('.pdf', '.txt');
-      document.body.appendChild(element);
-      element.click();
-      document.body.removeChild(element);
-      showToast('Diagnostic report downloaded successfully', 'success');
+    } catch (err: any) {
+      showToast(err?.message || 'Unable to download report PDF.', 'error');
     }
   };
 
-  const filteredReports = reports.filter(r => 
+  const filteredReports = reports.filter(r =>
     r.testName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    (r.reportNumber && r.reportNumber.toLowerCase().includes(searchTerm.toLowerCase())) ||
+    (r.booking?.bookingRef && r.booking.bookingRef.toLowerCase().includes(searchTerm.toLowerCase())) ||
     (r.laboratory?.name && r.laboratory.name.toLowerCase().includes(searchTerm.toLowerCase()))
   );
 
@@ -219,8 +215,12 @@ export const PatientReportsPage: React.FC = () => {
 
               <div className="p-3 bg-slate-50 rounded-2xl border border-slate-100 text-xs space-y-1.5 text-slate-600">
                 <div className="flex justify-between text-[11px]">
+                  <span className="text-slate-400">Report ID:</span>
+                  <span className="font-mono font-bold text-teal-700">{report.reportNumber || report.booking?.bookingRef || report.id}</span>
+                </div>
+                <div className="flex justify-between text-[11px]">
                   <span className="text-slate-400">Report Date:</span>
-                  <span className="font-medium text-slate-800">{report.reportDate}</span>
+                  <span className="font-medium text-slate-800">{report.reportDate} (v{report.recordVersion || (report.versions?.length || 0) + 1})</span>
                 </div>
                 <div className="flex justify-between text-[11px]">
                   <span className="text-slate-400">Pathologist:</span>
@@ -239,14 +239,21 @@ export const PatientReportsPage: React.FC = () => {
               )}
             </div>
 
-            <div className="pt-2 border-t border-slate-100 flex items-center gap-2">
+            <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => setViewingReport(report)}
+                onClick={() => setViewingPdfReport(report)}
                 className="flex-1 py-2 px-3 bg-teal-50 hover:bg-teal-100 text-teal-700 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
               >
                 <Eye className="w-3.5 h-3.5" />
-                <span>View Findings</span>
+                <span>View PDF</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewingReport(report)}
+                className="py-2 px-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold"
+              >
+                Values
               </button>
               <button
                 type="button"
@@ -256,6 +263,22 @@ export const PatientReportsPage: React.FC = () => {
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Download</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate(`/verify/${encodeURIComponent(report.verificationToken || report.reportNumber || report.id)}`)}
+                className="py-2 px-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-xl text-xs font-bold inline-flex items-center gap-1"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>Verify</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate(`/patient/report-analyzer?reportId=${encodeURIComponent(report.id)}`)}
+                className="py-2 px-2.5 bg-violet-50 hover:bg-violet-100 text-violet-700 rounded-xl text-xs font-bold inline-flex items-center gap-1"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Analyze AI</span>
               </button>
             </div>
           </div>
@@ -366,6 +389,17 @@ export const PatientReportsPage: React.FC = () => {
                 </button>
                 <button
                   type="button"
+                  onClick={() => {
+                    const rep = viewingReport;
+                    setViewingReport(null);
+                    setViewingPdfReport(rep);
+                  }}
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition-colors"
+                >
+                  Open PDF Viewer
+                </button>
+                <button
+                  type="button"
                   onClick={() => handleDownload(viewingReport)}
                   className="px-5 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold shadow-xs flex items-center gap-1.5 transition-colors"
                 >
@@ -376,6 +410,20 @@ export const PatientReportsPage: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {viewingPdfReport && (
+        <PdfViewerModal
+          isOpen={!!viewingPdfReport}
+          onClose={() => setViewingPdfReport(null)}
+          title={`${viewingPdfReport.testName} (${viewingPdfReport.reportNumber || viewingPdfReport.id})`}
+          referenceNumber={viewingPdfReport.reportNumber || viewingPdfReport.booking?.bookingRef || viewingPdfReport.id}
+          pdfEndpoint={`/v1/labs/reports/${viewingPdfReport.id}/pdf`}
+          fileName={`${viewingPdfReport.reportNumber || viewingPdfReport.id}.pdf`}
+          verificationToken={viewingPdfReport.verificationToken || viewingPdfReport.reportNumber || viewingPdfReport.id}
+          onVerifyClick={(tok) => navigate(`/verify/${encodeURIComponent(tok)}`)}
+          onAnalyzeWithAi={() => navigate(`/patient/report-analyzer?reportId=${encodeURIComponent(viewingPdfReport.id)}`)}
+        />
       )}
     </div>
   );

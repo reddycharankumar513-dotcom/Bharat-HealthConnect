@@ -370,7 +370,49 @@ interface TxOverlayState {
   fsTx?: Transaction;
   stagedCollections: Map<string, Map<string, Record<string, any>>>;
   loadedCollections: Set<string>;
+  singleDocs: Map<string, Map<string, Record<string, any> | null>>;
   dirtyDocs: Map<string, Map<string, Record<string, any> | null>>; // colName -> (docId -> data | null for delete)
+}
+
+async function fetchTxSingleDocById(
+  meta: FirestoreModelMeta,
+  docId: string,
+  txState: TxOverlayState
+): Promise<Record<string, any> | null> {
+  const dirty = txState.dirtyDocs.get(meta.collection);
+  if (dirty?.has(docId)) {
+    const d = dirty.get(docId);
+    return d ? cloneRecord(d) : null;
+  }
+  const staged = txState.stagedCollections.get(meta.collection);
+  if (staged) {
+    const hit = staged.get(docId);
+    return hit ? cloneRecord(hit) : null;
+  }
+  const singleCol = txState.singleDocs.get(meta.collection);
+  if (singleCol?.has(docId)) {
+    const hit = singleCol.get(docId);
+    return hit ? cloneRecord(hit) : null;
+  }
+  const fsDb = getFirestoreDb();
+  let found: Record<string, any> | null = null;
+  if (fsDb && txState.fsTx) {
+    const snap = await withFirestoreBackoff(() =>
+      txState.fsTx!.get(fsDb.collection(meta.collection).doc(docId))
+    );
+    recordRead(1);
+    found = snap.exists ? fromFirestoreValue({ id: snap.id, ...snap.data() }) : null;
+  } else {
+    const mem = getMemoryCollection(meta.collection).get(docId);
+    found = mem ? cloneRecord(mem) : null;
+  }
+  let sMap = txState.singleDocs.get(meta.collection);
+  if (!sMap) {
+    sMap = new Map();
+    txState.singleDocs.set(meta.collection, sMap);
+  }
+  sMap.set(docId, found ? cloneRecord(found) : null);
+  return found ? cloneRecord(found) : null;
 }
 
 async function loadAllCollectionDocs(
@@ -385,6 +427,7 @@ async function loadAllCollectionDocs(
       const colMap = new Map<string, Record<string, any>>();
       if (fsDb && txState.fsTx) {
         const snap = await withFirestoreBackoff(() => txState.fsTx!.get(fsDb.collection(meta.collection)));
+        recordRead(Math.max(1, snap.docs.length));
         for (const d of snap.docs) {
           colMap.set(d.id, fromFirestoreValue({ id: d.id, ...d.data() }));
         }
@@ -392,6 +435,14 @@ async function loadAllCollectionDocs(
         const memCol = getMemoryCollection(meta.collection);
         for (const [id, data] of memCol.entries()) {
           colMap.set(id, cloneRecord(data));
+        }
+      }
+      // Overlay any prior single-doc dirty writes in this tx
+      const priorDirty = txState.dirtyDocs.get(meta.collection);
+      if (priorDirty) {
+        for (const [dId, dVal] of priorDirty.entries()) {
+          if (dVal === null) colMap.delete(dId);
+          else colMap.set(dId, cloneRecord(dVal));
         }
       }
       txState.stagedCollections.set(meta.collection, colMap);
@@ -467,10 +518,15 @@ async function writeDoc(
   const payload = toFirestorePayload({ ...data, id: docId });
 
   if (txState) {
-    if (!txState.loadedCollections.has(meta.collection)) {
-      await loadAllCollectionDocs(meta, txState);
+    if (txState.loadedCollections.has(meta.collection)) {
+      txState.stagedCollections.get(meta.collection)!.set(docId, cloneRecord(payload));
     }
-    txState.stagedCollections.get(meta.collection)!.set(docId, cloneRecord(payload));
+    let sMap = txState.singleDocs.get(meta.collection);
+    if (!sMap) {
+      sMap = new Map();
+      txState.singleDocs.set(meta.collection, sMap);
+    }
+    sMap.set(docId, cloneRecord(payload));
     if (!txState.dirtyDocs.has(meta.collection)) txState.dirtyDocs.set(meta.collection, new Map());
     txState.dirtyDocs.get(meta.collection)!.set(docId, cloneRecord(payload));
     return;
@@ -1032,10 +1088,12 @@ function createModelDelegate(modelKey: string, txState?: TxOverlayState) {
   const delegate: any = {
     async findUnique(args: any) {
       if (!args?.where) return null;
-      // Fast single-document lookup by primary ID when not inside an overlay tx
-      if (!txState && typeof args.where.id === 'string' && Object.keys(args.where).length === 1) {
+      // Fast single-document lookup by primary ID (both non-tx and inside txState!)
+      if (typeof args.where.id === 'string' && Object.keys(args.where).length === 1) {
         assertVercelFirebaseConfigured();
-        const doc = await fetchSingleDocById(meta, args.where.id, txState);
+        const doc = txState
+          ? await fetchTxSingleDocById(meta, args.where.id, txState)
+          : await fetchSingleDocById(meta, args.where.id, txState);
         return doc ? hydrateDoc(modelKey, doc, args.include, args.select, txState) : null;
       }
       if (!txState && Object.keys(args.where).length === 1) {
@@ -1197,8 +1255,10 @@ function createModelDelegate(modelKey: string, txState?: TxOverlayState) {
 
     async update(args: any) {
       let existing: Record<string, any> | null = null;
-      if (!txState && typeof args.where?.id === 'string' && Object.keys(args.where).length === 1) {
-        existing = await fetchSingleDocById(meta, args.where.id, txState);
+      if (typeof args.where?.id === 'string' && Object.keys(args.where).length === 1) {
+        existing = txState
+          ? await fetchTxSingleDocById(meta, args.where.id, txState)
+          : await fetchSingleDocById(meta, args.where.id, txState);
       } else {
         const docs = await loadAllCollectionDocs(meta, txState);
         for (const d of docs) {
@@ -1379,6 +1439,7 @@ function buildClientProxy(txState?: TxOverlayState): FirestoreDbClient {
                     fsTx,
                     stagedCollections: new Map(),
                     loadedCollections: new Set(),
+                    singleDocs: new Map(),
                     dirtyDocs: new Map(),
                   };
                   const txClient = buildClientProxy(state);
@@ -1406,6 +1467,7 @@ function buildClientProxy(txState?: TxOverlayState): FirestoreDbClient {
               const state: TxOverlayState = {
                 stagedCollections: new Map(),
                 loadedCollections: new Set(),
+                singleDocs: new Map(),
                 dirtyDocs: new Map(),
               };
               const txClient = buildClientProxy(state);
