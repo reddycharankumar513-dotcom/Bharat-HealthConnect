@@ -32,7 +32,7 @@ import v1Routes from './routes/v1.routes.js';
 import operationsRoutes from './routes/operations.routes.js';
 import { ensureFirestoreSeeded } from './seedFirestore.js';
 import { getFirebaseDiagnostics, isFirebaseAdminConfigured } from './services/firebaseAdmin.js';
-import { runWithRequestCache } from './db.js';
+import { isFirestoreQuotaError, runWithRequestCache } from './db.js';
 
 dotenv.config();
 
@@ -157,6 +157,18 @@ app.use('/api/v1/finance', financeRoutes);
 
 // Error Handling Middleware (Sanitized in production to prevent stack/path leakage)
 app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (isFirestoreQuotaError(err)) {
+    const retryAfter = Number(err?.retryAfterSeconds || 60);
+    res.setHeader('Retry-After', String(retryAfter));
+    res.status(503).json({
+      success: false,
+      code: 'FIRESTORE_QUOTA_EXCEEDED',
+      retryable: true,
+      retryAfterSeconds: retryAfter,
+      message: 'Healthcare database service is temporarily unavailable because Cloud Firestore free-tier daily quota is exhausted. Please retry safely after quota recovery.'
+    });
+    return;
+  }
   const status = err.status || err.statusCode || 500;
   console.error('Unhandled server error:', err);
   const safeMessage =

@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
-import { db } from '../db.js';
+import { db, isFirestoreQuotaError } from '../db.js';
 import { getPermissionsForRole, hasPermission } from '../config/rbac.js';
 import { getFirebaseAuth } from '../services/firebaseAdmin.js';
 
@@ -55,7 +55,8 @@ export const authenticateToken = async (
           const byEmail = await db.user.findUnique({ where: { email: fbDecoded.email.toLowerCase() } });
           if (byEmail) resolvedUserId = byEmail.id;
         }
-      } catch {
+      } catch (err) {
+        if (isFirestoreQuotaError(err)) throw err;
         // Not a Firebase ID token — try signed server session JWT below
       }
     }
@@ -67,7 +68,7 @@ export const authenticateToken = async (
       resolvedSessionId = decoded.sid;
     }
 
-    // Verify user exists in Firestore, is active, and load organization memberships
+    // Load scalar user record first (1 cached read instead of 7 unconditional relation queries)
     const user = await db.user.findUnique({
       where: { id: resolvedUserId },
       select: {
@@ -78,23 +79,7 @@ export const authenticateToken = async (
         status: true,
         fullName: true,
         organizationId: true,
-        branchId: true,
-        organization: {
-          select: {
-            id: true,
-            hospitalId: true,
-            pharmacyId: true,
-            laboratoryId: true,
-            supplierId: true,
-            verificationStatus: true,
-            isActive: true
-          }
-        },
-        doctorProfile: { select: { hospitalId: true } },
-        hospitalStaff: { select: { hospitalId: true } },
-        pharmacistProfile: { select: { pharmacyId: true } },
-        labStaff: { select: { laboratoryId: true } },
-        supplier: { select: { id: true } }
+        branchId: true
       }
     });
 
@@ -124,11 +109,6 @@ export const authenticateToken = async (
       }
     }
 
-    const hospitalId = user.hospitalStaff?.hospitalId || user.doctorProfile?.hospitalId || user.organization?.hospitalId || null;
-    const pharmacyId = user.pharmacistProfile?.pharmacyId || user.organization?.pharmacyId || null;
-    const laboratoryId = user.labStaff?.laboratoryId || user.organization?.laboratoryId || null;
-    const supplierId = user.supplier?.id || user.organization?.supplierId || null;
-
     let extraRoles: string[] = [];
     try {
       extraRoles = user.additionalRoles ? JSON.parse(user.additionalRoles) : [];
@@ -136,6 +116,46 @@ export const authenticateToken = async (
       extraRoles = [];
     }
     const allUserRoles = Array.from(new Set([user.role, ...extraRoles].filter(Boolean)));
+    const roleSet = new Set(allUserRoles);
+
+    // Fetch only the role/org profiles applicable to this account
+    const [organization, doctorProfile, hospitalStaff, pharmacistProfile, labStaff, supplier] = await Promise.all([
+      user.organizationId
+        ? db.organization.findUnique({
+            where: { id: user.organizationId },
+            select: {
+              id: true,
+              hospitalId: true,
+              pharmacyId: true,
+              laboratoryId: true,
+              supplierId: true,
+              verificationStatus: true,
+              isActive: true
+            }
+          })
+        : Promise.resolve(null),
+      roleSet.has('DOCTOR')
+        ? db.doctorProfile.findUnique({ where: { userId: user.id }, select: { hospitalId: true } })
+        : Promise.resolve(null),
+      ['HOSPITAL_ADMIN', 'RECEPTIONIST', 'NURSE', 'HOSPITAL_STAFF'].some((r) => roleSet.has(r))
+        ? db.hospitalStaff.findUnique({ where: { userId: user.id }, select: { hospitalId: true } })
+        : Promise.resolve(null),
+      ['PHARMACIST', 'PHARMACY_ADMIN'].some((r) => roleSet.has(r))
+        ? db.pharmacistProfile.findUnique({ where: { userId: user.id }, select: { pharmacyId: true } })
+        : Promise.resolve(null),
+      ['LAB_ADMIN', 'LAB_TECH'].some((r) => roleSet.has(r))
+        ? db.laboratoryStaff.findUnique({ where: { userId: user.id }, select: { laboratoryId: true } })
+        : Promise.resolve(null),
+      roleSet.has('SUPPLIER')
+        ? db.supplier.findUnique({ where: { userId: user.id }, select: { id: true } })
+        : Promise.resolve(null)
+    ]);
+
+    const hospitalId = hospitalStaff?.hospitalId || doctorProfile?.hospitalId || organization?.hospitalId || null;
+    const pharmacyId = pharmacistProfile?.pharmacyId || organization?.pharmacyId || null;
+    const laboratoryId = labStaff?.laboratoryId || organization?.laboratoryId || null;
+    const supplierId = supplier?.id || organization?.supplierId || null;
+
     const mergedPerms = Array.from(new Set(allUserRoles.flatMap((r) => getPermissionsForRole(r))));
 
     req.user = {
@@ -155,7 +175,19 @@ export const authenticateToken = async (
     };
 
     next();
-  } catch (error) {
+  } catch (error: any) {
+    if (isFirestoreQuotaError(error)) {
+      const retryAfter = Number(error?.retryAfterSeconds || 60);
+      res.setHeader('Retry-After', String(retryAfter));
+      res.status(503).json({
+        success: false,
+        code: 'FIRESTORE_QUOTA_EXCEEDED',
+        retryable: true,
+        retryAfterSeconds: retryAfter,
+        message: 'Healthcare database service is temporarily unavailable because Cloud Firestore free-tier daily quota is exhausted. Please retry safely after quota recovery.'
+      });
+      return;
+    }
     res.status(403).json({ success: false, message: 'Invalid or expired authorization token.' });
   }
 };

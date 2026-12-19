@@ -44,6 +44,7 @@ export const LoginPage: React.FC = () => {
   const [rememberMe, setRememberMe] = useState(true);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [retryableError, setRetryableError] = useState(false);
 
   const demoAccounts = [
     { role: 'admin', label: 'Central Admin', email: 'admin@bharathealth.in', icon: <ShieldCheck className="w-4 h-4 text-purple-600" />, desc: 'Platform governance & approvals' },
@@ -63,9 +64,9 @@ export const LoginPage: React.FC = () => {
     { role: 'insurance', label: 'Insurance Admin', email: 'insurance@bharathealth.in', icon: <ShieldCheck className="w-4 h-4 text-emerald-700" />, desc: 'PM-JAY & TPA adjudication' },
   ];
 
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const attemptPasswordLogin = async () => {
     setErrorMessage('');
+    setRetryableError(false);
 
     if (!identifier.trim() || !password) {
       setErrorMessage('Please enter your email or registered phone number and password.');
@@ -114,17 +115,25 @@ export const LoginPage: React.FC = () => {
         showToast(`Welcome back, ${response.user.fullName}!`, 'success');
         navigate(response.redirectUrl || `/${mappedRole}`);
       } else {
+        setRetryableError(Boolean(response.retryable || response.status === 503 || response.code === 'FIRESTORE_QUOTA_EXCEEDED'));
         setErrorMessage(response.message || 'Invalid login credentials.');
       }
     } catch (err: any) {
+      setRetryableError(true);
       setErrorMessage(err.message || 'Unable to reach authentication server.');
     } finally {
       setLoading(false);
     }
   };
 
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await attemptPasswordLogin();
+  };
+
   const handleGoogleLogin = async () => {
     setErrorMessage('');
+    setRetryableError(false);
     if (!isClientFirebaseConfigured()) {
       setErrorMessage('Google Sign-In requires VITE_FIREBASE_API_KEY & VITE_FIREBASE_PROJECT_ID to be configured.');
       return;
@@ -141,9 +150,11 @@ export const LoginPage: React.FC = () => {
         showToast(`Signed in via Google as ${response.user.fullName}`, 'success');
         navigate(response.redirectUrl || `/${mappedRole}`);
       } else {
+        setRetryableError(Boolean(response.retryable || response.status === 503 || response.code === 'FIRESTORE_QUOTA_EXCEEDED'));
         setErrorMessage(response.message || 'Google session verification failed.');
       }
     } catch (err: any) {
+      setRetryableError(true);
       setErrorMessage(err?.message || 'Google authentication failed.');
     } finally {
       setLoading(false);
@@ -212,9 +223,28 @@ export const LoginPage: React.FC = () => {
           </div>
 
           {errorMessage && (
-            <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-2.5 text-xs text-rose-700">
-              <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-              <span>{errorMessage}</span>
+            <div
+              role="alert"
+              className={`p-3.5 border rounded-xl flex items-start justify-between gap-2.5 text-xs ${
+                retryableError
+                  ? 'bg-amber-50 border-amber-200 text-amber-900'
+                  : 'bg-rose-50 border-rose-200 text-rose-700'
+              }`}
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                <span>{errorMessage}</span>
+              </div>
+              {retryableError && identifier.trim() && password && (
+                <button
+                  type="button"
+                  onClick={attemptPasswordLogin}
+                  disabled={loading}
+                  className="shrink-0 px-2.5 py-1 rounded-lg bg-amber-700 text-white font-bold hover:bg-amber-800 disabled:opacity-50"
+                >
+                  Retry
+                </button>
+              )}
             </div>
           )}
 

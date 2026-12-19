@@ -4,6 +4,10 @@ const BASE_URL = import.meta.env.VITE_API_URL || '/api';
 
 export interface ApiResponse<T = any> {
   success: boolean;
+  status?: number;
+  code?: string;
+  retryable?: boolean;
+  retryAfterSeconds?: number;
   message?: string;
   data?: T;
   [key: string]: any;
@@ -24,11 +28,21 @@ const getHeaders = (isFormData = false): HeadersInit => {
 async function parseResponse<T>(res: Response): Promise<ApiResponse<T>> {
   const text = await res.text();
   try {
-    return JSON.parse(text);
+    const parsed = JSON.parse(text);
+    if (parsed && typeof parsed === 'object') {
+      return {
+        ...parsed,
+        status: res.status,
+        retryable: parsed.retryable ?? res.status === 503,
+      };
+    }
+    return parsed;
   } catch {
     const trimmed = text.trim();
     return {
       success: false,
+      status: res.status,
+      retryable: res.status === 503,
       message: trimmed
         ? `Server error (HTTP ${res.status}): ${trimmed.slice(0, 140)}`
         : `Server error (HTTP ${res.status})`,

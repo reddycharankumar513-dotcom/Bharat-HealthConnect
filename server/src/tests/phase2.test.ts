@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import http from 'node:http';
-import { db } from '../db.js';
+import { db, FirestoreQuotaError, isFirestoreQuotaError } from '../db.js';
 import { ensureFirestoreSeeded } from '../seedFirestore.js';
 import { retrieveCuratedGuidelines } from '../ai/ragEngine.js';
 import { createSlidingWindowLimiter, resetRateLimitBuckets } from '../middleware/rateLimiter.js';
@@ -13,6 +13,7 @@ import labRoutes from '../routes/lab.routes.js';
 import recordsRoutes from '../routes/records.routes.js';
 import interopRoutes from '../routes/interop.routes.js';
 import authRoutes from '../routes/auth.routes.js';
+import adminRoutes from '../routes/admin.routes.js';
 import v1Routes from '../routes/v1.routes.js';
 import aiRoutes from '../routes/ai.routes.js';
 
@@ -20,6 +21,7 @@ function createTestServer() {
   const app = express();
   app.use(express.json());
   app.use('/api/auth', authRoutes);
+  app.use('/api/admin', adminRoutes);
   app.use('/api/appointments', appointmentRoutes);
   app.use('/api/pharmacy', pharmacyRoutes);
   app.use('/api/lab', labRoutes);
@@ -273,6 +275,30 @@ test('Phase-2 Requirements R1, R2, R3, R4 Comprehensive Suite', async (t) => {
       assert.equal(tmJson.success, true);
       assert.ok(Object.keys(tmJson.models || {}).length >= 6);
       assert.ok(tmJson.models.ddxplus_triage_49?.testTop1Accuracy > 0.95);
+    });
+
+    await t.test('Phase 2.1 & Phase 7: FirestoreQuotaError returns 503 safely and /api/admin/phase2-verification enforces RBAC', async () => {
+      const quotaErr = new FirestoreQuotaError();
+      assert.equal(isFirestoreQuotaError(quotaErr), true);
+      assert.equal(isFirestoreQuotaError({ code: 8, message: 'Quota exceeded.' }), true);
+      assert.equal(isFirestoreQuotaError({ httpStatusCode: 429 }), true);
+      assert.equal(quotaErr.statusCode, 503);
+
+      const adminAuth = await loginAs(baseUrl, 'admin@bharathealth.in');
+      const patientDenied = await fetch(`${baseUrl}/api/admin/phase2-verification`, {
+        headers: { Authorization: `Bearer ${patientAuth.token}` },
+      });
+      assert.equal(patientDenied.status, 403);
+
+      const p2Res = await fetch(`${baseUrl}/api/admin/phase2-verification`, {
+        headers: { Authorization: `Bearer ${adminAuth.token}` },
+      });
+      assert.equal(p2Res.status, 200);
+      const p2Json: any = await p2Res.json();
+      assert.equal(p2Json.totalAvailableMarks, 42);
+      assert.equal(p2Json.awardedScoreStatus, 'PENDING_EXTERNAL_EVALUATION');
+      assert.equal(Array.isArray(p2Json.categories), true);
+      assert.equal(p2Json.categories.length, 6);
     });
   } finally {
     srv.close();

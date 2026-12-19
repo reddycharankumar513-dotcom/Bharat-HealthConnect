@@ -1,6 +1,6 @@
 import { SPECIALIST_AGENTS } from './ai/agentRegistry.js';
 import { getModelConfigurations } from './ai/providerRegistry.js';
-import { db } from './db.js';
+import { db, isFirestoreQuotaError } from './db.js';
 import bcrypt from 'bcryptjs';
 import { ROLE_MATRIX } from './config/rbac.js';
 
@@ -4319,9 +4319,11 @@ export async function runFirestoreSeed() {
 
 let seedInFlight: Promise<void> | null = null;
 let seededThisRuntime = false;
+let seedRetryAfter = 0;
 
 export async function ensureFirestoreSeeded(): Promise<void> {
   if (seededThisRuntime) return;
+  if (Date.now() < seedRetryAfter) return;
   if (seedInFlight) return seedInFlight;
 
   seedInFlight = (async () => {
@@ -4331,6 +4333,12 @@ export async function ensureFirestoreSeeded(): Promise<void> {
         await runFirestoreSeed();
       }
       seededThisRuntime = true;
+    } catch (err) {
+      if (isFirestoreQuotaError(err)) {
+        // Avoid hammering Firestore with count() checks on every request when daily Spark quota is exceeded
+        seedRetryAfter = Date.now() + 300_000;
+      }
+      throw err;
     } finally {
       seedInFlight = null;
     }

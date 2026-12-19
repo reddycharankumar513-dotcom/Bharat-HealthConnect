@@ -14,6 +14,9 @@ import {
   Lock,
   ArrowRight,
   RefreshCw,
+  Download,
+  CheckCircle2,
+  AlertTriangle,
 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 
@@ -24,27 +27,42 @@ export const CentralAdminDashboard: React.FC = () => {
   const [abdmStatus, setAbdmStatus] = useState<any>(null);
   const [flags, setFlags] = useState<any[]>([]);
   const [aiEvalSummary, setAiEvalSummary] = useState<any>(null);
+  const [phase2Report, setPhase2Report] = useState<any>(null);
   const [loading, setLoading] = useState(false);
 
   const loadAdminData = async () => {
     if (!isAuthenticated) return;
     setLoading(true);
     try {
-      const [stRes, uRes, abdmRes, flagRes, evalRes]: any[] = await Promise.all([
+      const [stRes, uRes, abdmRes, flagRes, evalRes, p2Res]: any[] = await Promise.all([
         api.get('/admin/stats'),
         api.get('/admin/users'),
         api.get('/interoperability/abdm/status'),
         api.get('/operations/admin/flags'),
         api.get('/operations/ai/evaluations'),
+        api.get('/admin/phase2-verification'),
       ]);
       if (stRes.success) setStats(stRes.stats);
       if (uRes.success) setUsers(uRes.users || []);
       if (abdmRes.success) setAbdmStatus(abdmRes);
       if (flagRes.success) setFlags(flagRes.flags || []);
       if (evalRes.success) setAiEvalSummary(evalRes);
+      if (p2Res.success) setPhase2Report(p2Res);
     } finally {
       setLoading(false);
     }
+  };
+
+  const exportVerificationReport = () => {
+    if (!phase2Report) return;
+    const blob = new Blob([JSON.stringify(phase2Report, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `bharat-healthconnect-phase2-verification-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Exported sanitized Phase-2 verification report (zero secrets included).', 'success');
   };
 
   const toggleFeatureFlag = async (flag: any) => {
@@ -224,6 +242,63 @@ export const CentralAdminDashboard: React.FC = () => {
           </table>
         </div>
       </div>
+
+      {/* Phase-2 Requirement Verification Governance Matrix */}
+      {phase2Report && (
+        <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-card space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+            <div>
+              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-teal-600" />
+                Phase-2 Verification &amp; Evidence Tracker ({phase2Report.totalAvailableMarks} Available Marks)
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Award status: <span className="font-mono font-bold text-amber-700">{phase2Report.awardedScoreStatus}</span> &bull; Coverage {phase2Report.metrics?.backendLineCoveragePct}% &bull; AI Eval {phase2Report.metrics?.aiAutomatedPassCount}/{phase2Report.metrics?.aiAutomatedTotal} ({phase2Report.metrics?.facultyReviewStatus})
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={exportVerificationReport}
+              className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 self-start sm:self-auto"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export Verification Report (JSON)</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {(phase2Report.categories || []).map((cat: any) => {
+              const badgeClass =
+                cat.verificationStatus === 'GREEN'
+                  ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                  : cat.verificationStatus === 'YELLOW'
+                    ? 'bg-amber-100 text-amber-900 border-amber-200'
+                    : cat.verificationStatus === 'RED'
+                      ? 'bg-rose-100 text-rose-800 border-rose-200'
+                      : 'bg-slate-100 text-slate-700 border-slate-200';
+              return (
+                <div key={cat.id} className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono font-black text-slate-900">{cat.id} ({cat.maxMarks} pts)</span>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${badgeClass}`}>
+                      {cat.verificationStatus}
+                    </span>
+                  </div>
+                  <div className="font-bold text-slate-900">{cat.name}</div>
+                  <div className="text-[11px] font-semibold text-teal-700">{cat.verificationLabel}</div>
+                  <p className="text-[11px] text-slate-600 leading-relaxed">{cat.evidence}</p>
+                  {cat.remainingBlocker && (
+                    <div className="p-2 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-900 flex items-start gap-1.5">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <span>{cat.remainingBlocker}</span>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Platform Feature Flags & AI Governance Summary */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

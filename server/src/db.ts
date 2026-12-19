@@ -11,7 +11,7 @@ interface RequestCacheStore {
 
 const requestCacheAls = new AsyncLocalStorage<RequestCacheStore>();
 
-// Short 8s cache strictly for semi-static catalog collections in warm serverless runtimes (invalidated on any write)
+// Short 30s cache strictly for non-sensitive static catalogs in warm runtimes (invalidated on any write)
 const STATIC_CATALOG_COLLECTIONS = new Set([
   'hospitals',
   'hospitalBranches',
@@ -25,8 +25,69 @@ const STATIC_CATALOG_COLLECTIONS = new Set([
   'aiAgents',
   'aiModelConfigurations',
   'aiKnowledgeSources',
+  'featureFlags',
 ]);
 const catalogTtlCache = new Map<string, { expiresAt: number; docs: Record<string, any>[] }>();
+
+export class FirestoreQuotaError extends Error {
+  statusCode = 503;
+  code = 'FIRESTORE_QUOTA_EXCEEDED';
+  retryable = true;
+  retryAfterSeconds = 60;
+
+  constructor(message = 'Healthcare database service is temporarily unavailable because Cloud Firestore free-tier daily quota is exhausted. Please retry after quota recovery.') {
+    super(message);
+    this.name = 'FirestoreQuotaError';
+  }
+}
+
+export function isFirestoreQuotaError(err: any): boolean {
+  if (!err) return false;
+  if (err instanceof FirestoreQuotaError || err?.code === 'FIRESTORE_QUOTA_EXCEEDED') return true;
+  const code = err?.code;
+  const httpStatus = err?.httpStatusCode ?? err?.status ?? err?.statusCode;
+  const msg = String(err?.message || err?.details || '');
+  return (
+    code === 8 ||
+    code === 'RESOURCE_EXHAUSTED' ||
+    httpStatus === 429 ||
+    /Quota exceeded|RESOURCE_EXHAUSTED|quota limit/i.test(msg)
+  );
+}
+
+function isTransientFirestoreError(err: any): boolean {
+  if (!err || isFirestoreQuotaError(err)) return false;
+  const code = err?.code;
+  const msg = String(err?.message || '');
+  return (
+    code === 14 || // UNAVAILABLE
+    code === 4 || // DEADLINE_EXCEEDED
+    code === 10 || // ABORTED
+    code === 13 || // INTERNAL
+    code === 'UNAVAILABLE' ||
+    code === 'DEADLINE_EXCEEDED' ||
+    /UNAVAILABLE|DEADLINE_EXCEEDED|ECONNRESET|ETIMEDOUT|socket hang up/i.test(msg)
+  );
+}
+
+async function withFirestoreBackoff<T>(fn: () => Promise<T>, maxRetries = 2): Promise<T> {
+  let attempt = 0;
+  while (true) {
+    try {
+      return await fn();
+    } catch (err) {
+      if (isFirestoreQuotaError(err)) {
+        throw err instanceof FirestoreQuotaError ? err : new FirestoreQuotaError();
+      }
+      if (!isTransientFirestoreError(err) || attempt >= maxRetries) {
+        throw err;
+      }
+      const delayMs = 100 * Math.pow(2, attempt);
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      attempt++;
+    }
+  }
+}
 
 export function runWithRequestCache<T>(fn: () => T): T {
   return requestCacheAls.run({ collections: new Map(), inFlight: new Map() }, fn);
@@ -129,7 +190,7 @@ async function loadAllCollectionDocs(
     if (!txState.loadedCollections.has(meta.collection)) {
       const colMap = new Map<string, Record<string, any>>();
       if (fsDb && txState.fsTx) {
-        const snap = await txState.fsTx.get(fsDb.collection(meta.collection));
+        const snap = await withFirestoreBackoff(() => txState.fsTx!.get(fsDb.collection(meta.collection)));
         for (const d of snap.docs) {
           colMap.set(d.id, fromFirestoreValue({ id: d.id, ...d.data() }));
         }
@@ -161,11 +222,11 @@ async function loadAllCollectionDocs(
               return ttlEntry.docs;
             }
           }
-          const snap = await fsDb.collection(meta.collection).get();
+          const snap = await withFirestoreBackoff(() => fsDb.collection(meta.collection).get());
           const docs = snap.docs.map((d) => fromFirestoreValue({ id: d.id, ...d.data() }));
           reqStore.collections.set(meta.collection, docs);
           if (STATIC_CATALOG_COLLECTIONS.has(meta.collection)) {
-            catalogTtlCache.set(meta.collection, { expiresAt: Date.now() + 8000, docs });
+            catalogTtlCache.set(meta.collection, { expiresAt: Date.now() + 30_000, docs });
           }
           return docs;
         })();
@@ -184,10 +245,10 @@ async function loadAllCollectionDocs(
         return ttlEntry.docs;
       }
     }
-    const snap = await fsDb.collection(meta.collection).get();
+    const snap = await withFirestoreBackoff(() => fsDb.collection(meta.collection).get());
     const docs = snap.docs.map((d) => fromFirestoreValue({ id: d.id, ...d.data() }));
     if (STATIC_CATALOG_COLLECTIONS.has(meta.collection)) {
-      catalogTtlCache.set(meta.collection, { expiresAt: Date.now() + 8000, docs });
+      catalogTtlCache.set(meta.collection, { expiresAt: Date.now() + 30_000, docs });
     }
     return docs;
   }
@@ -216,7 +277,7 @@ async function writeDoc(
 
   const fsDb = getFirestoreDb();
   if (fsDb) {
-    await fsDb.collection(meta.collection).doc(docId).set(payload);
+    await withFirestoreBackoff(() => fsDb.collection(meta.collection).doc(docId).set(payload));
     invalidateCollectionCache(meta.collection);
     return;
   }
@@ -243,7 +304,7 @@ async function deleteDoc(
 
   const fsDb = getFirestoreDb();
   if (fsDb) {
-    await fsDb.collection(meta.collection).doc(docId).delete();
+    await withFirestoreBackoff(() => fsDb.collection(meta.collection).doc(docId).delete());
     invalidateCollectionCache(meta.collection);
     return;
   }
@@ -455,14 +516,22 @@ async function queryCollectionByEqualities(
   const reqStore = requestCacheAls.getStore();
   if (reqStore?.collections.has(meta.collection)) {
     const cached = reqStore.collections.get(meta.collection)!;
-    return cached.filter((d) => filters.every(([k, v]) => d[k] === v));
+    const matched = cached.filter((d) => filters.every(([k, v]) => d[k] === v));
+    return limitN != null ? matched.slice(0, limitN) : matched;
+  }
+  if (STATIC_CATALOG_COLLECTIONS.has(meta.collection)) {
+    const ttlEntry = catalogTtlCache.get(meta.collection);
+    if (ttlEntry && ttlEntry.expiresAt > Date.now()) {
+      const matched = ttlEntry.docs.filter((d) => filters.every(([k, v]) => d[k] === v));
+      return limitN != null ? matched.slice(0, limitN) : matched;
+    }
   }
   let q: any = fsDb.collection(meta.collection);
   for (const [k, v] of filters) {
     q = q.where(k, '==', v);
   }
   if (limitN != null) q = q.limit(limitN);
-  const snap = await q.get();
+  const snap = await withFirestoreBackoff(() => q.get());
   return snap.docs.map((d: any) => fromFirestoreValue({ id: d.id, ...d.data() }));
 }
 
@@ -476,12 +545,18 @@ async function fetchSingleDocById(
   if (reqStore?.collections.has(meta.collection)) {
     return reqStore.collections.get(meta.collection)!.find((d) => d.id === docId) || null;
   }
+  if (STATIC_CATALOG_COLLECTIONS.has(meta.collection)) {
+    const ttlEntry = catalogTtlCache.get(meta.collection);
+    if (ttlEntry && ttlEntry.expiresAt > Date.now()) {
+      return ttlEntry.docs.find((d) => d.id === docId) || null;
+    }
+  }
   const fsDb = getFirestoreDb();
   if (!fsDb) {
     const mem = getMemoryCollection(meta.collection).get(docId);
     return mem ? cloneRecord(mem) : null;
   }
-  const snap = await fsDb.collection(meta.collection).doc(docId).get();
+  const snap = await withFirestoreBackoff(() => fsDb.collection(meta.collection).doc(docId).get());
   return snap.exists ? fromFirestoreValue({ id: snap.id, ...snap.data() }) : null;
 }
 
@@ -807,7 +882,7 @@ function createModelDelegate(modelKey: string, txState?: TxOverlayState) {
         assertVercelFirebaseConfigured();
         const fsDb = getFirestoreDb();
         if (fsDb) {
-          const agg = await fsDb.collection(meta.collection).count().get();
+          const agg = await withFirestoreBackoff(() => fsDb.collection(meta.collection).count().get());
           return agg.data().count;
         }
         return getMemoryCollection(meta.collection).size;
@@ -1017,30 +1092,32 @@ function buildClientProxy(txState?: TxOverlayState): FirestoreDbClient {
             }
 
             if (fsDb) {
-              return fsDb.runTransaction(async (fsTx) => {
-                const state: TxOverlayState = {
-                  fsTx,
-                  stagedCollections: new Map(),
-                  loadedCollections: new Set(),
-                  dirtyDocs: new Map(),
-                };
-                const txClient = buildClientProxy(state);
-                const result = await fnOrOps(txClient);
+              return withFirestoreBackoff(() =>
+                fsDb.runTransaction(async (fsTx) => {
+                  const state: TxOverlayState = {
+                    fsTx,
+                    stagedCollections: new Map(),
+                    loadedCollections: new Set(),
+                    dirtyDocs: new Map(),
+                  };
+                  const txClient = buildClientProxy(state);
+                  const result = await fnOrOps(txClient);
 
-                // Flush all buffered writes atomically AFTER all transaction reads completed
-                for (const [colName, docMap] of state.dirtyDocs.entries()) {
-                  for (const [docId, docVal] of docMap.entries()) {
-                    const ref = fsDb.collection(colName).doc(docId);
-                    if (docVal === null) {
-                      fsTx.delete(ref);
-                    } else {
-                      fsTx.set(ref, toFirestorePayload(docVal));
+                  // Flush all buffered writes atomically AFTER all transaction reads completed
+                  for (const [colName, docMap] of state.dirtyDocs.entries()) {
+                    for (const [docId, docVal] of docMap.entries()) {
+                      const ref = fsDb.collection(colName).doc(docId);
+                      if (docVal === null) {
+                        fsTx.delete(ref);
+                      } else {
+                        fsTx.set(ref, toFirestorePayload(docVal));
+                      }
                     }
+                    invalidateCollectionCache(colName);
                   }
-                  invalidateCollectionCache(colName);
-                }
-                return result;
-              });
+                  return result;
+                })
+              );
             }
 
             // Local offline test fallback with full ACID serialization & atomic rollback on error

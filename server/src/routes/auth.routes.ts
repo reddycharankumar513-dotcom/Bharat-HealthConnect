@@ -2,7 +2,7 @@ import { Router, Response } from 'express';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import { db } from '../db.js';
+import { db, isFirestoreQuotaError } from '../db.js';
 import { authenticateToken, AuthenticatedRequest } from '../middleware/auth.js';
 import { getFirebaseAuth, isFirebaseAdminConfigured } from '../services/firebaseAdmin.js';
 import {
@@ -16,6 +16,39 @@ const router = Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'bharat_healthconnect_secure_jwt_token_secret_2026_innovation';
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
 
+async function loadRoleOrgContext(user: Record<string, any>) {
+  let extraRoles: string[] = [];
+  try {
+    extraRoles = user.additionalRoles ? JSON.parse(user.additionalRoles) : [];
+  } catch {
+    extraRoles = [];
+  }
+  const roleSet = new Set([user.role, ...extraRoles].filter(Boolean));
+  const [organization, doctorProfile, hospitalStaff, pharmacistProfile, labStaff, supplier] = await Promise.all([
+    user.organizationId
+      ? db.organization.findUnique({ where: { id: user.organizationId } })
+      : Promise.resolve(null),
+    roleSet.has('DOCTOR') ? db.doctorProfile.findUnique({ where: { userId: user.id } }) : Promise.resolve(null),
+    ['HOSPITAL_ADMIN', 'RECEPTIONIST', 'NURSE', 'HOSPITAL_STAFF'].some((r) => roleSet.has(r))
+      ? db.hospitalStaff.findUnique({ where: { userId: user.id } })
+      : Promise.resolve(null),
+    ['PHARMACIST', 'PHARMACY_ADMIN'].some((r) => roleSet.has(r))
+      ? db.pharmacistProfile.findUnique({ where: { userId: user.id } })
+      : Promise.resolve(null),
+    ['LAB_ADMIN', 'LAB_TECH'].some((r) => roleSet.has(r))
+      ? db.laboratoryStaff.findUnique({ where: { userId: user.id } })
+      : Promise.resolve(null),
+    roleSet.has('SUPPLIER') ? db.supplier.findUnique({ where: { userId: user.id } }) : Promise.resolve(null)
+  ]);
+
+  return {
+    hospitalId: hospitalStaff?.hospitalId || doctorProfile?.hospitalId || organization?.hospitalId || null,
+    pharmacyId: pharmacistProfile?.pharmacyId || organization?.pharmacyId || null,
+    laboratoryId: labStaff?.laboratoryId || organization?.laboratoryId || null,
+    supplierId: supplier?.id || organization?.supplierId || null
+  };
+}
+
 // POST /api/auth/login
 router.post('/login', async (req, res): Promise<void> => {
   const { identifier, password, rememberMe } = req.body;
@@ -26,23 +59,10 @@ router.post('/login', async (req, res): Promise<void> => {
   }
 
   try {
-    const user = await db.user.findFirst({
-      where: {
-        OR: [
-          { email: identifier.trim().toLowerCase() },
-          { phone: identifier.trim() }
-        ]
-      },
-      include: {
-        organization: true,
-        patientProfile: true,
-        doctorProfile: true,
-        hospitalStaff: true,
-        pharmacistProfile: true,
-        labStaff: true,
-        supplier: true
-      }
-    });
+    const cleanIdentifier = identifier.trim();
+    const user = cleanIdentifier.includes('@')
+      ? await db.user.findUnique({ where: { email: cleanIdentifier.toLowerCase() } })
+      : await db.user.findFirst({ where: { phone: cleanIdentifier } });
 
     if (!user) {
       res.status(401).json({ success: false, message: 'Invalid credentials. User not found.' });
@@ -121,11 +141,7 @@ router.post('/login', async (req, res): Promise<void> => {
 
     const redirectUrl = getRedirectUrlForRole(user.role);
     const permissions = getPermissionsForRole(user.role);
-
-    const hospitalId = user.hospitalStaff?.hospitalId || user.doctorProfile?.hospitalId || user.organization?.hospitalId || null;
-    const pharmacyId = user.pharmacistProfile?.pharmacyId || user.organization?.pharmacyId || null;
-    const laboratoryId = user.labStaff?.laboratoryId || user.organization?.laboratoryId || null;
-    const supplierId = user.supplier?.id || user.organization?.supplierId || null;
+    const { hospitalId, pharmacyId, laboratoryId, supplierId } = await loadRoleOrgContext(user);
 
     res.json({
       success: true,
@@ -150,9 +166,22 @@ router.post('/login', async (req, res): Promise<void> => {
         supplierId
       }
     });
-  } catch (error) {
+  } catch (error: any) {
     console.error('Login error:', error);
     const isFbMissing = !isFirebaseAdminConfigured() && process.env.VERCEL === '1';
+    const isQuota = isFirestoreQuotaError(error);
+    if (isQuota) {
+      const retryAfter = Number(error?.retryAfterSeconds || 60);
+      res.setHeader('Retry-After', String(retryAfter));
+      res.status(503).json({
+        success: false,
+        code: 'FIRESTORE_QUOTA_EXCEEDED',
+        retryable: true,
+        retryAfterSeconds: retryAfter,
+        message: 'Healthcare database service is temporarily unavailable because Cloud Firestore free-tier daily quota is exhausted. Please retry safely after quota recovery.',
+      });
+      return;
+    }
     res.status(isFbMissing ? 503 : 500).json({
       success: false,
       message: isFbMissing
@@ -179,36 +208,21 @@ router.post('/firebase-session', async (req, res): Promise<void> => {
     return;
   }
 
+  let decoded: any;
   try {
-    const decoded = await fbAuth.verifyIdToken(idToken, true);
+    decoded = await fbAuth.verifyIdToken(idToken, true);
+  } catch (tokenErr) {
+    console.error('Firebase ID token verification failed:', tokenErr);
+    res.status(401).json({ success: false, message: 'Invalid or expired Firebase ID token.' });
+    return;
+  }
+
+  try {
     const emailClean = (decoded.email || '').trim().toLowerCase();
 
-    let user = await db.user.findUnique({
-      where: { id: decoded.uid },
-      include: {
-        organization: true,
-        patientProfile: true,
-        doctorProfile: true,
-        hospitalStaff: true,
-        pharmacistProfile: true,
-        labStaff: true,
-        supplier: true,
-      },
-    });
-
+    let user = await db.user.findUnique({ where: { id: decoded.uid } });
     if (!user && emailClean) {
-      user = await db.user.findUnique({
-        where: { email: emailClean },
-        include: {
-          organization: true,
-          patientProfile: true,
-          doctorProfile: true,
-          hospitalStaff: true,
-          pharmacistProfile: true,
-          labStaff: true,
-          supplier: true,
-        },
-      });
+      user = await db.user.findUnique({ where: { email: emailClean } });
     }
 
     // Auto-provision Google / Email-verified Firebase user strictly as PATIENT (prevent self-elevation)
@@ -232,15 +246,6 @@ router.post('/firebase-session', async (req, res): Promise<void> => {
               preferredLanguage: 'en',
             },
           },
-        },
-        include: {
-          organization: true,
-          patientProfile: true,
-          doctorProfile: true,
-          hospitalStaff: true,
-          pharmacistProfile: true,
-          labStaff: true,
-          supplier: true,
         },
       });
     }
@@ -270,10 +275,7 @@ router.post('/firebase-session', async (req, res): Promise<void> => {
       },
     });
 
-    const hospitalId = user.hospitalStaff?.hospitalId || user.doctorProfile?.hospitalId || user.organization?.hospitalId || null;
-    const pharmacyId = user.pharmacistProfile?.pharmacyId || user.organization?.pharmacyId || null;
-    const laboratoryId = user.labStaff?.laboratoryId || user.organization?.laboratoryId || null;
-    const supplierId = user.supplier?.id || user.organization?.supplierId || null;
+    const { hospitalId, pharmacyId, laboratoryId, supplierId } = await loadRoleOrgContext(user);
 
     res.json({
       success: true,
@@ -297,9 +299,25 @@ router.post('/firebase-session', async (req, res): Promise<void> => {
         supplierId,
       },
     });
-  } catch (error) {
+  } catch (error: any) {
     console.error('Firebase session error:', error);
-    res.status(401).json({ success: false, message: 'Invalid or expired Firebase ID token.' });
+    const isQuota = isFirestoreQuotaError(error);
+    if (isQuota) {
+      const retryAfter = Number(error?.retryAfterSeconds || 60);
+      res.setHeader('Retry-After', String(retryAfter));
+      res.status(503).json({
+        success: false,
+        code: 'FIRESTORE_QUOTA_EXCEEDED',
+        retryable: true,
+        retryAfterSeconds: retryAfter,
+        message: 'Healthcare database service is temporarily unavailable because Cloud Firestore free-tier daily quota is exhausted. Please retry safely after quota recovery.',
+      });
+      return;
+    }
+    res.status(500).json({
+      success: false,
+      message: 'Failed to establish user session.',
+    });
   }
 });
 
@@ -529,14 +547,7 @@ router.get('/me', authenticateToken, async (req: AuthenticatedRequest, res: Resp
         state: true,
         abhaId: true,
         organizationId: true,
-        branchId: true,
-        organization: true,
-        patientProfile: true,
-        doctorProfile: true,
-        hospitalStaff: true,
-        pharmacistProfile: true,
-        labStaff: true,
-        supplier: true
+        branchId: true
       }
     });
 
@@ -545,10 +556,21 @@ router.get('/me', authenticateToken, async (req: AuthenticatedRequest, res: Resp
       return;
     }
 
+    const [organization, patientProfile] = await Promise.all([
+      user.organizationId
+        ? db.organization.findUnique({ where: { id: user.organizationId } })
+        : Promise.resolve(null),
+      user.role === 'PATIENT'
+        ? db.patientProfile.findUnique({ where: { userId: user.id } })
+        : Promise.resolve(null)
+    ]);
+
     res.json({
       success: true,
       user: {
         ...user,
+        organization,
+        patientProfile,
         hospitalId: req.user!.hospitalId,
         pharmacyId: req.user!.pharmacyId,
         laboratoryId: req.user!.laboratoryId,
@@ -603,7 +625,17 @@ router.post('/logout', authenticateToken, async (req: AuthenticatedRequest, res:
       }
     });
     res.json({ success: true, message: 'Signed out and session revoked.' });
-  } catch (error) {
+  } catch (error: any) {
+    if (isFirestoreQuotaError(error)) {
+      res.setHeader('Retry-After', String(error?.retryAfterSeconds || 60));
+      res.status(503).json({
+        success: false,
+        code: 'FIRESTORE_QUOTA_EXCEEDED',
+        retryable: true,
+        message: 'Cloud Firestore quota exhausted while revoking session. Please retry shortly.'
+      });
+      return;
+    }
     res.status(500).json({ success: false, message: 'Failed to sign out.' });
   }
 });
