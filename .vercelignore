@@ -1,0 +1,16 @@
+node_modules
+server/node_modules
+dist
+server/dist
+datasets
+mobile
+ml-service/models/*.joblib
+ml-service/models/*.pt
+ml-service/__pycache__
+ml-service/*.py
+uploads
+.git
+.env
+.env.local
+server/.env
+server/.env.local
