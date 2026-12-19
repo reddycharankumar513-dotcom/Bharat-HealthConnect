@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
+import { t } from '../../utils/i18n';
 import { api } from '../../services/api';
 import { mockDoctors } from '../../data/mockDoctors';
 import { mockDiagnosticTests } from '../../data/mockLabTests';
@@ -32,7 +33,7 @@ import {
 type ClinicalTab = 'consultation' | 'history' | 'reports' | 'diagnostics' | 'prescription' | 'followup';
 
 export const DoctorDashboard: React.FC = () => {
-  const { appointments, isAuthenticated, updateAppointmentStatus, showToast } = useApp();
+  const { appointments, isAuthenticated, updateAppointmentStatus, showToast, language } = useApp();
   const doctor = mockDoctors[0];
 
   const [activeConsultation, setActiveConsultation] = useState<Appointment | null>(null);
@@ -177,7 +178,7 @@ export const DoctorDashboard: React.FC = () => {
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-blue-50 dark:bg-blue-950/60 text-[#2563EB] dark:text-[#22D3EE] border border-blue-200 dark:border-blue-800">
-                Three-Panel Clinical Workstation
+                {t('doctorDashboard', language)}
               </span>
               <span className="text-xs font-mono text-[#475569] dark:text-slate-400">MCI-REG: 44102</span>
             </div>

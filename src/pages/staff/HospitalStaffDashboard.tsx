@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { t } from '../../utils/i18n';
 import { 
   Users, 
   CheckCircle2, 
@@ -14,7 +15,7 @@ import {
 } from 'lucide-react';
 
 export const HospitalStaffDashboard: React.FC = () => {
-  const { appointments, updateAppointmentStatus, showToast } = useApp();
+  const { appointments, updateAppointmentStatus, showToast, language } = useApp();
   const [searchTerm, setSearchTerm] = useState('');
 
   const scheduledApts = appointments.filter(a => a.status === 'Scheduled');
@@ -35,7 +36,7 @@ export const HospitalStaffDashboard: React.FC = () => {
           </span>
           <h1 className="text-2xl font-extrabold tracking-tight flex items-center gap-2">
             <Users className="w-6 h-6 text-[#22D3EE] shrink-0" />
-            <span className="truncate">Hospital Staff & Admission Desk Hub</span>
+            <span className="truncate">{t('staffDashboard', language)}</span>
           </h1>
           <p className="text-xs text-slate-300">
             AIIMS Hyderabad Outpatient Desk &bull; Shift Check-in &amp; Triage Intake

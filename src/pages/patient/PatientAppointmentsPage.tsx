@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { t } from '../../utils/i18n';
+import { ClinicalVoiceBar } from '../../components/common/ClinicalVoiceBar';
 import { api } from '../../services/api';
 import { Appointment } from '../../types';
 import { StatusBadge } from '../../components/common/StatusBadge';
@@ -102,7 +103,7 @@ export const PatientAppointmentsPage: React.FC = () => {
         <div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
             <Calendar className="w-6 h-6 text-teal-600" />
-            My Consultation Appointments
+            {t('myAppointments', language)}
           </h1>
           <p className="text-xs text-slate-500 mt-1">
             Manage your scheduled hospital OPD visits, tele-consultations, and review clinical summaries
@@ -120,6 +121,15 @@ export const PatientAppointmentsPage: React.FC = () => {
           <span>{t('bookAppointment', language)}</span>
         </button>
       </div>
+
+      {filteredAppointments.length > 0 && (
+        <ClinicalVoiceBar
+          compact
+          title={t('upcomingAppointments', language)}
+          defaultLanguage={language}
+          text={`${t('myAppointments', language)}: ${filteredAppointments[0].doctorName}, ${filteredAppointments[0].date} ${filteredAppointments[0].timeSlot} (${filteredAppointments[0].status}).`}
+        />
+      )}
 
       {/* Tabs */}
       <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto">

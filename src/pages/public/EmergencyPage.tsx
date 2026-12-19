@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../../services/api';
 import { useApp } from '../../context/AppContext';
 import { t, speakClinicalText, SPEECH_LANG_MAP } from '../../utils/i18n';
+import { ClinicalVoiceBar } from '../../components/common/ClinicalVoiceBar';
 import { Volume2 } from 'lucide-react';
 import {
   PhoneCall,
@@ -176,6 +177,12 @@ export const EmergencyPage: React.FC = () => {
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 pb-20">
       {/* Critical Lightweight Banner (Zero 3D rendering) */}
+      <ClinicalVoiceBar
+        compact
+        title={t('emergency', language)}
+        defaultLanguage={language}
+        text={`${t('needEmergencyHelp', language)} ${t('dial112', language)}. ${t('dial108', language)}.`}
+      />
       <div className="bg-rose-700 text-white rounded-2xl p-6 sm:p-8 shadow-md">
         <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
           <div className="space-y-2 max-w-2xl">

@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../services/api';
+import { useApp } from '../../context/AppContext';
+import { t } from '../../utils/i18n';
 import {
   Building2,
   Users,
@@ -32,6 +34,7 @@ import {
 } from 'recharts';
 
 export const HospitalAdminDashboard: React.FC = () => {
+  const { language } = useApp();
   const [hospital, setHospital] = useState<any>(null);
   const [overview, setOverview] = useState<any>(null);
   const [queueStats, setQueueStats] = useState<any>(null);
@@ -85,7 +88,7 @@ export const HospitalAdminDashboard: React.FC = () => {
         <div className="space-y-1 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-blue-50 dark:bg-blue-950/60 text-[#2563EB] dark:text-[#22D3EE] border border-blue-200 dark:border-blue-800">
-              Hospital Operations Dashboard
+              {t('hospitalDashboard', language)}
             </span>
             <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
               Seeded Clinical Dataset

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../../services/api';
 import { useApp } from '../../context/AppContext';
+import { t } from '../../utils/i18n';
 import {
   Truck,
   Package,
@@ -31,7 +32,7 @@ interface PurchaseOrderItem {
 }
 
 export const SupplierDashboard: React.FC = () => {
-  const { showToast } = useApp();
+  const { showToast, language } = useApp();
   const [orders, setOrders] = useState<PurchaseOrderItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [selectedStatus, setSelectedStatus] = useState('All');
@@ -119,7 +120,7 @@ export const SupplierDashboard: React.FC = () => {
           </span>
           <h1 className="font-display text-2xl font-extrabold text-[#080F20] dark:text-white tracking-tight flex items-center gap-2">
             <Truck className="w-6 h-6 text-[#D97706]" />
-            <span>Medical Supplier Wholesale Ledger</span>
+            <span>{t('supplierDashboard', language)}</span>
           </h1>
           <p className="text-xs text-[#475569] dark:text-slate-400">
             Bharat MedLogistics &bull; GST: 36AAACB1234F1Z8 &bull; Pharmacy &amp; Hospital Purchase Orders

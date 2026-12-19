@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
+import { t } from '../../utils/i18n';
 import { api } from '../../services/api';
 import { StatCard } from '../../components/common/StatCard';
 import { StatusBadge } from '../../components/common/StatusBadge';
@@ -25,7 +26,7 @@ import {
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 
 export const LabDashboard: React.FC = () => {
-  const { diagnosticBookings, isAuthenticated, showToast } = useApp();
+  const { diagnosticBookings, isAuthenticated, showToast, language } = useApp();
   const [liveBookings, setLiveBookings] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -159,7 +160,7 @@ export const LabDashboard: React.FC = () => {
             <span className="text-xs text-[#2563EB] font-semibold">Violet &amp; Clinical Blue Workspace</span>
           </div>
           <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#080F20] dark:text-white tracking-tight">
-            Bharat Diagnostic Laboratory
+            {t('labDashboard', language)}
           </h1>
           <p className="text-xs text-[#475569] dark:text-slate-400">
             5-stage requisition Kanban tracking, structured analyte results, and private authenticated PDF uploads

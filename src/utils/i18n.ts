@@ -58,6 +58,42 @@ export const UI_TRANSLATIONS: Record<Language, Record<string, string>> = {
     instantSosAlert: 'Instant Ambulance SOS Alert',
     abhaLockerTitle: 'Unified Personal Health Record (ABHA Locker)',
     voiceFallbackNotice: 'Native speech voice pack for this language is not installed on this browser/OS; showing on-screen text guidance.',
+    doctorDashboard: 'Doctor Clinical Console',
+    hospitalDashboard: 'Hospital Command Center',
+    staffDashboard: 'Staff & Triage Desk Hub',
+    pharmacyDashboard: 'Pharmacy & POS Counter',
+    labDashboard: 'Diagnostic Laboratory',
+    supplierDashboard: 'Medical Supplier Portal',
+    adminDashboard: 'Central Platform Admin',
+    receptionistDashboard: 'Reception & OPD Desk',
+    nurseDashboard: 'Nursing Station Hub',
+    ambulanceDashboard: 'Ambulance Dispatch',
+    bloodBankDashboard: 'Blood Bank Management',
+    insuranceDashboard: 'Insurance & TPA Desk',
+    notificationsTitle: 'Notifications & Alerts',
+    markAllRead: 'Mark all read',
+    loadingText: 'Loading healthcare records...',
+    emptyRecords: 'No records available yet.',
+    confirmAction: 'Confirm',
+    cancelAction: 'Cancel',
+    saveChanges: 'Save Changes',
+    retryAction: 'Retry',
+    validationRequired: 'Please complete all required fields.',
+    errorOccurred: 'Unable to complete the request. Please try again.',
+    replayTour: 'Replay Onboarding Tour',
+    voiceControls: 'Multilingual Voice Readout',
+    speakLabel: 'Speak',
+    pauseLabel: 'Pause',
+    resumeLabel: 'Resume',
+    stopLabel: 'Stop',
+    speechSpeed: 'Speed',
+    voiceLanguage: 'Voice Language',
+    voiceAvailableLabel: 'Voice Ready',
+    voiceUnavailableLabel: 'OS Voice Pack Unavailable',
+    accessibilityMenuLabel: 'Accessibility & Display Controls',
+    landingHeroBadge: 'ABDM & HL7 FHIR R4 Ready Healthcare OS',
+    landingPrimaryCta: 'Explore Care Ecosystem',
+    landingEmergencyCta: 'Emergency SOS (112/108)',
   },
   hi: {
     tagline: 'एक राष्ट्र. एक स्वास्थ्य तंत्र.',
@@ -106,6 +142,42 @@ export const UI_TRANSLATIONS: Record<Language, Record<string, string>> = {
     instantSosAlert: 'तत्काल एम्बुलेंस SOS अलर्ट',
     abhaLockerTitle: 'एकीकृत व्यक्तिगत स्वास्थ्य रिकॉर्ड (ABHA लॉकर)',
     voiceFallbackNotice: 'इस डिवाइस पर हिन्दी वॉइस पैक उपलब्ध नहीं है; स्क्रीन पर हिन्दी मार्गदर्शन दिखाया जा रहा है।',
+    doctorDashboard: 'डॉक्टर क्लिनिकल कंसोल',
+    hospitalDashboard: 'अस्पताल संचालन केंद्र',
+    staffDashboard: 'स्टाफ और ट्रायज डेस्क',
+    pharmacyDashboard: 'फार्मेसी और POS काउंटर',
+    labDashboard: 'डायग्नोस्टिक प्रयोगशाला',
+    supplierDashboard: 'मेडिकल सप्लायर पोर्टल',
+    adminDashboard: 'केंद्रीय प्लेटफ़ॉर्म एडमिन',
+    receptionistDashboard: 'रिसेप्शन और OPD डेस्क',
+    nurseDashboard: 'नर्सिंग स्टेशन हब',
+    ambulanceDashboard: 'एम्बुलेंस डिस्पैच',
+    bloodBankDashboard: 'ब्लड बैंक प्रबंधन',
+    insuranceDashboard: 'बीमा और TPA डेस्क',
+    notificationsTitle: 'सूचनाएं और अलर्ट',
+    markAllRead: 'सभी को पढ़ा हुआ चिह्नित करें',
+    loadingText: 'स्वास्थ्य रिकॉर्ड लोड हो रहे हैं...',
+    emptyRecords: 'अभी तक कोई रिकॉर्ड उपलब्ध नहीं है।',
+    confirmAction: 'पुष्टि करें',
+    cancelAction: 'रद्द करें',
+    saveChanges: 'परिवर्तन सहेजें',
+    retryAction: 'पुनः प्रयास करें',
+    validationRequired: 'कृपया सभी आवश्यक फ़ील्ड भरें।',
+    errorOccurred: 'अनुरोध पूरा करने में असमर्थ। कृपया पुनः प्रयास करें।',
+    replayTour: 'ऑनबोर्डिंग टूर फिर चलाएं',
+    voiceControls: 'बहुभाषी वॉइस रीडआउट',
+    speakLabel: 'सुनें',
+    pauseLabel: 'रोकें (Pause)',
+    resumeLabel: 'जारी रखें',
+    stopLabel: 'बंद करें',
+    speechSpeed: 'गति',
+    voiceLanguage: 'आवाज़ की भाषा',
+    voiceAvailableLabel: 'वॉइस तैयार है',
+    voiceUnavailableLabel: 'OS वॉइस पैक अनुपलब्ध',
+    accessibilityMenuLabel: 'एक्सेसिबिलिटी और डिस्प्ले नियंत्रण',
+    landingHeroBadge: 'ABDM और HL7 FHIR R4 समर्थित स्वास्थ्य प्रणाली',
+    landingPrimaryCta: 'स्वास्थ्य सेवाएं देखें',
+    landingEmergencyCta: 'आपातकालीन SOS (112/108)',
   },
   te: {
     tagline: 'ఒక దేశం. ఒకే ఆరోగ్య వ్యవస్థ.',
@@ -154,6 +226,42 @@ export const UI_TRANSLATIONS: Record<Language, Record<string, string>> = {
     instantSosAlert: 'తక్షణ అంబులెన్స్ SOS అలర్ట్',
     abhaLockerTitle: 'వ్యక్తిగత ఆరోగ్య రికార్డు (ABHA లాకర్)',
     voiceFallbackNotice: 'ఈ పరికరంలో తెలుగు వాయిస్ ప్యాక్ అందుబాటులో లేదు; తెలుగు టెక్స్ట్ మార్గదర్శనం చూపబడుతోంది.',
+    doctorDashboard: 'డాక్టర్ క్లినికల్ కన్సోల్',
+    hospitalDashboard: 'ఆసుపత్రి నిర్వహణ కేంద్రం',
+    staffDashboard: 'సిబ్బంది & ట్రయేజ్ డెస్క్',
+    pharmacyDashboard: 'ఫార్మసీ & POS కౌంటర్',
+    labDashboard: 'డయాగ్నోస్టిక్ ప్రయోగశాల',
+    supplierDashboard: 'మెడికల్ సప్లయర్ పోర్టల్',
+    adminDashboard: 'కేంద్ర ప్లాట్‌ఫారమ్ అడ్మిన్',
+    receptionistDashboard: 'రిసెప్షన్ & OPD డెస్క్',
+    nurseDashboard: 'నర్సింగ్ స్టేషన్ హబ్',
+    ambulanceDashboard: 'అంబులెన్స్ డిస్పాచ్',
+    bloodBankDashboard: 'బ్లడ్ బ్యాంక్ నిర్వహణ',
+    insuranceDashboard: 'బీమా & TPA డెస్క్',
+    notificationsTitle: 'నోటిఫికేషన్లు & అలర్ట్‌లు',
+    markAllRead: 'అన్నీ చదివినట్లు గుర్తించండి',
+    loadingText: 'ఆరోగ్య రికార్డులు లోడ్ అవుతున్నాయి...',
+    emptyRecords: 'ఇంకా ఎటువంటి రికార్డులు లేవు.',
+    confirmAction: 'నిర్ధారించండి',
+    cancelAction: 'రద్దు చేయండి',
+    saveChanges: 'మార్పులను సేవ్ చేయండి',
+    retryAction: 'మళ్లీ ప్రయత్నించండి',
+    validationRequired: 'దయచేసి అన్ని అవసరమైన వివరాలను నమోదు చేయండి.',
+    errorOccurred: 'అభ్యర్థన పూర్తి కాలేదు. దయచేసి మళ్లీ ప్రయత్నించండి.',
+    replayTour: 'ఆన్‌బోర్డింగ్ టూర్ మళ్లీ చూడండి',
+    voiceControls: 'బహుభాషా వాయిస్ రీడ్‌అవుట్',
+    speakLabel: 'వినండి',
+    pauseLabel: 'పాజ్',
+    resumeLabel: 'కొనసాగించు',
+    stopLabel: 'ఆపు',
+    speechSpeed: 'వేగం',
+    voiceLanguage: 'వాయిస్ భాష',
+    voiceAvailableLabel: 'వాయిస్ సిద్ధంగా ఉంది',
+    voiceUnavailableLabel: 'OS వాయిస్ ప్యాక్ లేదు',
+    accessibilityMenuLabel: 'యాక్సెసిబిలిటీ & డిస్‌ప్లే నియంత్రణలు',
+    landingHeroBadge: 'ABDM & HL7 FHIR R4 ఆధారిత ఆరోగ్య వ్యవస్థ',
+    landingPrimaryCta: 'ఆరోగ్య సేవలు చూడండి',
+    landingEmergencyCta: 'అత్యవసర SOS (112/108)',
   },
   ta: {
     tagline: 'ஒரே நாடு. ஒரே சுகாதார அமைப்பு.',
@@ -310,4 +418,31 @@ export function stopClinicalSpeech(): void {
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     window.speechSynthesis.cancel();
   }
+}
+
+export function pauseClinicalSpeech(): void {
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis.speaking) {
+    window.speechSynthesis.pause();
+  }
+}
+
+export function resumeClinicalSpeech(): void {
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis.paused) {
+    window.speechSynthesis.resume();
+  }
+}
+
+export function subscribeVoicesChanged(callback: () => void): () => void {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    return () => {};
+  }
+  const synth = window.speechSynthesis;
+  if (typeof synth.addEventListener === 'function') {
+    synth.addEventListener('voiceschanged', callback);
+    return () => synth.removeEventListener('voiceschanged', callback);
+  }
+  synth.onvoiceschanged = callback;
+  return () => {
+    if (synth.onvoiceschanged === callback) synth.onvoiceschanged = null;
+  };
 }

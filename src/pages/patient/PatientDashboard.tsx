@@ -32,6 +32,7 @@ import {
   Square
 } from 'lucide-react';
 import { t, speakClinicalText, stopClinicalSpeech, SPEECH_LANG_MAP } from '../../utils/i18n';
+import { ClinicalVoiceBar } from '../../components/common/ClinicalVoiceBar';
 
 export const PatientDashboard: React.FC = () => {
   const { 
@@ -174,6 +175,13 @@ export const PatientDashboard: React.FC = () => {
       </div>
 
       {/* Quick Two-Click Care Actions & Connected Journey Strip */}
+      <ClinicalVoiceBar
+        title={t('notificationsTitle', language)}
+        defaultLanguage={language}
+        compact
+        text={`${t('patientDashboard', language)}. ${patientProfile.name}: ${upcomingAppointments.length} ${t('upcomingAppointments', language)}.`}
+      />
+
       <div className="bg-white dark:bg-[#071B33] rounded-2xl border border-slate-200/90 dark:border-slate-800 p-4 sm:p-5 shadow-card space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-bold text-[#071B33] dark:text-white flex items-center gap-2">

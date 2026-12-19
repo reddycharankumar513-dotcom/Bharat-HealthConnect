@@ -3,6 +3,7 @@ import { api } from '../../services/api';
 import { useApp } from '../../context/AppContext';
 import { FileSearch, Sparkles, AlertTriangle, CheckCircle2, Upload, Plus, Trash2, BookOpen, Volume2 } from 'lucide-react';
 import { t, speakClinicalText } from '../../utils/i18n';
+import { ClinicalVoiceBar } from '../../components/common/ClinicalVoiceBar';
 
 export const AIReportAnalyzerPage: React.FC = () => {
   const { showToast, isAuthenticated, language } = useApp();
@@ -180,6 +181,12 @@ export const AIReportAnalyzerPage: React.FC = () => {
             </div>
           </div>
           <p className="text-xs text-slate-700 bg-slate-50 p-3 rounded-xl">{result.extractedSummary}</p>
+          <ClinicalVoiceBar
+            compact
+            title={t('aiReportAnalyzer', language)}
+            defaultLanguage={language}
+            text={result.extractedSummary}
+          />
           {result.unparsedWarning && <p className="text-xs text-amber-800 bg-amber-50 p-3 rounded-xl">{result.unparsedWarning}</p>}
 
           {result.flags?.length > 0 && (

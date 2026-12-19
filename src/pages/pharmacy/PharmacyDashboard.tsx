@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
+import { t } from '../../utils/i18n';
 import { api } from '../../services/api';
 import { StatCard } from '../../components/common/StatCard';
 import { QRScannerModal } from '../../components/pharmacy/QRScannerModal';
@@ -24,7 +25,7 @@ import {
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 
 export const PharmacyDashboard: React.FC = () => {
-  const { medicines, purchaseOrders, receiveGoods, adjustStock, isAuthenticated, showToast } = useApp();
+  const { medicines, purchaseOrders, receiveGoods, adjustStock, isAuthenticated, showToast, language } = useApp();
   const [liveMeds, setLiveMeds] = useState<any[]>([]);
   const [livePOs, setLivePOs] = useState<any[]>([]);
   const [patientOrders, setPatientOrders] = useState<any[]>([]);
@@ -216,7 +217,7 @@ export const PharmacyDashboard: React.FC = () => {
             Pharmacy Retail POS &amp; Inventory Control
           </span>
           <h1 className="font-display text-2xl font-extrabold text-[#080F20] dark:text-white tracking-tight">
-            Pharmacy POS &amp; QR Dispensing Workstation
+            {t('pharmacyDashboard', language)}
           </h1>
           <p className="text-xs text-[#475569] dark:text-slate-400">
             Search batches, scan QR/barcodes, verify prescriptions, and deduct stock atomically upon confirmed offline sale.
