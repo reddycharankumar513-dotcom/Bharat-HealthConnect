@@ -5,10 +5,14 @@ import labRoutes from './lab.routes.js';
 import recordsRoutes from './records.routes.js';
 import interopRoutes from './interop.routes.js';
 import hospitalRoutes from './hospital.routes.js';
+import categoryRoutes, { getDoctorAvailabilityHandler } from './category.routes.js';
+import aiRoutes from './ai.routes.js';
 
 const router = Router();
 
 // Versioned REST surface for Phase-2 R1 & R3 requirements
+router.use('/categories', categoryRoutes);
+router.get('/doctors/:id/availability', getDoctorAvailabilityHandler);
 router.use('/hospitals', hospitalRoutes);
 router.use('/appointments', appointmentRoutes);
 router.use('/consultations', (req, res, next) => {
@@ -29,6 +33,7 @@ router.use('/labs', labRoutes);
 router.use('/records', recordsRoutes);
 router.use('/fhir', interopRoutes);
 router.use('/interoperability', interopRoutes);
+router.use('/ai', aiRoutes);
 
 // Direct /api/v1/patients/:id/records mount
 router.get('/patients/:id/records', (req, res, next) => {

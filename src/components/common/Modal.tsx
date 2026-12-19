@@ -50,6 +50,8 @@ export const Modal: React.FC<ModalProps> = ({
       {/* Modal Dialog */}
       <div className="flex min-h-full items-center justify-center p-4 text-center sm:p-0">
         <div 
+          role="dialog"
+          aria-modal="true"
           className={`relative transform overflow-hidden rounded-2xl bg-white text-left shadow-2xl transition-all sm:my-8 w-full ${maxWidthClass} border border-slate-100`}
           onClick={e => e.stopPropagation()}
         >

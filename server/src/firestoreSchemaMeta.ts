@@ -455,6 +455,10 @@ export const FIRESTORE_SCHEMA_META: Record<string, FirestoreModelMeta> = {
       "reviewCount": 40,
       "availableDays": "Mon, Tue, Wed, Thu, Fri, Sat",
       "availableSlots": "09:00 AM, 10:00 AM, 11:30 AM, 02:00 PM, 04:00 PM",
+      "slotDurationMins": 30,
+      "consultationTypes": "In-Person, Video Consultation, Follow-up",
+      "breakTimings": "01:00 PM - 02:00 PM",
+      "leaveDates": "",
       "verified": true
     },
     "uniqueFields": [
@@ -471,6 +475,16 @@ export const FIRESTORE_SCHEMA_META: Record<string, FirestoreModelMeta> = {
       "hospital": {
         "targetModel": "hospital",
         "fkField": "hospitalId",
+        "targetKey": "id"
+      },
+      "category": {
+        "targetModel": "medicalCategory",
+        "fkField": "categoryId",
+        "targetKey": "id"
+      },
+      "department": {
+        "targetModel": "hospitalDepartment",
+        "fkField": "departmentId",
         "targetKey": "id"
       }
     },
@@ -1291,6 +1305,16 @@ export const FIRESTORE_SCHEMA_META: Record<string, FirestoreModelMeta> = {
       "hospital": {
         "targetModel": "hospital",
         "fkField": "hospitalId",
+        "targetKey": "id"
+      },
+      "category": {
+        "targetModel": "medicalCategory",
+        "fkField": "categoryId",
+        "targetKey": "id"
+      },
+      "department": {
+        "targetModel": "hospitalDepartment",
+        "fkField": "departmentId",
         "targetKey": "id"
       }
     },
@@ -2307,9 +2331,27 @@ export const FIRESTORE_SCHEMA_META: Record<string, FirestoreModelMeta> = {
         "targetModel": "hospital",
         "fkField": "hospitalId",
         "targetKey": "id"
+      },
+      "category": {
+        "targetModel": "medicalCategory",
+        "fkField": "categoryId",
+        "targetKey": "id"
       }
     },
-    "hasMany": {}
+    "hasMany": {
+      "doctors": {
+        "targetModel": "doctorProfile",
+        "fkField": "departmentId",
+        "targetKey": "id",
+        "isList": true
+      },
+      "appointments": {
+        "targetModel": "appointment",
+        "fkField": "departmentId",
+        "targetKey": "id",
+        "isList": true
+      }
+    }
   },
   "hospitalServicePricing": {
     "modelName": "HospitalServicePricing",
@@ -3792,5 +3834,38 @@ export const FIRESTORE_SCHEMA_META: Record<string, FirestoreModelMeta> = {
       }
     },
     "hasMany": {}
+  },
+  "medicalCategory": {
+    "modelName": "MedicalCategory",
+    "collection": "medicalCategories",
+    "defaults": {
+      "isActive": true,
+      "displayOrder": 0
+    },
+    "uniqueFields": [
+      "slug"
+    ],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {
+      "doctors": {
+        "targetModel": "doctorProfile",
+        "fkField": "categoryId",
+        "targetKey": "id",
+        "isList": true
+      },
+      "departments": {
+        "targetModel": "hospitalDepartment",
+        "fkField": "categoryId",
+        "targetKey": "id",
+        "isList": true
+      },
+      "appointments": {
+        "targetModel": "appointment",
+        "fkField": "categoryId",
+        "targetKey": "id",
+        "isList": true
+      }
+    }
   }
 };

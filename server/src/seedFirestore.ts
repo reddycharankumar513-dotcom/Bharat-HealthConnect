@@ -4,6 +4,9 @@ import { db, isFirestoreQuotaError } from './db.js';
 import bcrypt from 'bcryptjs';
 import { ROLE_MATRIX } from './config/rbac.js';
 import { backfillMissingReferenceNumbers } from './services/uniqueIdService.js';
+import { seedCategoryCatalog } from './services/categoryCatalogSeed.js';
+
+export { seedCategoryCatalog };
 
 
 export async function runFirestoreSeed() {
@@ -4315,6 +4318,9 @@ export async function runFirestoreSeed() {
   console.log('  Blood Bank Admin: bloodbank@bharathealth.in');
   console.log('  Insurance Admin: insurance@bharathealth.in');
 
+  const catSummary = await seedCategoryCatalog();
+  console.log('  Medical categories & doctors linked:', catSummary);
+
   const backfilled = await backfillMissingReferenceNumbers();
   console.log('  Unique ID backfill summary:', backfilled);
 }
@@ -4335,6 +4341,11 @@ export async function ensureFirestoreSeeded(): Promise<void> {
       const existingUsers = await db.user.count();
       if (existingUsers === 0) {
         await runFirestoreSeed();
+      } else {
+        const catCount = await db.medicalCategory.count();
+        if (catCount < 20) {
+          await seedCategoryCatalog();
+        }
       }
       seededThisRuntime = true;
     } catch (err) {

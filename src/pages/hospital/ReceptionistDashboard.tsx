@@ -9,16 +9,29 @@ export const ReceptionistDashboard: React.FC = () => {
   const { authUser, showToast } = useApp();
   const [bedStats, setBedStats] = useState<any>(null);
   const [tokens, setTokens] = useState<any[]>([]);
+  const [appointments, setAppointments] = useState<any[]>([]);
   const [tvDisplayMode, setTvDisplayMode] = useState(false);
   const [walkIn, setWalkIn] = useState({ patientName: '', patientPhone: '', department: 'Cardiology', queueType: 'OPD', priority: 'NORMAL' });
 
   const loadDesk = async () => {
-    const [bRes, qRes] = await Promise.all([
+    const [bRes, qRes, aRes] = await Promise.all([
       api.get('/beds/analytics'),
-      api.get('/queues?status=WAITING')
+      api.get('/queues?status=WAITING'),
+      api.get('/v1/appointments'),
     ]);
     if (bRes.success) setBedStats(bRes.analytics);
     if (qRes.success) setTokens(qRes.tokens || []);
+    if (aRes.success) setAppointments(aRes.appointments || []);
+  };
+
+  const handleConfirmOrCheckIn = async (aptId: string, nextStatus: 'Confirmed' | 'Checked In') => {
+    const res: any = await api.patch(`/v1/appointments/${aptId}/status`, { status: nextStatus });
+    if (res.success) {
+      showToast(`Appointment status updated to ${nextStatus}`, 'success');
+      loadDesk();
+    } else {
+      showToast(res.message || 'Unable to update appointment status', 'error');
+    }
   };
 
   useEffect(() => {
@@ -177,6 +190,54 @@ export const ReceptionistDashboard: React.FC = () => {
           </select>
           <button type="submit" className="w-full py-2.5 bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs rounded-xl">Issue Walk-In Token</button>
         </form>
+      </div>
+
+      {/* Synchronized OPD Appointments */}
+      <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-card space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-base font-bold text-slate-900">Hospital OPD Appointments Schedule ({appointments.length})</h2>
+          <span className="text-xs text-slate-500">Live Firestore Sync</span>
+        </div>
+        <div className="divide-y divide-slate-100 text-xs">
+          {appointments.slice(0, 8).map((apt: any) => (
+            <div key={apt.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-bold text-slate-900">{apt.patient?.user?.fullName || 'Patient'}</span>
+                  {apt.queueTokenNumber && (
+                    <span className="px-2 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200 font-mono text-[10px] font-bold">
+                      {apt.queueTokenNumber}
+                    </span>
+                  )}
+                  <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold text-[10px]">{apt.status}</span>
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  {apt.doctor?.user?.fullName} &bull; {apt.category?.name || 'Specialty OPD'} &bull; {apt.date} {apt.timeSlot}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                {apt.status === 'Scheduled' && (
+                  <button
+                    type="button"
+                    onClick={() => handleConfirmOrCheckIn(apt.id, 'Confirmed')}
+                    className="px-3 py-1.5 rounded-xl bg-sky-50 text-sky-800 border border-sky-200 font-bold text-[11px]"
+                  >
+                    Confirm
+                  </button>
+                )}
+                {['Scheduled', 'Confirmed', 'Rescheduled'].includes(apt.status) && (
+                  <button
+                    type="button"
+                    onClick={() => handleConfirmOrCheckIn(apt.id, 'Checked In')}
+                    className="px-3 py-1.5 rounded-xl bg-teal-600 text-white font-bold text-[11px]"
+                  >
+                    Check In
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );

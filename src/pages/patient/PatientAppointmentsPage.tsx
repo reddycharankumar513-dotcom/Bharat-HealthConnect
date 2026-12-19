@@ -32,16 +32,21 @@ export const PatientAppointmentsPage: React.FC = () => {
 
   const loadAppointments = async () => {
     if (!isAuthenticated) return;
-    const res = await api.get('/appointments');
+    const res = await api.get('/v1/appointments');
     if (res.success && Array.isArray(res.appointments)) {
       const mapped: Appointment[] = res.appointments.map((a: any) => ({
         id: a.id,
+        appointmentNumber: a.appointmentNumber,
+        queueTokenNumber: a.queueTokenNumber,
         patientId: a.patientId,
         patientName: a.patient?.user?.fullName || 'Patient',
         patientPhone: a.patient?.user?.phone || '',
         doctorId: a.doctorId,
         doctorName: a.doctor?.user?.fullName || 'Specialist',
         doctorSpecialty: a.doctor?.specialty || '',
+        categoryId: a.categoryId,
+        categoryName: a.category?.name,
+        departmentName: a.department?.name,
         hospitalId: a.hospitalId,
         hospitalName: a.hospital?.name || 'Hospital',
         date: a.date,
@@ -66,13 +71,13 @@ export const PatientAppointmentsPage: React.FC = () => {
 
   const filteredAppointments = effectiveAppointments.filter(apt => {
     if (activeTab === 'upcoming') {
-      return apt.status === 'Scheduled' || apt.status === 'Rescheduled' || apt.status === 'In Consultation' || apt.status === 'Checked In';
+      return ['Scheduled', 'Confirmed', 'Checked In', 'In Queue', 'In Consultation', 'Rescheduled'].includes(apt.status);
     }
     if (activeTab === 'completed') {
       return apt.status === 'Completed';
     }
     if (activeTab === 'cancelled') {
-      return apt.status === 'Cancelled';
+      return apt.status === 'Cancelled' || apt.status === 'No Show';
     }
     return true;
   });
@@ -184,11 +189,18 @@ export const PatientAppointmentsPage: React.FC = () => {
                     <Stethoscope className="w-6 h-6" />
                   </div>
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <h3 className="font-bold text-base text-slate-900">{apt.doctorName}</h3>
                       <StatusBadge status={apt.status} />
+                      {apt.queueTokenNumber && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-teal-50 text-teal-800 border border-teal-200">
+                          Token: {apt.queueTokenNumber}
+                        </span>
+                      )}
                     </div>
-                    <p className="text-xs text-teal-700 font-medium">{apt.doctorSpecialty} • {apt.hospitalName}</p>
+                    <p className="text-xs text-teal-700 font-medium">
+                      {apt.categoryName || apt.doctorSpecialty} • {apt.hospitalName}
+                    </p>
                   </div>
                 </div>
 
@@ -238,11 +250,11 @@ export const PatientAppointmentsPage: React.FC = () => {
               {/* Actions Footer */}
               <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
                 <span className="text-[10px] text-slate-400">
-                  Booked on: {apt.bookedAt} (Ref: #{apt.id})
+                  Booked on: {apt.bookedAt} (Ref: {apt.appointmentNumber || `#${apt.id}`})
                 </span>
 
                 <div className="flex items-center gap-2">
-                  {['Scheduled', 'Rescheduled'].includes(apt.status) && (
+                  {['Scheduled', 'Confirmed', 'Rescheduled', 'Checked In', 'In Queue'].includes(apt.status) && (
                     <>
                       <button
                         onClick={() => handleOpenReschedule(apt)}
@@ -282,8 +294,8 @@ export const PatientAppointmentsPage: React.FC = () => {
         onClose={() => {
           setBookingModalOpen(false);
           setRescheduleData(undefined);
-          loadAppointments();
         }}
+        onSuccess={loadAppointments}
         appointmentToReschedule={rescheduleData}
       />
 

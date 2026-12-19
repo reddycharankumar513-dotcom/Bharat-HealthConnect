@@ -1,6 +1,7 @@
 import { FirestoreDbClient } from '../db.js';
 
 export type NotificationEventType =
+  | 'APPOINTMENT_CONFIRMED'
   | 'PRESCRIPTION_ISSUED'
   | 'PHARMACY_RX_RECEIVED'
   | 'MEDICINE_DISPENSED'
@@ -24,6 +25,11 @@ function buildLocalizedCopy(
 
   if (lang === 'hi') {
     switch (event) {
+      case 'APPOINTMENT_CONFIRMED':
+        return {
+          title: `अपॉइंटमेंट पुष्टि: ${vars.ref}`,
+          message: `${actor} के साथ आपकी नियुक्ति (${subject}) की पुष्टि हो गई है। संदर्भ: ${vars.ref}।`,
+        };
       case 'PRESCRIPTION_ISSUED':
         return {
           title: `डिजिटल प्रिस्क्रिप्शन जारी: ${vars.ref}`,
@@ -59,6 +65,11 @@ function buildLocalizedCopy(
 
   if (lang === 'te') {
     switch (event) {
+      case 'APPOINTMENT_CONFIRMED':
+        return {
+          title: `అపాయింట్‌మెంట్ నిర్ధారించబడింది: ${vars.ref}`,
+          message: `${actor} తో మీ అపాయింట్‌మెంట్ (${subject}) నిర్ధారించబడింది. రిఫరెన్స్: ${vars.ref}.`,
+        };
       case 'PRESCRIPTION_ISSUED':
         return {
           title: `డిజిటల్ ప్రిస్క్రిప్షన్ జారీ: ${vars.ref}`,
@@ -93,6 +104,11 @@ function buildLocalizedCopy(
   }
 
   switch (event) {
+    case 'APPOINTMENT_CONFIRMED':
+      return {
+        title: `Appointment Confirmed: ${vars.ref}`,
+        message: `Your appointment with ${actor} on ${subject} is confirmed. Reference: ${vars.ref}.`,
+      };
     case 'PRESCRIPTION_ISSUED':
       return {
         title: `Digital Prescription Issued: ${vars.ref}`,

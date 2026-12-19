@@ -27,10 +27,12 @@ export const DoctorAppointmentsPage: React.FC = () => {
 
   const loadDbAppointments = async () => {
     if (!isAuthenticated) return;
-    const res = await api.get('/appointments');
+    const res = await api.get('/v1/appointments');
     if (res.success && Array.isArray(res.appointments)) {
       const mapped: Appointment[] = res.appointments.map((a: any) => ({
         id: a.id,
+        appointmentNumber: a.appointmentNumber,
+        queueTokenNumber: a.queueTokenNumber,
         patientId: a.patientId,
         patientName: a.patient?.user?.fullName || 'Patient',
         patientPhone: a.patient?.user?.phone || '',
@@ -38,6 +40,8 @@ export const DoctorAppointmentsPage: React.FC = () => {
         doctorId: a.doctorId,
         doctorName: a.doctor?.user?.fullName || 'Doctor',
         doctorSpecialty: a.doctor?.specialty || '',
+        categoryId: a.categoryId,
+        categoryName: a.category?.name,
         hospitalId: a.hospitalId,
         hospitalName: a.hospital?.name || 'Hospital',
         date: a.date,
@@ -82,10 +86,14 @@ export const DoctorAppointmentsPage: React.FC = () => {
   const statuses: (AppointmentStatus | 'All')[] = [
     'All',
     'Scheduled',
+    'Confirmed',
     'Checked In',
+    'In Queue',
     'In Consultation',
     'Completed',
-    'Cancelled'
+    'Rescheduled',
+    'Cancelled',
+    'No Show',
   ];
 
   return (
@@ -161,12 +169,21 @@ export const DoctorAppointmentsPage: React.FC = () => {
                   </div>
 
                   <div className="flex items-center gap-2">
-                    {apt.status === 'Scheduled' && (
+                    {['Scheduled', 'Confirmed', 'Rescheduled'].includes(apt.status) && (
                       <button
                         onClick={() => handleStatusUpdate(apt, 'Checked In')}
                         className="px-3 py-1.5 bg-sky-50 hover:bg-sky-100 text-sky-800 text-xs font-semibold rounded-lg border border-sky-200 transition-colors"
                       >
                         Check In
+                      </button>
+                    )}
+
+                    {['Checked In', 'In Queue'].includes(apt.status) && (
+                      <button
+                        onClick={() => handleStatusUpdate(apt, 'No Show')}
+                        className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition-colors"
+                      >
+                        No Show
                       </button>
                     )}
 

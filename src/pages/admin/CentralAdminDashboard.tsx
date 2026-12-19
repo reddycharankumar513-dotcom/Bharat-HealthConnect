@@ -29,19 +29,23 @@ export const CentralAdminDashboard: React.FC = () => {
   const [flags, setFlags] = useState<any[]>([]);
   const [aiEvalSummary, setAiEvalSummary] = useState<any>(null);
   const [phase2Report, setPhase2Report] = useState<any>(null);
+  const [categories, setCategories] = useState<any[]>([]);
+  const [newCategory, setNewCategory] = useState({ name: '', nameHi: '', nameTe: '', description: '' });
+  const [editingCatId, setEditingCatId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   const loadAdminData = async () => {
     if (!isAuthenticated) return;
     setLoading(true);
     try {
-      const [stRes, uRes, abdmRes, flagRes, evalRes, p2Res]: any[] = await Promise.all([
+      const [stRes, uRes, abdmRes, flagRes, evalRes, p2Res, catRes]: any[] = await Promise.all([
         api.get('/admin/stats'),
         api.get('/admin/users'),
         api.get('/interoperability/abdm/status'),
         api.get('/operations/admin/flags'),
         api.get('/operations/ai/evaluations'),
         api.get('/admin/phase2-verification'),
+        api.get('/v1/categories?includeInactive=true'),
       ]);
       if (stRes.success) setStats(stRes.stats);
       if (uRes.success) setUsers(uRes.users || []);
@@ -49,8 +53,57 @@ export const CentralAdminDashboard: React.FC = () => {
       if (flagRes.success) setFlags(flagRes.flags || []);
       if (evalRes.success) setAiEvalSummary(evalRes);
       if (p2Res.success) setPhase2Report(p2Res);
+      if (catRes.success) setCategories(catRes.categories || []);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSaveCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCategory.name.trim() || !newCategory.description.trim()) {
+      showToast('Category name and description are required.', 'warning');
+      return;
+    }
+    if (editingCatId) {
+      const res: any = await api.patch(`/v1/categories/${editingCatId}`, {
+        name: newCategory.name.trim(),
+        nameEn: newCategory.name.trim(),
+        nameHi: newCategory.nameHi.trim() || newCategory.name.trim(),
+        nameTe: newCategory.nameTe.trim() || newCategory.name.trim(),
+        description: newCategory.description.trim(),
+      });
+      if (res.success) {
+        showToast(`Updated medical category "${newCategory.name}"`, 'success');
+        setEditingCatId(null);
+        setNewCategory({ name: '', nameHi: '', nameTe: '', description: '' });
+        loadAdminData();
+      } else {
+        showToast(res.message || 'Failed to update category', 'error');
+      }
+      return;
+    }
+    const res: any = await api.post('/v1/categories', {
+      name: newCategory.name.trim(),
+      nameEn: newCategory.name.trim(),
+      nameHi: newCategory.nameHi.trim() || newCategory.name.trim(),
+      nameTe: newCategory.nameTe.trim() || newCategory.name.trim(),
+      description: newCategory.description.trim(),
+    });
+    if (res.success) {
+      showToast(`Created medical category "${newCategory.name}"`, 'success');
+      setNewCategory({ name: '', nameHi: '', nameTe: '', description: '' });
+      loadAdminData();
+    } else {
+      showToast(res.message || 'Failed to create category', 'error');
+    }
+  };
+
+  const toggleCategoryActive = async (cat: any) => {
+    const res: any = await api.patch(`/v1/categories/${cat.id}`, { isActive: !cat.isActive });
+    if (res.success) {
+      showToast(`${cat.name} is now ${!cat.isActive ? 'ACTIVE' : 'INACTIVE'}`, 'info');
+      loadAdminData();
     }
   };
 
@@ -347,6 +400,103 @@ export const CentralAdminDashboard: React.FC = () => {
       )}
 
       {/* Platform Feature Flags & AI Governance Summary */}
+      <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-card space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">{t('manageCategoriesTitle', language)}</h2>
+            <p className="text-xs text-slate-500">Add, edit, activate or deactivate medical specialty categories synced to Firestore</p>
+          </div>
+          <span className="text-xs font-mono font-bold text-teal-700">{categories.length} Categories</span>
+        </div>
+
+        <form onSubmit={handleSaveCategory} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
+          <input
+            type="text"
+            placeholder="Category Name (English)"
+            value={newCategory.name}
+            onChange={(e) => setNewCategory({ ...newCategory, name: e.target.value })}
+            className="px-3 py-2 bg-white border border-slate-200 rounded-xl"
+          />
+          <input
+            type="text"
+            placeholder="Hindi Name (हिन्दी)"
+            value={newCategory.nameHi}
+            onChange={(e) => setNewCategory({ ...newCategory, nameHi: e.target.value })}
+            className="px-3 py-2 bg-white border border-slate-200 rounded-xl"
+          />
+          <input
+            type="text"
+            placeholder="Telugu Name (తెలుగు)"
+            value={newCategory.nameTe}
+            onChange={(e) => setNewCategory({ ...newCategory, nameTe: e.target.value })}
+            className="px-3 py-2 bg-white border border-slate-200 rounded-xl"
+          />
+          <input
+            type="text"
+            placeholder="Short Clinical Description"
+            value={newCategory.description}
+            onChange={(e) => setNewCategory({ ...newCategory, description: e.target.value })}
+            className="px-3 py-2 bg-white border border-slate-200 rounded-xl"
+          />
+          <div className="flex gap-1.5">
+            <button type="submit" className="flex-1 px-3 py-2 bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-xl">
+              {editingCatId ? 'Update' : 'Add Category'}
+            </button>
+            {editingCatId && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingCatId(null);
+                  setNewCategory({ name: '', nameHi: '', nameTe: '', description: '' });
+                }}
+                className="px-2.5 py-2 bg-slate-200 text-slate-700 font-bold rounded-xl"
+              >
+                Cancel
+              </button>
+            )}
+          </div>
+        </form>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-72 overflow-y-auto pr-1">
+          {categories.map((cat) => (
+            <div key={cat.id} className="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2 text-xs">
+              <div className="min-w-0">
+                <div className="font-bold text-slate-900 truncate">{cat.name}</div>
+                <div className="text-[11px] text-slate-500 truncate">
+                  {cat.doctorCount} Doctors &bull; {cat.hospitalCount} Hospitals
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingCatId(cat.id);
+                    setNewCategory({
+                      name: cat.name,
+                      nameHi: cat.nameHi || '',
+                      nameTe: cat.nameTe || '',
+                      description: cat.description || '',
+                    });
+                  }}
+                  className="px-2 py-1 rounded-lg bg-white border border-slate-200 text-slate-700 font-semibold text-[10px]"
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleCategoryActive(cat)}
+                  className={`px-2.5 py-1 rounded-lg font-bold text-[10px] ${
+                    cat.isActive ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-700'
+                  }`}
+                >
+                  {cat.isActive ? 'ACTIVE' : 'INACTIVE'}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-card space-y-3">
           <h2 className="text-base font-bold text-slate-900">Platform & Interoperability Feature Flags</h2>

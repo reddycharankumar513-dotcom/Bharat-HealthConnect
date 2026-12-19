@@ -878,6 +878,222 @@ test('Phase-2 Requirements R1, R2, R3, R4 Comprehensive Suite', async (t) => {
         await db.consentRecord.update({ where: { id: c.id }, data: { status: c.status } }).catch(() => {});
       }
     });
+
+    await t.test('Category-Based Appointment Scheduling: 20 Categories, Real-Time Availability, Filters, AI Triage, Queue Token & RBAC', async () => {
+      const patSession = await loginAs(baseUrl, 'patient@bharathealth.in');
+      const adminSession = await loginAs(baseUrl, 'admin@bharathealth.in');
+
+      // 1. Seeded 20 medical categories retrieval with live counts
+      const catsRes = await fetch(`${baseUrl}/api/v1/categories`);
+      assert.equal(catsRes.status, 200);
+      const catsJson: any = await catsRes.json();
+      assert.equal(catsJson.success, true);
+      assert.ok(catsJson.categories.length >= 20, `Expected at least 20 seeded categories, got ${catsJson.categories.length}`);
+      const cardCat = catsJson.categories.find((c: any) => c.id === 'cat-cardiology');
+      const dermCat = catsJson.categories.find((c: any) => c.id === 'cat-dermatology');
+      assert.ok(cardCat && dermCat);
+      assert.ok(cardCat.doctorCount >= 1 && cardCat.hospitalCount >= 1);
+      assert.ok(dermCat.nameHi && dermCat.nameTe);
+
+      // 2. Non-admin cannot create category (403); Central Admin creates, updates & toggles active status
+      const patCatForbidden = await fetch(`${baseUrl}/api/v1/categories`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${patSession.token}` },
+        body: JSON.stringify({ name: 'Pain Medicine', description: 'Pain management clinic' }),
+      });
+      assert.equal(patCatForbidden.status, 403);
+
+      const adminCreateCat = await fetch(`${baseUrl}/api/v1/categories`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminSession.token}` },
+        body: JSON.stringify({
+          slug: 'sports-rehab-test',
+          name: 'Sports Rehab Test',
+          nameHi: 'स्पोर्ट्स रिहैब टेस्ट',
+          nameTe: 'స్పోర్ట్స్ రిహాబ్ టెస్ట్',
+          description: 'Athletic injury recovery and conditioning specialty.',
+        }),
+      });
+      assert.equal(adminCreateCat.status, 201);
+      const createdCatJson: any = await adminCreateCat.json();
+      assert.equal(createdCatJson.category.isActive, true);
+
+      const adminPatchCat = await fetch(`${baseUrl}/api/v1/categories/${createdCatJson.category.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminSession.token}` },
+        body: JSON.stringify({ isActive: false }),
+      });
+      assert.equal(adminPatchCat.status, 200);
+      const patchedCatJson: any = await adminPatchCat.json();
+      assert.equal(patchedCatJson.category.isActive, false);
+
+      // Inactive category is excluded from public /v1/categories unless includeInactive=true
+      const publicCatsAfterHide = await (await fetch(`${baseUrl}/api/v1/categories`)).json();
+      assert.equal((publicCatsAfterHide as any).categories.some((c: any) => c.id === createdCatJson.category.id), false);
+
+      // 3. Hospital & doctor filtering by category (only matching verified providers)
+      const dermHospsRes = await fetch(`${baseUrl}/api/v1/categories/cat-dermatology/hospitals`);
+      assert.equal(dermHospsRes.status, 200);
+      const dermHospsJson: any = await dermHospsRes.json();
+      assert.ok(dermHospsJson.hospitals.length >= 1);
+
+      const dermDocsRes = await fetch(`${baseUrl}/api/v1/categories/cat-dermatology/doctors?maxFee=1000&language=Hindi&consultationType=Video`);
+      assert.equal(dermDocsRes.status, 200);
+      const dermDocsJson: any = await dermDocsRes.json();
+      assert.ok(dermDocsJson.doctors.length >= 1);
+      const dermDoc = dermDocsJson.doctors[0];
+      assert.equal(dermDoc.categoryId, 'cat-dermatology');
+
+      // 4. Real-time availability check: valid Monday future date vs past date
+      const mondayFuture = '2027-05-10'; // Monday
+      const availRes = await fetch(`${baseUrl}/api/v1/doctors/${dermDoc.id}/availability?date=${mondayFuture}`);
+      assert.equal(availRes.status, 200);
+      const availJson: any = await availRes.json();
+      assert.equal(availJson.available, true);
+      assert.ok(availJson.availableSlots.length >= 1);
+      const chosenSlot = availJson.availableSlots[0];
+
+      const pastAvailRes = await fetch(`${baseUrl}/api/v1/doctors/${dermDoc.id}/availability?date=2024-01-15`);
+      assert.equal(pastAvailRes.status, 200);
+      const pastAvailJson: any = await pastAvailRes.json();
+      assert.equal(pastAvailJson.available, false);
+
+      // 5. Reject past date (400), inactive category (400), and invalid category-doctor mismatch (400)
+      const pastBookRes = await fetch(`${baseUrl}/api/v1/appointments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${patSession.token}` },
+        body: JSON.stringify({
+          categoryId: 'cat-dermatology',
+          doctorId: dermDoc.id,
+          hospitalId: dermDoc.hospitalId,
+          date: '2024-01-15',
+          timeSlot: chosenSlot,
+          type: 'In-Person',
+          strictSchedule: true,
+        }),
+      });
+      assert.equal(pastBookRes.status, 400);
+
+      const mismatchBookRes = await fetch(`${baseUrl}/api/v1/appointments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${patSession.token}` },
+        body: JSON.stringify({
+          categoryId: 'cat-cardiology', // Wrong category for Dermatology specialist!
+          doctorId: dermDoc.id,
+          hospitalId: dermDoc.hospitalId,
+          date: mondayFuture,
+          timeSlot: chosenSlot,
+          type: 'In-Person',
+          strictSchedule: true,
+        }),
+      });
+      assert.equal(mismatchBookRes.status, 400);
+
+      const inactiveCatBookRes = await fetch(`${baseUrl}/api/v1/appointments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${patSession.token}` },
+        body: JSON.stringify({
+          categoryId: createdCatJson.category.id,
+          doctorId: dermDoc.id,
+          hospitalId: dermDoc.hospitalId,
+          date: mondayFuture,
+          timeSlot: chosenSlot,
+          strictSchedule: true,
+        }),
+      });
+      assert.equal(inactiveCatBookRes.status, 400);
+
+      // 6. Successful category booking -> BHC-APT + OPD Queue Token + slot removed from availability
+      const okBookRes = await fetch(`${baseUrl}/api/v1/appointments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${patSession.token}` },
+        body: JSON.stringify({
+          categoryId: 'cat-dermatology',
+          doctorId: dermDoc.id,
+          hospitalId: dermDoc.hospitalId,
+          date: mondayFuture,
+          timeSlot: chosenSlot,
+          type: 'Video Consultation',
+          symptoms: 'Forearm mild skin rash',
+          strictSchedule: true,
+        }),
+      });
+      assert.equal(okBookRes.status, 201);
+      const okBookJson: any = await okBookRes.json();
+      assert.match(okBookJson.appointment.appointmentNumber, /^BHC-APT-\d{8}-\d{6}$/);
+      assert.match(okBookJson.appointment.queueTokenNumber, /^OPD-\d{4}$/);
+      assert.equal(okBookJson.appointment.categoryId, 'cat-dermatology');
+
+      // Double booking same slot must fail with 409
+      const dupBookRes = await fetch(`${baseUrl}/api/v1/appointments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${patSession.token}` },
+        body: JSON.stringify({
+          categoryId: 'cat-dermatology',
+          doctorId: dermDoc.id,
+          hospitalId: dermDoc.hospitalId,
+          date: mondayFuture,
+          timeSlot: chosenSlot,
+          type: 'In-Person',
+          strictSchedule: true,
+        }),
+      });
+      assert.equal(dupBookRes.status, 409);
+
+      // Doctor views own appointments & another patient cannot reschedule this appointment (403)
+      const secondPatientAuth = await loginAs(baseUrl, 'meera.sharma@bharathealth.in');
+      const unauthorizedResched = await fetch(`${baseUrl}/api/v1/appointments/${okBookJson.appointment.id}/reschedule`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secondPatientAuth.token}` },
+        body: JSON.stringify({ date: mondayFuture, timeSlot: availJson.availableSlots[1] }),
+      });
+      assert.equal(unauthorizedResched.status, 403);
+
+      // Reschedule to next available slot & cancel
+      const newSlot = availJson.availableSlots[1] || '03:00 PM';
+      const reschedRes = await fetch(`${baseUrl}/api/v1/appointments/${okBookJson.appointment.id}/reschedule`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${patSession.token}` },
+        body: JSON.stringify({ date: mondayFuture, timeSlot: newSlot }),
+      });
+      assert.equal(reschedRes.status, 200);
+      const reschedJson: any = await reschedRes.json();
+      assert.equal(reschedJson.appointment.status, 'Rescheduled');
+
+      const cancelRes = await fetch(`${baseUrl}/api/v1/appointments/${okBookJson.appointment.id}/cancel`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${patSession.token}` },
+      });
+      assert.equal(cancelRes.status, 200);
+      const cancelJson: any = await cancelRes.json();
+      assert.equal(cancelJson.appointment.status, 'Cancelled');
+
+      // 7. AI Category Recommendation (Telugu + English) and Red-Flag Urgent Bypass
+      const aiDermRes = await fetch(`${baseUrl}/api/v1/ai/recommend-category`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ symptoms: 'Routine itchy skin rash on arm', language: 'te' }),
+      });
+      assert.equal(aiDermRes.status, 200);
+      const aiDermJson: any = await aiDermRes.json();
+      assert.equal(aiDermJson.redFlagTriggered, false);
+      assert.equal(aiDermJson.recommendedCategory.id, 'cat-dermatology');
+
+      const aiRedFlagRes = await fetch(`${baseUrl}/api/v1/ai/recommend-category`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ symptoms: 'Severe chest pain and difficulty breathing', language: 'hi' }),
+      });
+      assert.equal(aiRedFlagRes.status, 200);
+      const aiRedFlagJson: any = await aiRedFlagRes.json();
+      assert.equal(aiRedFlagJson.redFlagTriggered, true);
+      assert.ok(aiRedFlagJson.emergencyContacts.includes('112'));
+
+      // Cleanup synthetic category & appointment
+      await db.queueToken.deleteMany({ where: { tokenNumber: okBookJson.appointment.queueTokenNumber } }).catch(() => {});
+      await db.appointment.delete({ where: { id: okBookJson.appointment.id } }).catch(() => {});
+      await db.medicalCategory.delete({ where: { id: createdCatJson.category.id } }).catch(() => {});
+    });
   } finally {
     srv.close();
   }

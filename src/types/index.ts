@@ -158,16 +158,40 @@ export interface Hospital {
   distanceKm?: number;
 }
 
-export type AppointmentStatus = 
-  | 'Scheduled' 
-  | 'Checked In' 
-  | 'In Consultation' 
-  | 'Completed' 
-  | 'Cancelled' 
-  | 'Rescheduled';
+export type AppointmentStatus =
+  | 'Scheduled'
+  | 'Confirmed'
+  | 'Checked In'
+  | 'In Queue'
+  | 'In Consultation'
+  | 'Completed'
+  | 'Rescheduled'
+  | 'Cancelled'
+  | 'No Show';
+
+export interface MedicalCategory {
+  id: string;
+  slug: string;
+  name: string;
+  nameEn: string;
+  nameHi: string;
+  nameTe: string;
+  description: string;
+  descriptionHi?: string;
+  descriptionTe?: string;
+  icon: string;
+  specialties: string[];
+  departments: string[];
+  isActive: boolean;
+  displayOrder?: number;
+  doctorCount: number;
+  hospitalCount: number;
+}
 
 export interface Appointment {
   id: string;
+  appointmentNumber?: string;
+  queueTokenNumber?: string;
   patientId: string;
   patientName: string;
   patientPhone: string;
@@ -175,12 +199,16 @@ export interface Appointment {
   doctorId: string;
   doctorName: string;
   doctorSpecialty: string;
+  categoryId?: string;
+  categoryName?: string;
+  departmentId?: string;
+  departmentName?: string;
   hospitalId: string;
   hospitalName: string;
   date: string;
   timeSlot: string;
   status: AppointmentStatus;
-  type: 'In-Person' | 'Tele-Consultation';
+  type: 'In-Person' | 'Tele-Consultation' | 'Video Consultation' | 'Follow-up';
   fee: number;
   paymentStatus: 'Paid' | 'Pending' | 'Refunded';
   symptoms?: string;

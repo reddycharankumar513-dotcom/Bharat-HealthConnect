@@ -2,6 +2,12 @@ import { Router, Response } from 'express';
 import { db, sendRouteError } from '../db.js';
 import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 import {
+  computeDoctorAvailability,
+  isPastDate,
+  isValidIsoDate,
+  parseCsvOrJsonList,
+} from '../services/availabilityService.js';
+import {
   findIdempotencyRecordInTx,
   generateNextUniqueIdInTx,
   generateOpaqueVerificationToken,
@@ -98,46 +104,111 @@ async function buildAndStorePrescriptionPdf(prescriptionId: string): Promise<{ b
 // ==========================================
 router.get('/doctors', async (req, res): Promise<void> => {
   try {
-    const { search, specialty, language, maxFee, symptom } = req.query;
+    const {
+      search,
+      specialty,
+      specialization,
+      language,
+      maxFee,
+      minExperience,
+      symptom,
+      categoryId,
+      hospitalId,
+      city,
+      location,
+      date,
+      consultationType,
+    } = req.query;
     const page = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1);
     const limit = Math.min(100, Math.max(1, parseInt(String(req.query.limit || '50'), 10) || 50));
+
+    if (date && !isValidIsoDate(String(date).trim())) {
+      res.status(400).json({ success: false, message: 'Invalid date parameter. Expected YYYY-MM-DD.' });
+      return;
+    }
+
     const doctors = await db.doctorProfile.findMany({
-      where: { verified: true },
-      include: {
-        user: { select: { id: true, fullName: true, city: true, state: true, avatarUrl: true } },
-        hospital: { select: { id: true, name: true, city: true } }
+      where: {
+        verified: true,
+        ...(hospitalId ? { hospitalId: String(hospitalId) } : {}),
       },
-      orderBy: { rating: 'desc' }
+      include: {
+        user: { select: { id: true, fullName: true, city: true, state: true, status: true, avatarUrl: true } },
+        hospital: { select: { id: true, name: true, city: true, state: true, operatingHours: true } },
+        category: { select: { id: true, name: true, nameHi: true, nameTe: true, slug: true } },
+        department: { select: { id: true, name: true, code: true } },
+      },
+      orderBy: { rating: 'desc' },
     });
 
-    const filtered = doctors.filter(d => {
-      const q = (search as string || '').toLowerCase().trim();
-      const s = (symptom as string || '').toLowerCase().trim();
-      const sp = (specialty as string || '').toLowerCase().trim();
-      const lang = (language as string || '').toLowerCase().trim();
+    let filtered = doctors.filter((d: any) => {
+      if (d.user?.status === 'SUSPENDED') return false;
+      const q = ((search as string) || '').toLowerCase().trim();
+      const s = ((symptom as string) || '').toLowerCase().trim();
+      const sp = ((specialty as string) || (specialization as string) || '').toLowerCase().trim();
+      const lang = ((language as string) || '').toLowerCase().trim();
+      const cityQ = ((city as string) || (location as string) || '').toLowerCase().trim();
+      const catQ = ((categoryId as string) || '').trim();
+      const cTypeQ = ((consultationType as string) || '').toLowerCase().trim();
       const capFee = maxFee ? Number(maxFee) : Infinity;
+      const floorExp = minExperience ? Number(minExperience) : 0;
 
-      const symMatch = !s ||
+      const catMatch = !catQ || catQ === 'all' || d.categoryId === catQ;
+      const symMatch =
+        !s ||
         (d.treatedSymptoms || '').toLowerCase().includes(s) ||
         (d.conditions || '').toLowerCase().includes(s) ||
         d.specialty.toLowerCase().includes(s);
 
-      const qMatch = !q ||
+      const qMatch =
+        !q ||
         d.user.fullName.toLowerCase().includes(q) ||
         d.specialty.toLowerCase().includes(q) ||
         (d.hospital?.name || '').toLowerCase().includes(q) ||
+        (d.hospital?.city || '').toLowerCase().includes(q) ||
         (d.treatedSymptoms || '').toLowerCase().includes(q);
 
       const spMatch = !sp || sp === 'all' || d.specialty.toLowerCase().includes(sp);
       const langMatch = !lang || lang === 'all' || d.languages.toLowerCase().includes(lang);
-      const feeMatch = d.consultationFee <= capFee;
+      const cityMatch =
+        !cityQ ||
+        cityQ === 'all' ||
+        String(d.hospital?.city || d.user?.city || '').toLowerCase().includes(cityQ);
+      const feeMatch = Number(d.consultationFee) <= capFee;
+      const expMatch = Number(d.experienceYears || 0) >= floorExp;
+      const cTypeMatch =
+        !cTypeQ ||
+        cTypeQ === 'all' ||
+        String(d.consultationTypes || 'In-Person, Video Consultation, Follow-up')
+          .toLowerCase()
+          .includes(cTypeQ);
 
-      return symMatch && qMatch && spMatch && langMatch && feeMatch;
+      return catMatch && symMatch && qMatch && spMatch && langMatch && cityMatch && feeMatch && expMatch && cTypeMatch;
     });
 
-    const total = filtered.length;
+    if (date) {
+      const checked = await Promise.all(
+        filtered.map(async (d: any) => {
+          const av = await computeDoctorAvailability(d.id, String(date).trim());
+          return av.data?.available ? { ...d, availabilityForDate: av.data } : null;
+        })
+      );
+      filtered = checked.filter(Boolean);
+    }
+
+    const enriched = filtered.map((d: any) => ({
+      ...d,
+      languagesList: parseCsvOrJsonList(d.languages),
+      consultationTypesList: parseCsvOrJsonList(d.consultationTypes, ['In-Person', 'Video Consultation', 'Follow-up']),
+      availableDaysList: parseCsvOrJsonList(d.availableDays),
+      availableSlotsList: parseCsvOrJsonList(d.availableSlots),
+      treatedSymptomsList: parseCsvOrJsonList(d.treatedSymptoms),
+      conditionsList: parseCsvOrJsonList(d.conditions),
+    }));
+
+    const total = enriched.length;
     const totalPages = Math.max(1, Math.ceil(total / limit));
-    const paged = filtered.slice((page - 1) * limit, page * limit);
+    const paged = enriched.slice((page - 1) * limit, page * limit);
     res.json({ success: true, doctors: paged, total, page, totalPages });
   } catch (err) {
     sendRouteError(res, err, 'Failed to load verified doctors.');
@@ -209,6 +280,8 @@ router.get('/', authenticateToken, async (req: AuthenticatedRequest, res: Respon
         patient: { include: { user: { select: { id: true, fullName: true, phone: true, email: true, abhaId: true } } } },
         doctor: { include: { user: { select: { id: true, fullName: true } } } },
         hospital: { select: { id: true, name: true, city: true } },
+        category: { select: { id: true, name: true, nameHi: true, nameTe: true, slug: true } },
+        department: { select: { id: true, name: true, code: true } },
         consultation: { include: { prescription: { include: { items: true } } } }
       },
       orderBy: [{ date: 'desc' }, { createdAt: 'desc' }]
@@ -225,10 +298,32 @@ router.get('/', authenticateToken, async (req: AuthenticatedRequest, res: Respon
 // ==========================================
 router.post('/', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const { doctorId, hospitalId, date, timeSlot, type, symptoms, patientId: explicitPatientId } = req.body;
+    const {
+      doctorId,
+      hospitalId,
+      categoryId,
+      departmentId,
+      date,
+      timeSlot,
+      type,
+      symptoms,
+      patientId: explicitPatientId,
+      strictSchedule,
+    } = req.body;
 
     if (!doctorId || !date || !timeSlot) {
       res.status(400).json({ success: false, message: 'Doctor, date, and time slot are required.' });
+      return;
+    }
+
+    const cleanDate = String(date).trim();
+    const cleanSlot = String(timeSlot).trim();
+    if (!isValidIsoDate(cleanDate)) {
+      res.status(400).json({ success: false, message: 'Invalid appointment date format. Use YYYY-MM-DD.' });
+      return;
+    }
+    if (isPastDate(cleanDate)) {
+      res.status(400).json({ success: false, message: 'Cannot book appointments for past dates.' });
       return;
     }
 
@@ -246,15 +341,86 @@ router.post('/', authenticateToken, async (req: AuthenticatedRequest, res: Respo
 
     const doctor = await db.doctorProfile.findUnique({
       where: { id: doctorId },
-      include: { user: true }
+      include: { user: true, hospital: true, department: true }
     });
     if (!doctor) {
       res.status(404).json({ success: false, message: 'Selected doctor not found.' });
       return;
     }
+    if (!doctor.verified || doctor.user?.status === 'SUSPENDED') {
+      res.status(400).json({ success: false, message: 'Selected doctor is inactive or unavailable for booking.' });
+      return;
+    }
 
+    if (hospitalId && doctor.hospitalId && hospitalId !== doctor.hospitalId) {
+      res.status(400).json({
+        success: false,
+        code: 'INVALID_HOSPITAL_DOCTOR_COMBINATION',
+        message: 'Selected doctor does not practice at the specified hospital.',
+      });
+      return;
+    }
     const targetHospitalId = hospitalId || doctor.hospitalId || 'hosp-aims-hyd';
+
+    let resolvedCategory: any = null;
+    const effectiveCategoryId = categoryId || doctor.categoryId || null;
+    if (categoryId) {
+      resolvedCategory = await db.medicalCategory.findFirst({
+        where: { OR: [{ id: categoryId }, { slug: categoryId }] },
+      });
+      if (!resolvedCategory || resolvedCategory.isActive === false) {
+        res.status(400).json({
+          success: false,
+          code: 'INVALID_CATEGORY',
+          message: 'Selected medical category does not exist or is inactive.',
+        });
+        return;
+      }
+      const catSpecs = parseCsvOrJsonList(resolvedCategory.specialties).map((s) => s.toLowerCase());
+      const docMatchesCategory =
+        (doctor.categoryId && doctor.categoryId === resolvedCategory.id) ||
+        (!doctor.categoryId &&
+          (catSpecs.some((s) => doctor.specialty.toLowerCase().includes(s) || s.includes(doctor.specialty.toLowerCase())) ||
+            doctor.specialty.toLowerCase().includes(String(resolvedCategory.name).toLowerCase())));
+      if (!docMatchesCategory) {
+        res.status(400).json({
+          success: false,
+          code: 'INVALID_CATEGORY_DOCTOR_COMBINATION',
+          message: `${doctor.user.fullName} does not belong to the ${resolvedCategory.name} category.`,
+        });
+        return;
+      }
+    }
+
+    // Validate doctor leave dates and break/schedule rules
+    const availability = await computeDoctorAvailability(doctor.id, cleanDate);
+    if (availability.data) {
+      const leaveDates = parseCsvOrJsonList(doctor.leaveDates, []);
+      if (leaveDates.includes(cleanDate)) {
+        res.status(400).json({ success: false, message: availability.data.reason || 'Doctor is on leave for the selected date.' });
+        return;
+      }
+      if (
+        strictSchedule === true &&
+        !availability.data.bookedSlots.includes(cleanSlot) &&
+        !availability.data.availableSlots.includes(cleanSlot)
+      ) {
+        res.status(400).json({
+          success: false,
+          code: 'SLOT_UNAVAILABLE',
+          message: availability.data.reason || `Slot ${cleanSlot} is not available on ${cleanDate}.`,
+        });
+        return;
+      }
+    }
+
+    const targetDepartmentId = departmentId || doctor.departmentId || null;
     const idempotencyKey = (req.headers['idempotency-key'] as string) || req.body?.idempotencyKey || null;
+
+    const hospitalStaffMembers = await db.hospitalStaff.findMany({
+      where: { hospitalId: targetHospitalId },
+      select: { userId: true },
+    });
 
     const result = await db.$transaction(async (tx) => {
       const priorIdem = await findIdempotencyRecordInTx(tx, 'APPOINTMENT_CREATE', idempotencyKey);
@@ -263,21 +429,29 @@ router.post('/', authenticateToken, async (req: AuthenticatedRequest, res: Respo
       }
 
       const existing = await tx.appointment.findFirst({
-        where: { doctorId, date, timeSlot, status: { not: 'Cancelled' } }
+        where: { doctorId, date: cleanDate, timeSlot: cleanSlot, status: { notIn: ['Cancelled', 'No Show'] } }
       });
       if (existing) {
-        throw Object.assign(new Error(`Time slot ${timeSlot} on ${date} is already booked.`), { statusCode: 409 });
+        throw Object.assign(new Error(`Time slot ${cleanSlot} on ${cleanDate} is already booked.`), { statusCode: 409 });
       }
 
       const appointmentNumber = await generateNextUniqueIdInTx(tx, 'APPOINTMENT');
+      const existingQueueCount = await tx.queueToken.count({
+        where: { hospitalId: targetHospitalId, queueType: 'OPD' },
+      });
+      const tokenNumber = `OPD-${String(existingQueueCount + 1).padStart(4, '0')}`;
+
       const appointment = await tx.appointment.create({
         data: {
           appointmentNumber,
+          queueTokenNumber: tokenNumber,
           patientId: patient!.id,
           doctorId: doctor.id,
           hospitalId: targetHospitalId,
-          date,
-          timeSlot,
+          categoryId: resolvedCategory?.id || effectiveCategoryId,
+          departmentId: targetDepartmentId,
+          date: cleanDate,
+          timeSlot: cleanSlot,
           status: 'Scheduled',
           type: type || 'In-Person',
           fee: doctor.consultationFee,
@@ -286,8 +460,27 @@ router.post('/', authenticateToken, async (req: AuthenticatedRequest, res: Respo
         },
         include: {
           doctor: { include: { user: { select: { fullName: true } } } },
-          hospital: { select: { name: true } }
+          hospital: { select: { name: true, city: true } },
+          category: { select: { id: true, name: true, nameHi: true, nameTe: true } },
+          department: { select: { id: true, name: true, code: true } },
         }
+      });
+
+      const queueToken = await tx.queueToken.create({
+        data: {
+          hospitalId: targetHospitalId,
+          patientId: patient!.userId,
+          patientName: patient!.user.fullName,
+          queueType: 'OPD',
+          department: resolvedCategory?.name || doctor.specialty || 'Outpatient OPD',
+          categoryId: resolvedCategory?.id || effectiveCategoryId,
+          tokenNumber,
+          position: existingQueueCount + 1,
+          priority: 'NORMAL',
+          status: 'WAITING',
+          estimatedWaitMins: Math.min(45, (existingQueueCount % 6) * 8 + 10),
+          counterNumber: doctor.department?.name || `${doctor.specialty} Desk`,
+        },
       });
 
       const invCount = await tx.invoice.count();
@@ -305,7 +498,7 @@ router.post('/', authenticateToken, async (req: AuthenticatedRequest, res: Respo
           totalAmount: doctor.consultationFee,
           outstandingBalance: doctor.consultationFee,
           status: 'PENDING',
-          notes: `OPD Consultation (${appointment.type}) on ${date} at ${timeSlot}`,
+          notes: `OPD Consultation (${appointment.type}) on ${cleanDate} at ${cleanSlot}`,
           items: {
             create: [
               {
@@ -325,13 +518,40 @@ router.post('/', authenticateToken, async (req: AuthenticatedRequest, res: Respo
         data: {
           userId: doctor.userId,
           title: `New Patient Appointment Booked (${appointmentNumber})`,
-          message: `${patient!.user.fullName} booked ${appointment.type} slot on ${date} at ${timeSlot}. Ref: ${appointmentNumber}`,
+          message: `${patient!.user.fullName} booked ${appointment.type} slot on ${cleanDate} at ${cleanSlot}. Queue: ${tokenNumber}`,
           category: 'appointment',
           actionUrl: '/doctor/appointments'
         }
       });
 
-      const out = { appointment, invoice };
+      await createMultilingualNotificationInTx(tx, {
+        userId: patient!.userId,
+        event: 'APPOINTMENT_CONFIRMED',
+        preferredLanguage: patient!.preferredLanguage,
+        category: 'appointment',
+        actionUrl: '/patient/appointments',
+        vars: {
+          actor: doctor.user.fullName,
+          subject: `${cleanDate} ${cleanSlot}`,
+          ref: `${appointmentNumber} (Token ${tokenNumber})`,
+        },
+      });
+
+      for (const st of hospitalStaffMembers.slice(0, 3)) {
+        if (st.userId) {
+          await tx.notification.create({
+            data: {
+              userId: st.userId,
+              title: `OPD Queue Check-in Scheduled (${tokenNumber})`,
+              message: `${patient!.user.fullName} — ${doctor.user.fullName} (${doctor.specialty}) on ${cleanDate} ${cleanSlot}.`,
+              category: 'appointment',
+              actionUrl: '/hospital',
+            },
+          });
+        }
+      }
+
+      const out = { appointment, invoice, queueToken };
       await saveIdempotencyRecordInTx(tx, {
         scope: 'APPOINTMENT_CREATE',
         idempotencyKey,
@@ -342,11 +562,28 @@ router.post('/', authenticateToken, async (req: AuthenticatedRequest, res: Respo
       return out;
     });
 
+    await db.auditLog.create({
+      data: {
+        userId: req.user!.id,
+        userRole: req.user!.role,
+        action: 'APPOINTMENT_BOOKED',
+        resource: 'Appointment',
+        resourceId: result.appointment.id,
+        details: JSON.stringify({
+          appointmentNumber: result.appointment.appointmentNumber,
+          categoryId: result.appointment.categoryId,
+          queueTokenNumber: result.appointment.queueTokenNumber,
+          outcome: 'SUCCESS',
+        }),
+      },
+    });
+
     res.status(201).json({
       success: true,
-      message: `Appointment booked with ${doctor.user.fullName} on ${date} at ${timeSlot}.`,
+      message: `Appointment booked with ${doctor.user.fullName} on ${cleanDate} at ${cleanSlot}.`,
       appointment: result.appointment,
-      invoice: result.invoice
+      invoice: result.invoice,
+      queueToken: result.queueToken,
     });
   } catch (error: any) {
     if (error.statusCode === 409 || error.code === 'P2002') {
@@ -357,6 +594,34 @@ router.post('/', authenticateToken, async (req: AuthenticatedRequest, res: Respo
   }
 });
 
+const VALID_APPOINTMENT_STATUSES = [
+  'Scheduled',
+  'Confirmed',
+  'Checked In',
+  'In Queue',
+  'In Consultation',
+  'Completed',
+  'Rescheduled',
+  'Cancelled',
+  'No Show',
+];
+
+async function canManageAppointment(req: AuthenticatedRequest, appointment: any): Promise<boolean> {
+  const role = req.user!.role;
+  if (['CENTRAL_ADMIN', 'HOSPITAL_ADMIN', 'HOSPITAL_STAFF', 'HOSPITAL_RECEPTIONIST', 'NURSE'].includes(role)) {
+    return role === 'CENTRAL_ADMIN' || !req.user!.hospitalId || req.user!.hospitalId === appointment.hospitalId;
+  }
+  if (role === 'PATIENT') {
+    const patient = await db.patientProfile.findUnique({ where: { userId: req.user!.id } });
+    return Boolean(patient && patient.id === appointment.patientId);
+  }
+  if (role === 'DOCTOR') {
+    const doctor = await db.doctorProfile.findUnique({ where: { userId: req.user!.id } });
+    return Boolean(doctor && doctor.id === appointment.doctorId);
+  }
+  return false;
+}
+
 // ==========================================
 // 4. RESCHEDULE & CANCEL
 // ==========================================
@@ -364,37 +629,120 @@ router.patch('/:id/reschedule', authenticateToken, async (req: AuthenticatedRequ
   try {
     const { id } = req.params;
     const { date, timeSlot } = req.body;
-    const existing = await db.appointment.findUnique({ where: { id } });
+    if (!date || !timeSlot || !isValidIsoDate(String(date).trim())) {
+      res.status(400).json({ success: false, message: 'Valid YYYY-MM-DD date and timeSlot are required.' });
+      return;
+    }
+    const cleanDate = String(date).trim();
+    const cleanSlot = String(timeSlot).trim();
+    if (isPastDate(cleanDate)) {
+      res.status(400).json({ success: false, message: 'Cannot reschedule appointment to a past date.' });
+      return;
+    }
+
+    const existing = await db.appointment.findUnique({
+      where: { id },
+      include: { patient: { include: { user: true } }, doctor: { include: { user: true } } },
+    });
     if (!existing) {
       res.status(404).json({ success: false, message: 'Appointment not found.' });
       return;
     }
+    if (!(await canManageAppointment(req, existing))) {
+      res.status(403).json({ success: false, message: 'Forbidden: You cannot reschedule this appointment.' });
+      return;
+    }
+    if (['Completed', 'Cancelled'].includes(existing.status)) {
+      res.status(400).json({ success: false, message: `Cannot reschedule an appointment in ${existing.status} state.` });
+      return;
+    }
+
+    const availability = await computeDoctorAvailability(existing.doctorId, cleanDate, id);
+    if (availability.data) {
+      if (availability.data.bookedSlots.includes(cleanSlot)) {
+        res.status(409).json({ success: false, message: 'New slot is already taken.' });
+        return;
+      }
+      if (!availability.data.availableSlots.includes(cleanSlot) && availability.data.reason) {
+        res.status(400).json({ success: false, message: availability.data.reason });
+        return;
+      }
+    }
+
     const conflict = await db.appointment.findFirst({
-      where: { doctorId: existing.doctorId, date, timeSlot, status: { not: 'Cancelled' }, NOT: { id } }
+      where: { doctorId: existing.doctorId, date: cleanDate, timeSlot: cleanSlot, status: { notIn: ['Cancelled', 'No Show'] }, NOT: { id } }
     });
     if (conflict) {
       res.status(409).json({ success: false, message: 'New slot is already taken.' });
       return;
     }
+
     const updated = await db.appointment.update({
       where: { id },
-      data: { date, timeSlot, status: 'Rescheduled' }
+      data: { date: cleanDate, timeSlot: cleanSlot, status: 'Rescheduled' }
     });
+
+    await db.auditLog.create({
+      data: {
+        userId: req.user!.id,
+        userRole: req.user!.role,
+        action: 'APPOINTMENT_RESCHEDULED',
+        resource: 'Appointment',
+        resourceId: id,
+        details: JSON.stringify({ date: cleanDate, timeSlot: cleanSlot, outcome: 'SUCCESS' }),
+      },
+    });
+
     res.json({ success: true, message: 'Appointment rescheduled.', appointment: updated });
-  } catch {
-    res.status(500).json({ success: false, message: 'Failed to reschedule appointment.' });
+  } catch (err) {
+    sendRouteError(res, err, 'Failed to reschedule appointment.');
   }
 });
 
 router.patch('/:id/cancel', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const updated = await db.appointment.update({
-      where: { id: req.params.id },
-      data: { status: 'Cancelled' }
+    const existing = await db.appointment.findUnique({ where: { id: req.params.id } });
+    if (!existing) {
+      res.status(404).json({ success: false, message: 'Appointment not found.' });
+      return;
+    }
+    if (!(await canManageAppointment(req, existing))) {
+      res.status(403).json({ success: false, message: 'Forbidden: You cannot cancel this appointment.' });
+      return;
+    }
+    if (existing.status === 'Completed') {
+      res.status(400).json({ success: false, message: 'Completed consultations cannot be cancelled.' });
+      return;
+    }
+
+    const updated = await db.$transaction(async (tx) => {
+      const next = await tx.appointment.update({
+        where: { id: existing.id },
+        data: { status: 'Cancelled' }
+      });
+      if (existing.queueTokenNumber) {
+        await tx.queueToken.updateMany({
+          where: { tokenNumber: existing.queueTokenNumber, hospitalId: existing.hospitalId },
+          data: { status: 'CANCELLED' }
+        });
+      }
+      return next;
     });
+
+    await db.auditLog.create({
+      data: {
+        userId: req.user!.id,
+        userRole: req.user!.role,
+        action: 'APPOINTMENT_CANCELLED',
+        resource: 'Appointment',
+        resourceId: existing.id,
+        details: JSON.stringify({ previousStatus: existing.status, outcome: 'SUCCESS' }),
+      },
+    });
+
     res.json({ success: true, message: 'Appointment cancelled.', appointment: updated });
-  } catch {
-    res.status(500).json({ success: false, message: 'Failed to cancel appointment.' });
+  } catch (err) {
+    sendRouteError(res, err, 'Failed to cancel appointment.');
   }
 });
 
@@ -405,6 +753,13 @@ router.patch('/:id/status', authenticateToken, requireRole(['DOCTOR', 'HOSPITAL_
   try {
     const { id } = req.params;
     const { status, clinicalNotes, diagnosis, prescriptions, labReferrals, followUpDate } = req.body;
+    if (!status || !VALID_APPOINTMENT_STATUSES.includes(status)) {
+      res.status(400).json({
+        success: false,
+        message: `Invalid appointment status. Allowed: ${VALID_APPOINTMENT_STATUSES.join(', ')}`,
+      });
+      return;
+    }
 
     const existing = await db.appointment.findUnique({
       where: { id },
@@ -429,6 +784,26 @@ router.patch('/:id/status', authenticateToken, requireRole(['DOCTOR', 'HOSPITAL_
           ...(labReferrals ? { labReferrals: typeof labReferrals === 'string' ? labReferrals : JSON.stringify(labReferrals) } : {})
         }
       });
+
+      if (existing.queueTokenNumber) {
+        const queueStatusMap: Record<string, string> = {
+          Scheduled: 'WAITING',
+          Confirmed: 'WAITING',
+          'Checked In': 'WAITING',
+          'In Queue': 'CALLED',
+          'In Consultation': 'IN_PROGRESS',
+          Completed: 'COMPLETED',
+          Cancelled: 'CANCELLED',
+          'No Show': 'SKIPPED',
+        };
+        const mappedQueueStatus = queueStatusMap[status];
+        if (mappedQueueStatus) {
+          await tx.queueToken.updateMany({
+            where: { tokenNumber: existing.queueTokenNumber, hospitalId: existing.hospitalId },
+            data: { status: mappedQueueStatus }
+          });
+        }
+      }
 
       if (status === 'Completed' && (clinicalNotes || (Array.isArray(prescriptions) && prescriptions.length > 0))) {
         const existingConsult = await tx.consultation.findUnique({ where: { appointmentId: existing.id } });

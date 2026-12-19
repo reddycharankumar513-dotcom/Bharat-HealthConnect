@@ -38,10 +38,11 @@ export const HospitalAdminDashboard: React.FC = () => {
   const [hospital, setHospital] = useState<any>(null);
   const [overview, setOverview] = useState<any>(null);
   const [queueStats, setQueueStats] = useState<any>(null);
+  const [appointments, setAppointments] = useState<any[]>([]);
   const [fullscreenOps, setFullscreenOps] = useState(false);
   const [commandDarkMode, setCommandDarkMode] = useState(false);
 
-  useEffect(() => {
+  const loadHospitalDashboard = () => {
     api.get('/hospital/overview').then((res) => {
       if (res.success) {
         setHospital(res.hospital);
@@ -51,6 +52,13 @@ export const HospitalAdminDashboard: React.FC = () => {
     api.get('/queues/analytics').then((res) => {
       if (res.success) setQueueStats(res.analytics);
     });
+    api.get('/v1/appointments').then((res) => {
+      if (res.success && Array.isArray(res.appointments)) setAppointments(res.appointments);
+    });
+  };
+
+  useEffect(() => {
+    loadHospitalDashboard();
   }, []);
 
   const queueChartData = queueStats?.byType
@@ -140,8 +148,8 @@ export const HospitalAdminDashboard: React.FC = () => {
           },
           {
             label: "Today's Queue & Appointments",
-            val: overview?.waitingQueueCount ?? 0,
-            sub: `Avg Wait ${queueStats?.avgEstimatedWaitMins ?? 0} mins`,
+            val: appointments.length || overview?.waitingQueueCount || 0,
+            sub: `${appointments.filter((a: any) => !['Cancelled', 'Completed'].includes(a.status)).length} Active • Avg Wait ${queueStats?.avgEstimatedWaitMins ?? 0} mins`,
             icon: <Calendar className="w-4 h-4 text-[#0D9488]" />,
           },
           {
@@ -293,6 +301,27 @@ export const HospitalAdminDashboard: React.FC = () => {
             <Link to="/emergency/control-room" className="block text-center py-2 rounded-xl bg-[#DC2626] text-white text-xs font-bold">
               Emergency Control Room →
             </Link>
+          </div>
+
+          <div className={`rounded-2xl border p-4 space-y-2.5 ${cardCls}`}>
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#2563EB]">Live Hospital OPD Appointments</h3>
+            {appointments.length === 0 ? (
+              <p className={`text-[11px] ${mutedText}`}>No appointments loaded yet.</p>
+            ) : (
+              <div className="space-y-2 text-[11px]">
+                {appointments.slice(0, 5).map((a: any) => (
+                  <div key={a.id} className="p-2 rounded-xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 space-y-0.5">
+                    <div className="flex items-center justify-between gap-1 font-bold">
+                      <span className="truncate">{a.patient?.user?.fullName || 'Patient'}</span>
+                      <span className="px-1.5 py-0.5 rounded bg-teal-50 text-teal-800 text-[10px] shrink-0">{a.status}</span>
+                    </div>
+                    <div className={mutedText}>
+                      {a.category?.name || a.doctor?.specialty || 'OPD'} &bull; {a.date} {a.timeSlot}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </aside>
       </div>

@@ -12,6 +12,8 @@ import { executeApprovedAction } from '../ai/secureTools.js';
 import { searchMedicalEvidence } from '../ai/medicalSearch.js';
 import { retrieveCuratedGuidelines } from '../ai/ragEngine.js';
 import { getTrainedModelsSummary, proxyMlServicePost } from '../ai/mlModelsService.js';
+import { MEDICAL_CATEGORIES_SEED } from '../services/categoryCatalogSeed.js';
+import { parseCsvOrJsonList } from '../services/availabilityService.js';
 
 const router = Router();
 
@@ -1210,6 +1212,166 @@ router.post('/trained-models/medquad', authenticateToken, async (req: Authentica
     return;
   }
   res.json(out.data);
+});
+
+const REGIONAL_EMERGENCY_PATTERNS = [
+  ...EMERGENCY_PATTERNS,
+  /crushing chest/i,
+  /sudden paralysis/i,
+  /सीने में दर्द/i,
+  /छाती में दर्द/i,
+  /सांस लेने में तकलीफ/i,
+  /साँस लेने में दिक्कत/i,
+  /बेहोश/i,
+  /दौरे पड़ना/i,
+  /तेज रक्तस्राव/i,
+  /आत्महत्या/i,
+  /ఛాతీ నొప్పి/i,
+  /గుండె నొప్పి/i,
+  /శ్వాస ఆడకపోవడం/i,
+  /శ్వాస తీసుకోవడంలో ఇబ్బంది/i,
+  /అపస్మారక/i,
+  /మూర్ఛ/i,
+  /తీవ్ర రక్తస్రావం/i,
+  /పక్షవాతం/i,
+];
+
+router.post('/recommend-category', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const symptomsRaw = String(req.body?.symptoms || '').trim();
+    const lang = (['en', 'hi', 'te'].includes(String(req.body?.language || 'en'))
+      ? String(req.body.language)
+      : 'en') as 'en' | 'hi' | 'te';
+
+    if (!symptomsRaw || symptomsRaw.length < 2) {
+      res.status(400).json({
+        success: false,
+        message: 'Please describe your symptoms so we can suggest an appropriate medical specialty.',
+      });
+      return;
+    }
+
+    const normalized = symptomsRaw.toLowerCase();
+    const redFlagTriggered = REGIONAL_EMERGENCY_PATTERNS.some((rx) => rx.test(symptomsRaw));
+
+    if (redFlagTriggered) {
+      const urgentMessages: Record<'en' | 'hi' | 'te', string> = {
+        en: 'URGENT WARNING SIGNS DETECTED: Do not wait for a routine outpatient appointment. Call 112 or 108 immediately or go to the nearest emergency trauma department.',
+        hi: 'आपातकालीन चेतावनी संकेत: सामान्य ओपीडी अपॉइंटमेंट का इंतजार न करें। तुरंत 112 या 108 पर कॉल करें या नजदीकी इमरजेंसी विभाग जाएं।',
+        te: 'అత్యవసర హెచ్చరిక సంకేతాలు గుర్తించబడ్డాయి: సాధారణ OPD అపాయింట్‌మెంట్ కోసం వేచి ఉండకండి. వెంటనే 112 లేదా 108 కు కాల్ చేయండి లేదా సమీప అత్యవసర విభాగానికి వెళ్లండి.',
+      };
+
+      res.json({
+        success: true,
+        redFlagTriggered: true,
+        urgentEmergencyGuidance: urgentMessages[lang],
+        emergencyContacts: ['112', '108'],
+        recommendedCategory: null,
+        alternatives: [],
+        explanation: urgentMessages[lang],
+        disclaimer: SUPPORTED_DISCLAIMER,
+      });
+      return;
+    }
+
+    const dbCategories = await db.medicalCategory.findMany({ where: { isActive: true } });
+    const catalog =
+      dbCategories.length > 0
+        ? dbCategories
+        : MEDICAL_CATEGORIES_SEED.map((c) => ({
+            ...c,
+            specialties: JSON.stringify(c.specialties),
+            keywords: JSON.stringify(c.keywords),
+          }));
+
+    const scored = catalog
+      .map((cat: any) => {
+        const keywords = parseCsvOrJsonList(cat.keywords).map((k) => k.toLowerCase());
+        const specialties = parseCsvOrJsonList(cat.specialties).map((s) => s.toLowerCase());
+        let score = 0;
+        const matchedKeywords: string[] = [];
+
+        for (const kw of keywords) {
+          if (kw && normalized.includes(kw)) {
+            score += kw.includes(' ') ? 5 : 3;
+            matchedKeywords.push(kw);
+          }
+        }
+        for (const sp of specialties) {
+          if (sp && normalized.includes(sp)) {
+            score += 4;
+          }
+        }
+        if (normalized.includes(String(cat.name || '').toLowerCase())) {
+          score += 5;
+        }
+        return { cat, score, matchedKeywords };
+      })
+      .sort((a: any, b: any) => b.score - a.score);
+
+    const bestMatch =
+      scored[0]?.score > 0
+        ? scored[0]
+        : {
+            cat: catalog.find((c: any) => c.id === 'cat-general-medicine') || catalog[0],
+            score: 1,
+            matchedKeywords: [],
+          };
+
+    const alternatives = scored
+      .filter((s: any) => s.cat.id !== bestMatch.cat.id && s.score > 0)
+      .slice(0, 2)
+      .map((s: any) => ({
+        id: s.cat.id,
+        slug: s.cat.slug,
+        name: s.cat.name,
+        nameHi: s.cat.nameHi || s.cat.name,
+        nameTe: s.cat.nameTe || s.cat.name,
+      }));
+
+    const catNameLocalized =
+      lang === 'hi'
+        ? bestMatch.cat.nameHi || bestMatch.cat.name
+        : lang === 'te'
+          ? bestMatch.cat.nameTe || bestMatch.cat.name
+          : bestMatch.cat.name;
+
+    const ragOutcome = retrieveCuratedGuidelines(symptomsRaw, 2);
+    const matchedHint = bestMatch.matchedKeywords.length
+      ? bestMatch.matchedKeywords.slice(0, 3).join(', ')
+      : symptomsRaw.slice(0, 60);
+
+    const explanationMap: Record<'en' | 'hi' | 'te', string> = {
+      en: `Based on your description ("${matchedHint}"), consulting a ${bestMatch.cat.name} specialist is an appropriate starting point for evaluation (not a definitive diagnosis). You can manually switch the specialty anytime.`,
+      hi: `आपके लक्षणों ("${matchedHint}") के आधार पर, जांच के लिए ${catNameLocalized} विशेषज्ञ से परामर्श करना उपयुक्त शुरुआत है (यह अंतिम निदान नहीं है)। आप चाहें तो श्रेणी बदल सकते हैं।`,
+      te: `మీరు తెలిపిన లక్షణాల ("${matchedHint}") ఆధారంగా, ప్రాథమిక పరీక్ష కోసం ${catNameLocalized} నిపుణుడిని సంప్రదించడం తగినది (ఇది తుది నిర్ధారణ కాదు). మీరు అవసరమైతే విభాగాన్ని మార్చుకోవచ్చు.`,
+    };
+
+    res.json({
+      success: true,
+      redFlagTriggered: false,
+      recommendedCategory: {
+        id: bestMatch.cat.id,
+        slug: bestMatch.cat.slug,
+        name: bestMatch.cat.name,
+        nameEn: bestMatch.cat.nameEn || bestMatch.cat.name,
+        nameHi: bestMatch.cat.nameHi || bestMatch.cat.name,
+        nameTe: bestMatch.cat.nameTe || bestMatch.cat.name,
+        icon: bestMatch.cat.icon || 'Stethoscope',
+      },
+      alternatives,
+      matchedKeywords: bestMatch.matchedKeywords,
+      explanation: explanationMap[lang],
+      citations: (ragOutcome.citations || []).map((c) => ({
+        title: c.title,
+        organization: c.organization || 'Public Health Guideline',
+        url: c.url,
+      })),
+      disclaimer: SUPPORTED_DISCLAIMER,
+    });
+  } catch (err) {
+    sendRouteError(res, err, 'Failed to recommend medical category.');
+  }
 });
 
 export default router;

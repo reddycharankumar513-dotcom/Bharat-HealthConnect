@@ -69,6 +69,8 @@ const STATIC_CATALOG_COLLECTIONS = new Set([
   'hospitalBranches',
   'departments',
   'hospitalServices',
+  'medicalCategories',
+  'doctors',
   'doctorProfiles',
   'diagnosticLaboratories',
   'diagnosticTests',

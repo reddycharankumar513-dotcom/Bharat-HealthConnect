@@ -168,6 +168,22 @@ async function main() {
     const recBody = await page.textContent('body');
     assert.ok(recBody && recBody.includes('Appointments') && recBody.includes('Dispensed Medicines') && recBody.includes('HL7 FHIR R4 Exchange'));
 
+    // 5b. Verify Category-Based Appointment Directory, AI Category Recommendation, 7-Step Wizard & Dependent Reset on Mobile/360px
+    await page.goto(`${baseUrl}/doctors`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('text=Dermatology', { timeout: 10000 });
+    const catOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+    assert.equal(catOverflow, false, '360px horizontal overflow on /doctors category dashboard');
+
+    // Open 7-step booking modal via "Book Appointment" CTA, walk Step 1 -> Step 2 -> Back -> verify state reset
+    await page.click('text=Book Appointment >> nth=0');
+    await page.locator('[role="dialog"] button:has-text("Dermatology")').waitFor({ timeout: 8000 });
+    await page.locator('[role="dialog"] button:has-text("Dermatology")').click();
+    await page.locator('[role="dialog"]').getByText('Apollo Health City').waitFor({ timeout: 8000 });
+    await page.locator('[role="dialog"] button:has-text("Back")').click();
+    await page.locator('[role="dialog"] button:has-text("Cardiology")').waitFor({ timeout: 8000 });
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('[role="dialog"]', { state: 'detached', timeout: 5000 }).catch(() => {});
+
     // 6. Verify admin verification tracker & faculty workbench as Central Admin
     await page.evaluate(() => localStorage.clear());
     await page.goto(`${baseUrl}/login`, { waitUntil: 'networkidle' });
