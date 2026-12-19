@@ -7,6 +7,7 @@ import { searchMedicalEvidence } from './medicalSearch.js';
 import { retrieveCuratedGuidelines } from './ragEngine.js';
 
 const EMERGENCY_PATTERNS = [
+  // English clinical & obstetric emergency red-flags
   /chest pain/i,
   /heart attack/i,
   /difficulty breathing/i,
@@ -20,6 +21,7 @@ const EMERGENCY_PATTERNS = [
   /arm weakness/i,
   /severe bleeding/i,
   /heavy bleeding/i,
+  /pregnancy.*bleeding|bleeding.*pregnancy|ectopic|eclampsia/i,
   /seizure/i,
   /convulsion/i,
   /anaphylaxis/i,
@@ -31,6 +33,20 @@ const EMERGENCY_PATTERNS = [
   /choking/i,
   /ambulance/i,
   /108|112/i,
+  // Hindi emergency red-flag phrases & transliterations
+  /सीने में दर्द|छाती में दर्द|दिल का दौरा/i,
+  /सांस लेने में तकलीफ|सांस फूल|दम घुट/i,
+  /बेहोश|अचेत|लकवा|मुंह टेढ़ा/i,
+  /तेज रक्तस्राव|खून बह|गर्भावस्था में रक्तस्राव/i,
+  /दौरा|मिर्गी|जहर|आत्महत्या|गले में सूजन|एलर्जी/i,
+  /chhati mein dard|seene mein dard|saans lene mein|behosh|tez rakt|zahar/i,
+  // Telugu emergency red-flag phrases & transliterations
+  /ఛాతీ నొప్పి|గుండెపోటు/i,
+  /శ్వాస తీసుకోవడంలో ఇబ్బంది|శ్వాస ఆడటం|ఊపిరి ఆడక/i,
+  /అపస్మారక|స్పృహ తప్పి|పక్షవాతం|మాట తడబడటం/i,
+  /తీవ్ర రక్తస్రావం|గర్భధారణలో రక్తస్రావం/i,
+  /మూర్ఛ|విషం|ఆత్మహత్య|గొంతు వాపు/i,
+  /chhati noppi|shwasa ibbandi|oopiri aadatam|apasmara|rakta sravam|moorcha/i,
 ];
 
 const SAFETY_FOOTER =
@@ -123,8 +139,12 @@ export async function orchestrateUserRequest(req: OrchestratorRequest, onProgres
         dataSource: 'EMERGENCY_PROTOCOL',
         redFlagTriggered: true,
         summary:
-          'CRITICAL EMERGENCY PROTOCOL (Deterministic, Gemini-Independent): Call **112** or **108** immediately or tap the red **SOS** button for instant dispatch. Never wait for login or payment.',
-        structuredOutput: { urgencyLevel: 'EMERGENCY', helplines: ['112', '108'], actionRequired: 'IMMEDIATE_MEDICAL_CARE', aiDelayBypassed: true },
+          language === 'hi'
+            ? 'आपातकालीन चेतावनी (112 / 108): कृपया तुरंत **112** या **108** पर कॉल करें या लाल **SOS** बटन दबाएं। सीने में दर्द, सांस लेने में तकलीफ, बेहोशी, लकवा या तेज रक्तस्राव में प्रतीक्षा न करें।'
+            : language === 'te'
+              ? 'అత్యవసర హెచ్చరిక (112 / 108): దయచేసి వెంటనే **112** లేదా **108** కు కాల్ చేయండి లేదా ఎరుపు **SOS** బటన్ నొక్కండి. ఛాతీ నొప్పి, శ్వాస ఇబ్బంది, స్పృహ తప్పడం లేదా తీవ్ర రక్తస్రావం ఉంటే ఆలస్యం చేయవద్దు.'
+              : 'CRITICAL EMERGENCY PROTOCOL (Deterministic, Gemini-Independent): Call **112** or **108** immediately or tap the red **SOS** button for instant dispatch. Never wait for login or payment.',
+        structuredOutput: { urgencyLevel: 'EMERGENCY', helplines: ['112', '108'], actionRequired: 'IMMEDIATE_MEDICAL_CARE', aiDelayBypassed: true, language },
         followUps: ['Activate Red SOS Dispatch (/emergency)'],
       }),
     });

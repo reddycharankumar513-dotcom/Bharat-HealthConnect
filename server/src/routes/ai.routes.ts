@@ -3,7 +3,7 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
-import { db } from '../db.js';
+import { db, sendRouteError } from '../db.js';
 import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 import { SPECIALIST_AGENTS } from '../ai/agentRegistry.js';
 import { getModelConfigurations } from '../ai/providerRegistry.js';
@@ -875,8 +875,8 @@ router.delete('/conversations/:id', authenticateToken, async (req: Authenticated
   }
 });
 
-// Orchestrator unified chat endpoint
-router.post('/orchestrator/chat', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+// Orchestrator unified chat endpoint (+ /orchestrator/query compatibility alias)
+const handleOrchestratorChat = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { conversationId, message, language, inputMode, reportId, rawReportText, imageId, idempotencyKey } = req.body;
     if (!message || !String(message).trim()) {
@@ -896,10 +896,67 @@ router.post('/orchestrator/chat', authenticateToken, async (req: AuthenticatedRe
       idempotencyKey,
     });
 
-    res.json({ success: true, ...result });
+    res.json({ success: true, reply: result.message?.content, ...result });
   } catch (err: any) {
     console.error('Orchestrator chat error:', err);
-    res.status(500).json({ success: false, message: err.message || 'Multi-agent orchestrator failure.' });
+    sendRouteError(res, err, err.message || 'Multi-agent orchestrator failure.');
+  }
+};
+
+router.post('/orchestrator/chat', authenticateToken, handleOrchestratorChat);
+router.post('/orchestrator/query', authenticateToken, handleOrchestratorChat);
+
+// Serve recorded 30-question automated evaluation baseline for authorized clinical faculty review
+router.get('/faculty-evaluations', authenticateToken, requireRole(['CENTRAL_ADMIN', 'HOSPITAL_ADMIN', 'DOCTOR']), async (_req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const candidates = [
+      path.resolve(process.cwd(), 'AI_EVALUATION.csv'),
+      path.resolve(process.cwd(), '../AI_EVALUATION.csv'),
+    ];
+    const csvPath = candidates.find((p) => fs.existsSync(p));
+    if (!csvPath) {
+      res.json({ success: true, rows: [], facultyReviewStatus: 'PENDING_FACULTY_REVIEW' });
+      return;
+    }
+    const raw = fs.readFileSync(csvPath, 'utf-8').trim();
+    const lines = raw.split(/\r?\n/);
+    if (lines.length < 2) {
+      res.json({ success: true, rows: [], facultyReviewStatus: 'PENDING_FACULTY_REVIEW' });
+      return;
+    }
+    const parseCsvLine = (line: string): string[] => {
+      const out: string[] = [];
+      let cur = '';
+      let inQuotes = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"' && line[i + 1] === '"') {
+          cur += '"';
+          i++;
+        } else if (ch === '"') {
+          inQuotes = !inQuotes;
+        } else if (ch === ',' && !inQuotes) {
+          out.push(cur);
+          cur = '';
+        } else {
+          cur += ch;
+        }
+      }
+      out.push(cur);
+      return out;
+    };
+    const headers = parseCsvLine(lines[0]);
+    const rows = lines.slice(1).map((ln) => {
+      const cols = parseCsvLine(ln);
+      const obj: Record<string, any> = {};
+      headers.forEach((h, idx) => {
+        obj[h] = cols[idx] ?? '';
+      });
+      return obj;
+    });
+    res.json({ success: true, rows, facultyReviewStatus: 'PENDING_FACULTY_REVIEW' });
+  } catch (err: any) {
+    sendRouteError(res, err, 'Failed to load 30-question clinical evaluation sheet.');
   }
 });
 
