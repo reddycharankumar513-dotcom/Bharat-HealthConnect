@@ -2,9 +2,20 @@ import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import PDFDocument from 'pdfkit';
+import type PDFDocumentType from 'pdfkit';
 import QRCode from 'qrcode';
 import { savePrivateMedicalFile, readPrivateMedicalFileBuffer } from './privateStorage.js';
+
+async function loadPdfDocumentClass(): Promise<typeof PDFDocumentType> {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const mod = require('pdfkit');
+    return mod?.default || mod;
+  } catch {
+    const mod: any = await import('pdfkit');
+    return mod?.default || mod;
+  }
+}
 
 const PUBLIC_APP_URL = (process.env.APP_BASE_URL || 'https://bharat-healthconnect.vercel.app').replace(/\/+$/, '');
 
@@ -100,6 +111,7 @@ export interface PrescriptionPdfPayload {
 }
 
 export async function generatePrescriptionPdfBuffer(data: PrescriptionPdfPayload): Promise<Buffer> {
+  const PDFDocument = await loadPdfDocumentClass();
   const verifyUrl = buildVerificationUrl(data.verificationToken);
   const qrPng = await generateQrPngBuffer(verifyUrl);
 
@@ -278,6 +290,7 @@ export interface DiagnosticReportPdfPayload {
 }
 
 export async function generateDiagnosticReportPdfBuffer(data: DiagnosticReportPdfPayload): Promise<Buffer> {
+  const PDFDocument = await loadPdfDocumentClass();
   const verifyUrl = buildVerificationUrl(data.verificationToken);
   const qrPng = await generateQrPngBuffer(verifyUrl);
 
