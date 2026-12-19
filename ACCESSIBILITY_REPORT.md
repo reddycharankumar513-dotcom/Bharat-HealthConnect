@@ -1,51 +1,47 @@
 # Bharat HealthConnect — Accessibility, Multilingual & Mobile Report (`ACCESSIBILITY_REPORT.md`)
 
 **Team:** HealthSync (`HWA26-37YJ`)  
-**Audited Scope:** Phase-2 R5 Implementation (Chrome Playwright + Google Lighthouse v13.9.0 Verified)
+**Audited Date:** 2026-12-19 (`lighthouse@13.9.0` + Chrome Playwright Verified)
 
 ---
 
-## 1. Multilingual Architecture (`en-IN`, `hi-IN`, `te-IN`)
-- Centralized dictionary and helpers in [i18n.ts](src/utils/i18n.ts) wired to `AppContext` (`bhc_language`) and [LanguageSelector.tsx](src/components/common/LanguageSelector.tsx) with **100% key parity** across `en-IN`, `hi-IN`, and `te-IN` verified by the automated Vitest translation audit (`tests/phase2.vitest.test.ts`).
-- Localized navigation, sidebar, login, landing, patient portal (`PatientDashboard`, `PatientAppointmentsPage`, `PatientReportsPage`, `PatientMedicalRecordsPage`), doctor/hospital/staff/pharmacy/lab/supplier/admin role dashboards, discovery, emergency, analyzer, AI copilot, and `OnboardingWizard.tsx`.
-- **Clinical Safety Preservation:** Medication and active salt names remain in clinical English with an explicit notice (`drugNameNotice`) to avoid translation-induced dispensing ambiguity.
-- Regional fonts (`Noto Sans Devanagari`, `Noto Sans Telugu`, `Plus Jakarta Sans`, `Inter`, `JetBrains Mono`) are configured in `index.html`.
+## 1. Multilingual Localization (`en-IN`, `hi-IN`, `te-IN`)
+- Centralized `i18next` and `react-i18next` resources in [i18n.ts](src/utils/i18n.ts) wired to [AppContext.tsx](src/context/AppContext.tsx) (`bhc_language` persistent preference) and [LanguageSelector.tsx](src/components/common/LanguageSelector.tsx).
+- **Automated Translation Audit (`tests/phase2.vitest.test.ts`):** Verified **100% key parity** (zero missing keys) across `en-IN`, `hi-IN` (Devanagari), and `te-IN` (Telugu), including Rural Mode, Consent, FHIR Sharing, Lab/Rx portals, Onboarding, validation/loading/empty states.
+- **Clinical Safety Preservation:** Prescription medicine names remain in standard clinical English (`drugNameNotice`) to prevent dispensing ambiguity.
 
 ---
 
-## 2. Voice Output & Non-Silent Speech Synthesis Fallback
-- **Multilingual Voice Player (`ClinicalVoiceBar.tsx` + `i18n.ts`):** Uses browser `window.speechSynthesis` with reactive `voiceschanged` subscription, **Speak / Pause / Resume / Stop** controls, speech speed selector (`0.8x`, `1.0x`, `1.2x`), language switcher (`en-IN`, `hi-IN`, `te-IN`), and live voice availability indicator across `PatientDashboard.tsx`, `PatientAppointmentsPage.tsx`, `AIReportAnalyzerPage.tsx`, `EmergencyPage.tsx`, `AIAssistantModal.tsx`, and `OnboardingWizard.tsx`.
-- **Verified OS Voice Check (`speechSynthesis.getVoices()` in Chrome):** Returned `supported: true, totalVoices: 0` in the headless Windows Chrome test runtime (OS language packs `te-IN` / `hi-IN` not installed).
-- **Non-Silent Fallback Behavior:** When `supported: false` or matching regional OS voice count is `0`, `speakClinicalText` fires an explicit informational banner/toast (`voiceFallbackNotice`) explaining OS voice-pack absence while continuing visual transcript/response rendering rather than failing silently.
+## 2. Multilingual Voice Output & Input
+- **Speech Synthesis (`ClinicalVoiceBar.tsx` + `i18n.ts`):** Web Speech API with `voiceschanged` listener, Speak / Pause / Resume / Stop, adjustable rate (`0.8x`, `1.0x`, `1.2x`), language selector (`en-IN`, `hi-IN`, `te-IN`), overlap cancellation, and voice-pack indicator wired across:
+  - Patient Dashboard summary & Simplified Rural Mode ([PatientDashboard.tsx](src/pages/patient/PatientDashboard.tsx))
+  - Prescriptions, Timeline & Consent instructions ([PatientMedicalRecordsPage.tsx](src/pages/patient/PatientMedicalRecordsPage.tsx))
+  - Diagnostic Report findings modal ([PatientReportsPage.tsx](src/pages/patient/PatientReportsPage.tsx))
+  - AI Assistant / Copilot, Report Analyzer, Appointments, Emergency & 5-step Onboarding Wizard
+- **Non-Silent Fallback:** When browser OS voices for `te-IN`/`hi-IN` are absent in headless Windows Chrome (`totalVoices: 0`), `speakClinicalText` refuses silent English substitution and triggers an explicit localized banner (`voiceFallbackNotice`).
+- **Audible Device Limitation:** Physical OS `te-IN`/`hi-IN` speech playback cannot emit audio inside this headless server sandbox without installed OS language voice packs.
 
 ---
 
-## 3. Verified 360px Mobile Responsive Audit (Chrome Playwright)
-Tested against compiled production Vite build at `360x780` viewport using Chromium (`playwright` + system Chrome):
-
-| Route | `scrollWidth` | `innerWidth` | Horizontal Overflow | Result |
-|---|---|---|---|---|
-| `/` | 360 px | 360 px | **0 px** | Pass |
-| `/login` | 360 px | 360 px | **0 px** | Pass |
-| `/hospitals` | 360 px | 360 px | **0 px** | Pass |
-| `/doctors` | 360 px | 360 px | **0 px** | Pass |
-| `/emergency` | 360 px | 360 px | **0 px** | Pass |
-| `/patient` | 360 px | 360 px | **0 px** | Pass |
-| `/patient/appointments` | 360 px | 360 px | **0 px** | Pass |
-| `/patient/records` | 360 px | 360 px | **0 px** | Pass |
-| `/patient/report-analyzer` | 360 px | 360 px | **0 px** | Pass |
-| `/assistant` | 360 px | 360 px | **0 px** | Pass |
-
-Key layout/a11y fixes applied and verified: removed `whitespace-nowrap` mobile card stretch in `DoctorSearchPage.tsx`, wrapped card header flex containers with `min-w-0` + `truncate` in `HospitalDiscoveryPage.tsx`, fixed footer heading hierarchy (`h4 -> h2`) in `PublicShell.tsx`, added explicit `<h1>` & accessible contrast tokens in `LoginPage.tsx` and `EmergencyPage.tsx`, added `aria-label` on AI nav button in `Navbar.tsx` and `role="img"` on 3D canvas in `HolographicHeart3DCanvas.tsx`.
+## 3. Rural Simplified Mode & 5-Step Onboarding
+- **Simplified Rural Mode ([PatientDashboard.tsx](src/pages/patient/PatientDashboard.tsx)):** Persistent toggle providing oversized high-contrast icon tiles (`min-h-[84px]`) for *Book Doctor*, *My Health Records*, *My Prescriptions*, *My Lab Reports*, *AI Assistant*, and *Emergency Help (112)* with voice guidance.
+- **First-Run Onboarding ([OnboardingWizard.tsx](src/components/common/OnboardingWizard.tsx)):** 5-step localized wizard (Language -> Dashboard -> Find Doctor -> Prescriptions & Lab Reports -> AI & Emergency SOS) with Back/Next/Skip/Finish, Read Aloud button, persistent completion flag, and replay trigger.
 
 ---
 
-## 4. Google Lighthouse Mobile Accessibility Scores
-Measured via `lighthouse` v13.9.0 CLI/API against built frontend bundle (Chrome Mobile `360x780`):
+## 4. Multi-Viewport Responsive & Lighthouse Accessibility Scores
+Verified against the production Vite `dist/` bundle via Chrome Playwright (`tests/e2e/playwright-e2e.mjs`) and Google Lighthouse (`lighthouse@13.9.0`):
 
-| Audited Screen | Lighthouse Accessibility Score | SLA Target (`>= 90`) |
+- **Playwright Multi-Viewport Responsive Checks (`0px` Horizontal Overflow):**
+  - `360x780` zero-overflow verified across `/`, `/login`, `/hospitals`, `/doctors`, `/emergency`, `/verify`, `/patient`, `/patient` (Rural Mode), `/patient/appointments`, `/patient/records`, `/patient/report-analyzer`, `/assistant`, `/laboratory/samples`, `/laboratory/technician`, `/doctor`.
+  - `/doctor` (including *FHIR Import & Consent* tab) verified at `360px`, `375px`, `390px`, `414px`, and `768px` with zero horizontal overflow.
+
+- **Measured Google Lighthouse Accessibility Scores (Target `>= 90`):**
+
+| Route | Score | Status |
 |---|---|---|
 | `/` (Landing Page) | **96 / 100** | Pass |
-| `/login` (Authentication & Sandbox Switcher) | **91 / 100** | Pass |
-| `/emergency` (Public SOS & 112/108 Triage) | **91 / 100** | Pass |
-| `/hospitals` (Hospital Discovery Grid) | **92 / 100** | Pass |
+| `/login` (Sign In & Sandbox Switcher) | **95 / 100** | Pass |
+| `/emergency` (Public SOS & 112/108) | **96 / 100** | Pass |
+| `/hospitals` (Hospital Discovery) | **96 / 100** | Pass |
+| `/verify` (QR Record Verification) | **95 / 100** | Pass |

@@ -734,6 +734,150 @@ test('Phase-2 Requirements R1, R2, R3, R4 Comprehensive Suite', async (t) => {
       });
       assert.equal(logoutRes.status, 200);
     });
+
+    await t.test('R3 & R4 Deep Verification: Consent Request -> Approve -> FHIR Import Provenance -> Revoke -> 403 -> Zod 400 -> Admin CSV Audit', async () => {
+      const freshPat = await loginAs(baseUrl, 'patient@bharathealth.in');
+      const patProfile = await db.patientProfile.findUnique({ where: { userId: freshPat.user.id } });
+      assert.ok(patProfile);
+
+      // Ensure no pre-existing active consent between seeded patient & doctor during consent workflow test
+      const priorConsents = await db.consentRecord.findMany({
+        where: { patientId: freshPat.user.id, doctorId: doctorAuth.user.id },
+      });
+      for (const c of priorConsents) {
+        if (['ACTIVE', 'APPROVED'].includes(String(c.status || '').toUpperCase())) {
+          await db.consentRecord.update({ where: { id: c.id }, data: { status: 'REVOKED' } });
+        }
+      }
+
+      // 1. Export FHIR bundle verifies Organization, Practitioner, Consent & Provenance resources exist
+      const fhirRes = await fetch(`${baseUrl}/api/v1/fhir/patient/${patProfile.id}`, {
+        headers: { Authorization: `Bearer ${freshPat.token}` },
+      });
+      assert.equal(fhirRes.status, 200);
+      const fhirJson: any = await fhirRes.json();
+      const resourceSet = new Set(fhirJson.fhirBundle.entry.map((e: any) => e.resource.resourceType));
+      assert.ok(resourceSet.has('Patient'));
+      assert.ok(resourceSet.has('Organization'));
+      assert.ok(resourceSet.has('Consent'));
+      assert.ok(resourceSet.has('Provenance'));
+
+      // 2. Doctor without consent gets 403 on patient records & FHIR export
+      const preConsentDenied = await fetch(`${baseUrl}/api/v1/patients/${patProfile.id}/records`, {
+        headers: { Authorization: `Bearer ${doctorAuth.token}` },
+      });
+      assert.equal(preConsentDenied.status, 403);
+
+      // 3. Zod rejects malformed consent request (400) and invalid HAPI resource retrieval (400)
+      const badConsentReq = await fetch(`${baseUrl}/api/records/consent/request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${doctorAuth.token}` },
+        body: JSON.stringify({ patientId: patProfile.id, purpose: 'x' }),
+      });
+      assert.equal(badConsentReq.status, 400);
+
+      const badHapiRetrieve = await fetch(`${baseUrl}/api/v1/fhir/hapi/retrieve/InvalidType/123`, {
+        headers: { Authorization: `Bearer ${doctorAuth.token}` },
+      });
+      assert.equal(badHapiRetrieve.status, 400);
+
+      // 4. Doctor sends formal consent request (PENDING) -> Patient approves (APPROVED) -> Doctor imports FHIR with provenance -> Patient revokes -> Doctor gets 403
+      const reqConsent = await fetch(`${baseUrl}/api/records/consent/request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${doctorAuth.token}` },
+        body: JSON.stringify({
+          patientId: patProfile.id,
+          categories: ['MEDICAL_HISTORY', 'OBSERVATIONS'],
+          purpose: 'Cardiology specialist consultation review',
+          durationDays: 30,
+        }),
+      });
+      assert.equal(reqConsent.status, 201);
+      const reqConsentJson: any = await reqConsent.json();
+      assert.equal(reqConsentJson.consent.status, 'PENDING');
+
+      const respConsent = await fetch(`${baseUrl}/api/records/consent/${reqConsentJson.consent.id}/respond`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${freshPat.token}` },
+        body: JSON.stringify({ decision: 'APPROVED', durationDays: 30 }),
+      });
+      assert.equal(respConsent.status, 200);
+      const respConsentJson: any = await respConsent.json();
+      assert.equal(respConsentJson.consent.status, 'APPROVED');
+
+      const docAccessOk = await fetch(`${baseUrl}/api/v1/patients/${patProfile.id}/records`, {
+        headers: { Authorization: `Bearer ${doctorAuth.token}` },
+      });
+      assert.equal(docAccessOk.status, 200);
+
+      const extBundle = {
+        resourceType: 'Bundle',
+        type: 'collection',
+        entry: [
+          {
+            resource: {
+              resourceType: 'DiagnosticReport',
+              id: `ext-rep-${Date.now()}`,
+              identifier: [{ value: 'EXT-LAB-9001' }],
+              code: { text: 'External Serum Creatinine Panel' },
+              performer: [{ display: 'NIMS Reference Laboratory' }],
+              effectiveDateTime: '2026-11-15',
+              conclusion: 'Serum creatinine 0.9 mg/dL (within normal limits).',
+            },
+          },
+        ],
+      };
+      const docImpRes = await fetch(`${baseUrl}/api/v1/fhir/import`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${doctorAuth.token}` },
+        body: JSON.stringify({ patientId: patProfile.id, fhirBundle: extBundle }),
+      });
+      assert.equal(docImpRes.status, 201);
+      const docImpJson: any = await docImpRes.json();
+      assert.equal(docImpJson.importedCount, 1);
+      assert.equal(docImpJson.importedRecords[0].sourceOrganization, 'NIMS Reference Laboratory');
+      assert.equal(docImpJson.importedRecords[0].uniqueRecordId, 'EXT-LAB-9001');
+      assert.ok(docImpJson.importedRecords[0].importedAt);
+
+      // Patient revokes consent immediately -> Doctor access drops back to 403
+      const revokeRes = await fetch(`${baseUrl}/api/records/consent/${reqConsentJson.consent.id}/revoke`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${freshPat.token}` },
+      });
+      assert.equal(revokeRes.status, 200);
+
+      const postRevokeDenied = await fetch(`${baseUrl}/api/v1/patients/${patProfile.id}/records`, {
+        headers: { Authorization: `Bearer ${doctorAuth.token}` },
+      });
+      assert.equal(postRevokeDenied.status, 403);
+
+      // 5. Admin security audit dashboard JSON summary + CSV export (redacted)
+      const adminAuditJsonRes = await fetch(`${baseUrl}/api/admin/audit-logs`, {
+        headers: { Authorization: `Bearer ${adminAuth.token}` },
+      });
+      assert.equal(adminAuditJsonRes.status, 200);
+      const adminAuditJson: any = await adminAuditJsonRes.json();
+      assert.ok(typeof adminAuditJson.securitySummary?.totalEvents === 'number');
+      assert.ok(adminAuditJson.securitySummary.unauthorized403Attempts >= 1);
+
+      const adminCsvRes = await fetch(`${baseUrl}/api/admin/audit-logs?format=csv`, {
+        headers: { Authorization: `Bearer ${adminAuth.token}` },
+      });
+      assert.equal(adminCsvRes.status, 200);
+      assert.ok((adminCsvRes.headers.get('content-type') || '').includes('text/csv'));
+      const csvText = await adminCsvRes.text();
+      assert.ok(csvText.includes('AuditID,Timestamp,UserID,UserRole,Action,Resource,ResourceID,Outcome,CorrelationID'));
+      assert.ok(csvText.includes('UNAUTHORIZED_ACCESS_ATTEMPT'));
+
+      // Cleanup synthetic medical record & restore original consent states
+      if (docImpJson.importedRecords?.[0]?.id) {
+        await db.medicalRecord.delete({ where: { id: docImpJson.importedRecords[0].id } });
+      }
+      await db.consentRecord.delete({ where: { id: reqConsentJson.consent.id } }).catch(() => {});
+      for (const c of priorConsents) {
+        await db.consentRecord.update({ where: { id: c.id }, data: { status: c.status } }).catch(() => {});
+      }
+    });
   } finally {
     srv.close();
   }

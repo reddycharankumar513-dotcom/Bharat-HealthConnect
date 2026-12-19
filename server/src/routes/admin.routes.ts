@@ -226,12 +226,15 @@ router.get('/rbac', authenticateToken, requireRole(['CENTRAL_ADMIN']), async (_r
   });
 });
 
-// GET /api/admin/audit-logs - Central Audit Trail with action/role/search filtering & pagination
+// GET /api/admin/audit-logs - Central Audit Trail with action/role/date-range/search filtering, metrics & CSV export
 router.get('/audit-logs', authenticateToken, requireRole(['CENTRAL_ADMIN']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const actionFilter = typeof req.query.action === 'string' && req.query.action !== 'ALL' ? req.query.action.trim() : '';
     const roleFilter = typeof req.query.role === 'string' && req.query.role !== 'ALL' ? req.query.role.trim() : '';
     const searchFilter = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
+    const fromDate = typeof req.query.fromDate === 'string' && req.query.fromDate ? Date.parse(req.query.fromDate) : NaN;
+    const toDate = typeof req.query.toDate === 'string' && req.query.toDate ? Date.parse(`${req.query.toDate}T23:59:59Z`) : NaN;
+    const format = typeof req.query.format === 'string' ? req.query.format.toLowerCase() : 'json';
     const page = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1);
     const limit = Math.min(100, Math.max(5, parseInt(String(req.query.limit || '25'), 10) || 25));
 
@@ -240,7 +243,7 @@ router.get('/audit-logs', authenticateToken, requireRole(['CENTRAL_ADMIN']), asy
     if (roleFilter) where.userRole = roleFilter;
 
     // Fetch bounded logs (avoid loading/hydrating 400 user docs when no search filter is active)
-    const fetchTake = searchFilter ? 200 : Math.min(200, Math.max(limit * page, 50));
+    const fetchTake = searchFilter || !Number.isNaN(fromDate) || format === 'csv' ? 200 : Math.min(200, Math.max(limit * page, 50));
     const allLogs = await db.auditLog.findMany({
       where: Object.keys(where).length > 0 ? where : undefined,
       include: {
@@ -253,6 +256,9 @@ router.get('/audit-logs', authenticateToken, requireRole(['CENTRAL_ADMIN']), asy
     const filtered = allLogs.filter((l: any) => {
       if (actionFilter && l.action !== actionFilter) return false;
       if (roleFilter && (l.userRole || l.user?.role) !== roleFilter) return false;
+      const ts = Date.parse(String(l.timestamp || l.createdAt || ''));
+      if (!Number.isNaN(fromDate) && !Number.isNaN(ts) && ts < fromDate) return false;
+      if (!Number.isNaN(toDate) && !Number.isNaN(ts) && ts > toDate) return false;
       if (searchFilter) {
         const hay = `${l.action} ${l.resource} ${l.user?.fullName || ''} ${l.details || ''}`.toLowerCase();
         if (!hay.includes(searchFilter)) return false;
@@ -260,12 +266,46 @@ router.get('/audit-logs', authenticateToken, requireRole(['CENTRAL_ADMIN']), asy
       return true;
     });
 
+    const securitySummary = {
+      totalEvents: filtered.length,
+      successfulLogins: filtered.filter((l: any) => String(l.action || '').includes('LOGIN') && l.action !== 'LOGIN_FAILED').length,
+      failedAuthAttempts: filtered.filter((l: any) => l.action === 'LOGIN_FAILED').length,
+      unauthorized403Attempts: filtered.filter((l: any) => l.action === 'UNAUTHORIZED_ACCESS_ATTEMPT').length,
+      rateLimitEvents: filtered.filter((l: any) => l.action === 'RATE_LIMIT_EXCEEDED').length,
+      consentActivity: filtered.filter((l: any) => String(l.action || '').startsWith('CONSENT_')).length,
+      prescriptionActivity: filtered.filter((l: any) => String(l.action || '').includes('PRESCRIPTION') || String(l.action || '').includes('DISPENS')).length,
+      diagnosticReportActivity: filtered.filter((l: any) => String(l.action || '').includes('REPORT')).length,
+      fhirExchangeActivity: filtered.filter((l: any) => String(l.action || '').includes('FHIR')).length,
+    };
+
+    if (format === 'csv') {
+      const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const header = ['AuditID', 'Timestamp', 'UserID', 'UserRole', 'Action', 'Resource', 'ResourceID', 'Outcome', 'CorrelationID'];
+      const rows = filtered.map((l: any) =>
+        [
+          esc(l.id),
+          esc(new Date(l.timestamp || l.createdAt || Date.now()).toISOString()),
+          esc(l.userId || 'SYSTEM'),
+          esc(l.userRole || l.user?.role || 'SYSTEM'),
+          esc(l.action),
+          esc(l.resource),
+          esc(l.resourceId || ''),
+          esc(l.outcome || 'SUCCESS'),
+          esc(l.correlationId || ''),
+        ].join(',')
+      );
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="bhc-security-audit-${new Date().toISOString().slice(0, 10)}.csv"`);
+      res.send([header.join(','), ...rows].join('\n'));
+      return;
+    }
+
     const total = filtered.length;
     const totalPages = Math.max(1, Math.ceil(total / limit));
     const paged = filtered.slice((page - 1) * limit, page * limit);
     const distinctActions = Array.from(new Set(allLogs.map((l: any) => l.action).filter(Boolean))).sort();
 
-    res.json({ success: true, logs: paged, total, page, totalPages, distinctActions });
+    res.json({ success: true, logs: paged, total, page, totalPages, distinctActions, securitySummary });
   } catch (error) {
     sendRouteError(res, error, 'Failed to retrieve audit logs.');
   }

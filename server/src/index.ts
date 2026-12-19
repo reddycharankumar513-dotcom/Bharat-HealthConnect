@@ -1,10 +1,18 @@
 import './bootstrap.js';
 import express from 'express';
 import cors from 'cors';
+import crypto from 'crypto';
 import dotenv from 'dotenv';
 import path from 'path';
 import fs from 'fs';
-import { apiRateLimiter, authRateLimiter } from './middleware/rateLimiter.js';
+import {
+  adminRateLimiter,
+  aiRateLimiter,
+  apiRateLimiter,
+  authRateLimiter,
+  fhirRateLimiter,
+  recordsRateLimiter,
+} from './middleware/rateLimiter.js';
 
 // Routes
 import authRoutes from './routes/auth.routes.js';
@@ -52,8 +60,11 @@ const allowedOrigins = (process.env.ALLOWED_ORIGINS || process.env.CLIENT_URL ||
   .map((s) => s.trim())
   .filter(Boolean);
 
-// Security & CORS Middleware
-app.use((_req, res, next) => {
+// Security, Correlation ID & CORS Middleware
+app.use((req, res, next) => {
+  const correlationId = String(req.headers['x-request-id'] || crypto.randomUUID());
+  req.headers['x-request-id'] = correlationId;
+  res.setHeader('X-Request-Id', correlationId);
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -62,10 +73,12 @@ app.use((_req, res, next) => {
 
 app.use(cors({
   origin: (origin, cb) => {
-    if (!origin || allowedOrigins.includes('*') || allowedOrigins.includes(origin) || origin.endsWith('.vercel.app')) {
+    const isLocalOrigin = Boolean(origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin));
+    const isVercelProjectOrigin = Boolean(origin && /^https:\/\/bharat-healthconnect([a-z0-9-]+)?\.vercel\.app$/i.test(origin));
+    if (!origin || allowedOrigins.includes('*') || allowedOrigins.includes(origin) || isLocalOrigin || isVercelProjectOrigin) {
       cb(null, true);
     } else {
-      cb(null, true);
+      cb(new Error('CORS policy rejected untrusted origin.'));
     }
   },
   credentials: true
@@ -120,8 +133,15 @@ try {
 // Security note: Medical reports and uploaded clinical documents are stored privately
 // and NEVER served via public static URLs. They are streamed only via authorized endpoints.
 
-// Rate limiting
+// Rate limiting (per-domain + global API safeguard)
 app.use('/api/auth', authRateLimiter);
+app.use('/api/ai', aiRateLimiter);
+app.use('/api/v1/ai', aiRateLimiter);
+app.use('/api/interoperability', fhirRateLimiter);
+app.use('/api/v1/fhir', fhirRateLimiter);
+app.use('/api/records', recordsRateLimiter);
+app.use('/api/v1/records', recordsRateLimiter);
+app.use('/api/admin', adminRateLimiter);
 app.use('/api', apiRateLimiter);
 
 // Health check endpoint

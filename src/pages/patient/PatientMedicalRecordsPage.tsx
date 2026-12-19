@@ -4,6 +4,7 @@ import { api } from '../../services/api';
 import { useApp } from '../../context/AppContext';
 import { t } from '../../utils/i18n';
 import { PdfViewerModal } from '../../components/common/PdfViewerModal';
+import { ClinicalVoiceBar } from '../../components/common/ClinicalVoiceBar';
 import {
   FileText,
   Pill,
@@ -46,8 +47,13 @@ export const PatientMedicalRecordsPage: React.FC = () => {
     'MedicationRequest',
     'DiagnosticReport',
     'Observation',
+    'Consent',
     'Immunization'
   ]);
+  const [fhirFromDate, setFhirFromDate] = useState('');
+  const [fhirToDate, setFhirToDate] = useState('');
+  const [consentDurations, setConsentDurations] = useState<Record<string, number>>({});
+  const [hapiStatusInfo, setHapiStatusInfo] = useState<string | null>(null);
   const [newRecord, setNewRecord] = useState({ title: '', summary: '', recordType: 'CLINICAL_NOTE', doctorName: '', hospitalName: '' });
   const [showAddForm, setShowAddForm] = useState(false);
 
@@ -85,11 +91,24 @@ export const PatientMedicalRecordsPage: React.FC = () => {
     }
   };
 
-  const handleGrantConsent = async (doctorUserId: string) => {
-    const res = await api.post('/records/consent', { doctorUserId, scope: 'ALL_RECORDS' });
+  const handleGrantConsent = async (doctorUserId: string, days = 90) => {
+    const res = await api.post('/records/consent', { doctorUserId, scope: 'ALL_RECORDS', durationDays: days });
     if (res.success) {
-      showToast('ABHA consent granted', 'success');
+      showToast('ABHA consent approved', 'success');
       loadData();
+    }
+  };
+
+  const handleRespondConsent = async (consentId: string, decision: 'APPROVED' | 'REJECTED', durationDays?: number) => {
+    const res = await api.patch(`/records/consent/${consentId}/respond`, {
+      decision,
+      durationDays: durationDays || consentDurations[consentId] || 30,
+    });
+    if (res.success) {
+      showToast(`Consent request ${decision.toLowerCase()}`, decision === 'APPROVED' ? 'success' : 'warning');
+      loadData();
+    } else {
+      showToast(res.message || 'Failed to update consent request', 'error');
     }
   };
 
@@ -101,13 +120,25 @@ export const PatientMedicalRecordsPage: React.FC = () => {
     }
   };
 
+  const handleCheckHapiStatus = async () => {
+    const res = await api.get('/v1/fhir/hapi/status');
+    if (res.success) {
+      setHapiStatusInfo(`${res.mode} (${res.fhirBaseUrl}${res.fhirVersion ? ` v${res.fhirVersion}` : ''})`);
+      showToast(`HAPI Status: ${res.mode}`, 'info');
+    }
+  };
+
   const handleExportFhir = async () => {
     const pid = phr?.id || patientProfile.id;
     if (!pid) return;
     setFhirLoading(true);
     try {
-      const typesQs = selectedFhirTypes.length > 0 ? `?types=${encodeURIComponent(selectedFhirTypes.join(','))}` : '';
-      const res = await api.get(`/v1/fhir/patient/${pid}${typesQs}`);
+      const qs = new URLSearchParams();
+      if (selectedFhirTypes.length > 0) qs.set('types', selectedFhirTypes.join(','));
+      if (fhirFromDate) qs.set('from', fhirFromDate);
+      if (fhirToDate) qs.set('to', fhirToDate);
+      const queryStr = qs.toString() ? `?${qs.toString()}` : '';
+      const res = await api.get(`/v1/fhir/patient/${pid}${queryStr}`);
       if (res.success && res.fhirBundle) {
         const formatted = JSON.stringify(res.fhirBundle, null, 2);
         setFhirBundleJson(formatted);
@@ -143,7 +174,8 @@ export const PatientMedicalRecordsPage: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `bharat-healthconnect-fhir-r4-${patientProfile.abhaId || 'bundle'}.json`;
+    const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    a.download = `bhc-fhir-r4-${patientCode || patientProfile.abhaId || 'bundle'}-${stamp}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -337,8 +369,12 @@ export const PatientMedicalRecordsPage: React.FC = () => {
                 {rec.details && <p className="text-slate-600">{rec.details}</p>}
               </div>
               <div className="flex flex-wrap gap-3 text-[11px] text-slate-400">
+                <span>ID: <strong className="font-mono text-slate-600">{rec.uniqueRecordId || rec.id}</strong></span>
                 <span>Source: <strong className="text-slate-600">{rec.recordSource || rec.hospitalName || 'Clinical Locker'}</strong></span>
+                {rec.issuingDoctor && <span>Clinician: <strong className="text-slate-600">{rec.issuingDoctor}</strong></span>}
+                <span>Status: <strong className="text-emerald-700">{rec.verificationStatus || 'VERIFIED'} v{rec.recordVersion || 1}</strong></span>
                 {rec.createdAt && <span>Created: {new Date(rec.createdAt).toLocaleString()}</span>}
+                {rec.importedAt && <span>Imported: {new Date(rec.importedAt).toLocaleString()}</span>}
                 {rec.updatedAt && <span>Updated: {new Date(rec.updatedAt).toLocaleString()}</span>}
               </div>
             </div>
@@ -534,6 +570,12 @@ export const PatientMedicalRecordsPage: React.FC = () => {
                   </div>
                 ))}
               </div>
+              <ClinicalVoiceBar
+                compact
+                defaultLanguage={language}
+                title={`Prescription Instructions (${rx.prescriptionNumber})`}
+                text={`Prescription ${rx.prescriptionNumber} from ${rx.doctor?.user?.fullName || 'Doctor'}. Diagnosis: ${rx.diagnosis}. ${(rx.items || []).map((i: any) => `${i.medicineName}, ${i.dosage}, ${i.frequency}, ${i.duration}. ${i.instructions || ''}`).join(' ')}`}
+              />
             </div>
           ))}
         </div>
@@ -544,38 +586,120 @@ export const PatientMedicalRecordsPage: React.FC = () => {
           <div>
             <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
               <ShieldAlert className="w-4 h-4 text-teal-600" />
-              DPDP & ABDM Clinical Consent Controls
+              DPDP &amp; ABDM Clinical Consent Controls
             </h3>
             <p className="text-xs text-slate-500 mt-1">
-              Doctors can view your longitudinal PHR and diagnostic files only while an ACTIVE consent record exists.
+              Doctors can view your longitudinal PHR and diagnostic files only while an approved, non-expired consent record exists. You can approve, reject, or revoke access at any time.
             </p>
           </div>
 
+          <ClinicalVoiceBar
+            compact
+            defaultLanguage={language}
+            title="Consent Privacy Guidance"
+            text="Your medical records are private. Only approve record sharing after checking the doctor name, hospital name, purpose, categories, and validity duration. You may revoke consent immediately at any time."
+          />
+
+          {/* Pending Requests from Doctors */}
+          {consents.filter((c) => c.status === 'PENDING').length > 0 && (
+            <div className="space-y-3">
+              <h4 className="text-xs font-extrabold uppercase tracking-wider text-amber-700">
+                Pending Doctor Access Requests
+              </h4>
+              {consents
+                .filter((c) => c.status === 'PENDING')
+                .map((reqItem) => (
+                  <div key={reqItem.id} className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-3 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h5 className="font-bold text-slate-900">
+                          {reqItem.doctorName || reqItem.doctor?.fullName || 'Requesting Clinician'}
+                        </h5>
+                        <p className="text-slate-600">
+                          Hospital: <strong>{reqItem.hospitalName || reqItem.doctor?.doctorProfile?.hospital?.name || 'Network Hospital'}</strong>
+                        </p>
+                      </div>
+                      <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">
+                        PENDING
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-slate-700">
+                      <div><strong>Purpose:</strong> {reqItem.purpose || 'Clinical Evaluation'}</div>
+                      <div><strong>Requested Categories:</strong> {reqItem.scope || 'ALL_RECORDS'}</div>
+                    </div>
+                    <p className="text-[11px] text-slate-500">
+                      Privacy Notice: Access applies only to selected record categories and automatically expires after your chosen validity window.
+                    </p>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <select
+                        aria-label="Consent validity period"
+                        value={consentDurations[reqItem.id] || reqItem.durationDays || 30}
+                        onChange={(e) => setConsentDurations((p) => ({ ...p, [reqItem.id]: Number(e.target.value) }))}
+                        className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold"
+                      >
+                        <option value={7}>7 Days</option>
+                        <option value={30}>30 Days</option>
+                        <option value={90}>90 Days</option>
+                        <option value={365}>1 Year</option>
+                      </select>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleRespondConsent(reqItem.id, 'REJECTED')}
+                          className="px-4 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold"
+                        >
+                          Reject
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRespondConsent(reqItem.id, 'APPROVED', consentDurations[reqItem.id] || reqItem.durationDays || 30)}
+                          className="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+                        >
+                          Approve Consent
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+            </div>
+          )}
+
           <div className="space-y-3">
             {doctors.map(doc => {
-              const activeConsent = consents.find(c => c.doctorId === doc.user.id && c.status === 'ACTIVE');
+              const docConsents = consents.filter((c) => c.doctorId === doc.user.id);
+              const latest = docConsents[0];
+              const isActive = latest && ['ACTIVE', 'APPROVED'].includes(String(latest.status || '').toUpperCase());
+              const statusLabel = latest?.status || 'NOT_SHARED';
               return (
                 <div key={doc.id} className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div>
-                    <h4 className="text-xs font-bold text-slate-900">{doc.user.fullName}</h4>
+                    <div className="flex items-center gap-2">
+                      <h4 className="text-xs font-bold text-slate-900">{doc.user.fullName}</h4>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        isActive ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-700'
+                      }`}>
+                        {statusLabel}
+                      </span>
+                    </div>
                     <p className="text-[11px] text-slate-500">{doc.specialty} &bull; {doc.hospital?.name || 'Network Hospital'}</p>
                     <p className="text-[10px] text-slate-400 mt-0.5">
-                      Purpose: Clinical Review &bull; Records: All PHR &amp; Diagnostics &bull; Duration: {activeConsent ? '90 Days Active' : 'Pending Approval'}
+                      Purpose: {latest?.purpose || 'Clinical Review'} &bull; Records: {latest?.scope || 'All PHR & Diagnostics'}
+                      {latest?.expiresAt ? ` • Expires: ${new Date(latest.expiresAt).toLocaleDateString('en-IN')}` : ''}
                     </p>
                   </div>
-                  {activeConsent ? (
+                  {isActive ? (
                     <button
-                      onClick={() => handleRevokeConsent(activeConsent.id)}
+                      onClick={() => handleRevokeConsent(latest.id)}
                       className="px-4 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-rose-600 text-white transition-colors"
                     >
-                      Granted (Click to Revoke)
+                      Approved (Click to Revoke)
                     </button>
                   ) : (
                     <button
-                      onClick={() => handleGrantConsent(doc.user.id)}
+                      onClick={() => handleGrantConsent(doc.user.id, 90)}
                       className="px-4 py-1.5 rounded-xl text-xs font-bold bg-slate-200 hover:bg-teal-600 hover:text-white text-slate-700 transition-colors"
                     >
-                      Grant Record Consent
+                      Grant Record Consent (90d)
                     </button>
                   )}
                 </div>
@@ -589,12 +713,22 @@ export const PatientMedicalRecordsPage: React.FC = () => {
         <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-card space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 className="text-base font-bold text-slate-900">HL7 FHIR R4 Interoperable Exchange</h3>
+              <h3 className="text-base font-bold text-slate-900">HL7 FHIR R4 Interoperable Exchange &amp; Sharing</h3>
               <p className="text-xs text-slate-500">
-                Export Patient, Encounter, Condition, MedicationRequest, DiagnosticReport, Observation & Immunization R4 resources or import external bundles safely with duplicate detection.
+                Export Patient, Encounter, Condition, MedicationRequest, DiagnosticReport, Observation, Practitioner, Organization, Consent &amp; Provenance R4 resources.
               </p>
+              {hapiStatusInfo && (
+                <p className="text-[11px] font-mono text-teal-700 mt-1">{hapiStatusInfo}</p>
+              )}
             </div>
             <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={handleCheckHapiStatus}
+                className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold"
+              >
+                Check HAPI Connection
+              </button>
               <button
                 onClick={handleExportFhir}
                 disabled={fhirLoading}
@@ -618,6 +752,13 @@ export const PatientMedicalRecordsPage: React.FC = () => {
                 Submit to HAPI Test Server
               </button>
               <button
+                type="button"
+                onClick={() => setActiveTab('consent')}
+                className="px-4 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-xl text-xs font-bold"
+              >
+                Share with Doctor
+              </button>
+              <button
                 onClick={handleDownloadFhir}
                 disabled={!fhirBundleJson}
                 className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold disabled:opacity-40"
@@ -627,9 +768,28 @@ export const PatientMedicalRecordsPage: React.FC = () => {
             </div>
           </div>
 
+          <div className="flex flex-wrap items-center gap-3 text-xs bg-slate-50 p-3 rounded-2xl border border-slate-200">
+            <span className="font-bold text-slate-700">Date Range Filter:</span>
+            <input
+              type="date"
+              aria-label="FHIR export from date"
+              value={fhirFromDate}
+              onChange={(e) => setFhirFromDate(e.target.value)}
+              className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs"
+            />
+            <span className="text-slate-400">to</span>
+            <input
+              type="date"
+              aria-label="FHIR export to date"
+              value={fhirToDate}
+              onChange={(e) => setFhirToDate(e.target.value)}
+              className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs"
+            />
+          </div>
+
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="font-bold text-slate-700">Select FHIR Resources:</span>
-            {['Encounter', 'Condition', 'MedicationRequest', 'DiagnosticReport', 'Observation', 'Immunization'].map((rtype) => {
+            {['Encounter', 'Condition', 'MedicationRequest', 'DiagnosticReport', 'Observation', 'Consent', 'Immunization'].map((rtype) => {
               const checked = selectedFhirTypes.includes(rtype);
               return (
                 <label key={rtype} className={`px-2.5 py-1 rounded-lg border cursor-pointer font-semibold text-[11px] ${checked ? 'bg-teal-50 border-teal-300 text-teal-800' : 'bg-slate-50 border-slate-200 text-slate-500'}`}>

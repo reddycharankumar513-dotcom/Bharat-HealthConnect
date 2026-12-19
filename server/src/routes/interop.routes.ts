@@ -1,6 +1,12 @@
 import { Router, Response } from 'express';
 import { db } from '../db.js';
-import { authenticateToken, AuthenticatedRequest } from '../middleware/auth.js';
+import {
+  authenticateToken,
+  AuthenticatedRequest,
+  findActiveConsentBetween,
+  recordAuditEvent,
+} from '../middleware/auth.js';
+import { fhirImportSchema, fhirRetrieveParamsSchema, validateBody, validateParams } from '../middleware/validate.js';
 
 const router = Router();
 const FHIR_BASE_URL = (process.env.FHIR_BASE_URL || 'https://hapi.fhir.org/baseR4').replace(/\/+$/, '');
@@ -33,9 +39,26 @@ async function resolveAuthorizedPatientForFhir(patientIdentifier: string, req: A
     include: {
       user: { select: { id: true, fullName: true, phone: true, email: true, abhaId: true, city: true, state: true } },
       medicalRecords: true,
-      consultations: { include: { doctor: { include: { user: { select: { fullName: true } } } } }, orderBy: { createdAt: 'desc' } },
-      prescriptionRecords: { include: { items: true, doctor: { include: { user: { select: { fullName: true } } } } } },
-      diagnosticReports: { include: { results: true, laboratory: { select: { name: true } } } },
+      consultations: {
+        include: {
+          doctor: { include: { user: { select: { id: true, fullName: true } }, hospital: { select: { id: true, name: true, city: true } } } },
+          hospital: { select: { id: true, name: true, city: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+      },
+      prescriptionRecords: {
+        include: {
+          items: true,
+          doctor: { include: { user: { select: { id: true, fullName: true } } } },
+          hospital: { select: { id: true, name: true, city: true } },
+        },
+      },
+      diagnosticReports: {
+        include: {
+          results: true,
+          laboratory: { select: { id: true, name: true, city: true } },
+        },
+      },
       vaccinationRecords: true,
       vitalSigns: { orderBy: { recordedAt: 'desc' }, take: 20 }
     }
@@ -50,10 +73,19 @@ async function resolveAuthorizedPatientForFhir(patientIdentifier: string, req: A
   const isAdmin = req.user!.role === 'CENTRAL_ADMIN';
 
   if (!isOwner && !isAdmin) {
-    const consent = await db.consentRecord.findFirst({
-      where: { patientId: patient.userId, doctorId: req.user!.id, status: 'ACTIVE' }
-    });
+    const consent = await findActiveConsentBetween(patient.userId, req.user!.id);
     if (!consent) {
+      await recordAuditEvent({
+        userId: req.user!.id,
+        userRole: req.user!.role,
+        action: 'UNAUTHORIZED_ACCESS_ATTEMPT',
+        resource: 'FHIR_R4_BUNDLE',
+        resourceId: patient.id,
+        outcome: 'DENIED',
+        correlationId: String(req.headers['x-request-id'] || ''),
+        ipAddress: req.ip || null,
+        details: { reason: 'Missing or revoked/expired consent for FHIR operation' },
+      });
       res.status(403).json({
         success: false,
         message: 'Patient consent is required before exporting or importing HL7 FHIR R4 health records.'
@@ -75,10 +107,42 @@ async function resolveAuthorizedPatientForFhir(patientIdentifier: string, req: A
     });
   }
 
-  return patient;
+  const consents = await db.consentRecord.findMany({
+    where: { patientId: patient.userId },
+    orderBy: { grantedAt: 'desc' },
+    take: 25,
+  });
+
+  return { ...patient, consents };
 }
 
-function buildFhirR4Bundle(patient: any) {
+function buildFhirR4Bundle(patient: any, dateRange?: { from?: string; to?: string }) {
+  const fromDate = dateRange?.from ? Date.parse(dateRange.from) : NaN;
+  const toDate = dateRange?.to ? Date.parse(`${dateRange.to}T23:59:59Z`) : NaN;
+  const inDateRange = (rawDate: any) => {
+    if (Number.isNaN(fromDate) && Number.isNaN(toDate)) return true;
+    const ms = Date.parse(String(rawDate || ''));
+    if (Number.isNaN(ms)) return true;
+    if (!Number.isNaN(fromDate) && ms < fromDate) return false;
+    if (!Number.isNaN(toDate) && ms > toDate) return false;
+    return true;
+  };
+
+  const orgMap = new Map<string, { id: string; name: string; city?: string }>();
+  const pracMap = new Map<string, { id: string; name: string }>();
+  const registerOrg = (id?: string | null, name?: string | null, city?: string | null) => {
+    const cleanName = name || 'Bharat HealthConnect Facility';
+    const key = id || `org-${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+    if (!orgMap.has(key)) orgMap.set(key, { id: key, name: cleanName, city: city || undefined });
+    return `Organization/${key}`;
+  };
+  const registerPractitioner = (id?: string | null, name?: string | null) => {
+    if (!name) return undefined;
+    const key = id || `prac-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+    if (!pracMap.has(key)) pracMap.set(key, { id: key, name });
+    return `Practitioner/${key}`;
+  };
+
   const entries: any[] = [
     {
       fullUrl: `https://bharathealthconnect.in/fhir/Patient/${patient.id}`,
@@ -120,7 +184,9 @@ function buildFhirR4Bundle(patient: any) {
   }
 
   // Encounter resources (from consultations)
-  for (const con of patient.consultations || []) {
+  for (const con of (patient.consultations || []).filter((c: any) => inDateRange(c.createdAt))) {
+    const orgRef = registerOrg(con.hospital?.id, con.hospital?.name, con.hospital?.city);
+    const pracRef = registerPractitioner(con.doctor?.id, con.doctor?.user?.fullName);
     entries.push({
       fullUrl: `https://bharathealthconnect.in/fhir/Encounter/${con.id}`,
       resource: {
@@ -134,15 +200,18 @@ function buildFhirR4Bundle(patient: any) {
         status: 'finished',
         class: { system: 'http://terminology.hl7.org/CodeSystem/v3-ActCode', code: 'AMB', display: 'ambulatory' },
         subject: { reference: `Patient/${patient.id}` },
+        serviceProvider: { reference: orgRef },
         reasonCode: con.chiefComplaint ? [{ text: con.chiefComplaint }] : undefined,
-        participant: con.doctor?.user?.fullName ? [{ individual: { display: con.doctor.user.fullName } }] : undefined,
+        participant: pracRef ? [{ individual: { reference: pracRef, display: con.doctor?.user?.fullName } }] : undefined,
         period: { start: new Date(con.createdAt).toISOString() }
       }
     });
   }
 
   // MedicationRequest resources
-  for (const rx of patient.prescriptionRecords || []) {
+  for (const rx of (patient.prescriptionRecords || []).filter((r: any) => inDateRange(r.createdAt))) {
+    registerOrg(rx.hospital?.id, rx.hospital?.name, rx.hospital?.city);
+    const pracRef = registerPractitioner(rx.doctor?.id, rx.doctor?.user?.fullName);
     const dosages = (rx.items || []).map((i: any) => ({ text: `${i.dosage} — ${i.frequency} for ${i.duration}` }));
     entries.push({
       fullUrl: `https://bharathealthconnect.in/fhir/MedicationRequest/${rx.id}`,
@@ -157,7 +226,7 @@ function buildFhirR4Bundle(patient: any) {
         status: ['DISPENSED', 'FULLY_DISPENSED'].includes(rx.status) ? 'completed' : rx.status === 'CANCELLED' ? 'cancelled' : 'active',
         intent: 'order',
         subject: { reference: `Patient/${patient.id}` },
-        requester: rx.doctor?.user?.fullName ? { display: rx.doctor.user.fullName } : undefined,
+        requester: pracRef ? { reference: pracRef, display: rx.doctor?.user?.fullName } : (rx.doctor?.user?.fullName ? { display: rx.doctor.user.fullName } : undefined),
         authoredOn: new Date(rx.createdAt).toISOString(),
         medicationCodeableConcept: {
           text: (rx.items || []).map((i: any) => `${i.medicineName} (${i.dosage})`).join(', ') || rx.diagnosis
@@ -169,7 +238,8 @@ function buildFhirR4Bundle(patient: any) {
 
   // Observation resources (from Quantitative Lab Analytes + Vital Signs)
   const obsRefsByReport: Record<string, string[]> = {};
-  for (const rep of patient.diagnosticReports || []) {
+  for (const rep of (patient.diagnosticReports || []).filter((d: any) => inDateRange(d.reportDate || d.createdAt))) {
+    registerOrg(rep.laboratory?.id, rep.laboratory?.name, rep.laboratory?.city);
     obsRefsByReport[rep.id] = [];
     for (const r of rep.results || []) {
       const obsId = `obs-${r.id}`;
@@ -200,7 +270,7 @@ function buildFhirR4Bundle(patient: any) {
     }
   }
 
-  for (const vs of patient.vitalSigns || []) {
+  for (const vs of (patient.vitalSigns || []).filter((v: any) => inDateRange(v.recordedAt))) {
     if (vs.systolicBp != null && vs.diastolicBp != null) {
       const bpId = `vital-bp-${vs.id}`;
       entries.push({
@@ -220,8 +290,9 @@ function buildFhirR4Bundle(patient: any) {
   }
 
   // DiagnosticReport resources
-  for (const rep of patient.diagnosticReports || []) {
+  for (const rep of (patient.diagnosticReports || []).filter((d: any) => inDateRange(d.reportDate || d.createdAt))) {
     const refObjs = (obsRefsByReport[rep.id] || []).map((ref) => ({ reference: ref }));
+    const labOrgRef = registerOrg(rep.laboratory?.id, rep.laboratory?.name, rep.laboratory?.city);
     entries.push({
       fullUrl: `https://bharathealthconnect.in/fhir/DiagnosticReport/${rep.id}`,
       resource: {
@@ -235,12 +306,70 @@ function buildFhirR4Bundle(patient: any) {
         status: rep.status === 'REVISED' ? 'amended' : 'final',
         code: { text: rep.testName },
         subject: { reference: `Patient/${patient.id}` },
+        performer: [{ reference: labOrgRef, display: rep.laboratory?.name || 'Verified Laboratory' }],
         effectiveDateTime: rep.reportDate,
         conclusion: rep.summaryNotes,
         ...(refObjs.length > 0 ? { result: refObjs } : {})
       }
     });
   }
+
+  // Supporting Organization, Practitioner, Consent, and Provenance resources
+  for (const org of orgMap.values()) {
+    entries.push({
+      fullUrl: `https://bharathealthconnect.in/fhir/Organization/${org.id}`,
+      resource: {
+        resourceType: 'Organization',
+        id: org.id,
+        active: true,
+        name: org.name,
+        address: org.city ? [{ city: org.city, country: 'IN' }] : undefined
+      }
+    });
+  }
+  for (const prac of pracMap.values()) {
+    entries.push({
+      fullUrl: `https://bharathealthconnect.in/fhir/Practitioner/${prac.id}`,
+      resource: {
+        resourceType: 'Practitioner',
+        id: prac.id,
+        active: true,
+        name: [{ text: prac.name }]
+      }
+    });
+  }
+  for (const c of patient.consents || []) {
+    const statusMap: Record<string, string> = {
+      ACTIVE: 'active',
+      APPROVED: 'active',
+      PENDING: 'proposed',
+      REJECTED: 'rejected',
+      EXPIRED: 'inactive',
+      REVOKED: 'inactive',
+    };
+    entries.push({
+      fullUrl: `https://bharathealthconnect.in/fhir/Consent/${c.id}`,
+      resource: {
+        resourceType: 'Consent',
+        id: c.id,
+        status: statusMap[String(c.status || '').toUpperCase()] || 'inactive',
+        scope: { text: c.scope || 'patient-privacy' },
+        category: [{ text: c.purpose || 'Clinical Care Record Sharing' }],
+        patient: { reference: `Patient/${patient.id}` },
+        dateTime: new Date(c.grantedAt || c.requestedAt || Date.now()).toISOString()
+      }
+    });
+  }
+  entries.push({
+    fullUrl: `https://bharathealthconnect.in/fhir/Provenance/prov-${patient.id}`,
+    resource: {
+      resourceType: 'Provenance',
+      id: `prov-${patient.id}`,
+      target: entries.slice(0, 6).map((e) => ({ reference: `${e.resource.resourceType}/${e.resource.id}` })),
+      recorded: new Date().toISOString(),
+      agent: [{ who: { reference: `Patient/${patient.id}`, display: 'Bharat HealthConnect Record Custodial Engine' } }]
+    }
+  });
 
   // Immunization resources
   for (const vac of patient.vaccinationRecords || []) {
@@ -330,24 +459,40 @@ async function handleFhirExport(req: AuthenticatedRequest, res: Response) {
     const patient = await resolveAuthorizedPatientForFhir(patientId, req, res);
     if (!patient) return;
 
-    const fullBundle = buildFhirR4Bundle(patient);
+    const from = typeof req.query.from === 'string' ? req.query.from : undefined;
+    const to = typeof req.query.to === 'string' ? req.query.to : undefined;
+    const fullBundle = buildFhirR4Bundle(patient, { from, to });
     const typesParam = typeof req.query.types === 'string' ? req.query.types.split(',').map((s) => s.trim()).filter(Boolean) : [];
-    const fhirBundle = typesParam.length > 0
-      ? {
-          ...fullBundle,
-          entry: fullBundle.entry.filter((e: any) => e.resource?.resourceType === 'Patient' || typesParam.includes(e.resource?.resourceType))
-        }
-      : fullBundle;
+    const filteredEntries = typesParam.length > 0
+      ? fullBundle.entry.filter((e: any) =>
+          ['Patient', 'Organization', 'Practitioner', 'Provenance'].includes(e.resource?.resourceType) ||
+          typesParam.includes(e.resource?.resourceType)
+        )
+      : fullBundle.entry;
 
-    await db.auditLog.create({
-      data: {
-        userId: req.user!.id,
-        userRole: req.user!.role,
-        action: 'FHIR_BUNDLE_EXPORT',
-        resource: 'FHIR_Bundle',
-        resourceId: patient.id,
-        details: JSON.stringify({ entryCount: fhirBundle.entry.length })
-      }
+    const presentRefs = filteredEntries
+      .filter((e: any) => e.resource?.resourceType !== 'Provenance')
+      .slice(0, 6)
+      .map((e: any) => ({ reference: `${e.resource.resourceType}/${e.resource.id}` }));
+
+    const normalizedEntries = filteredEntries.map((e: any) =>
+      e.resource?.resourceType === 'Provenance'
+        ? { ...e, resource: { ...e.resource, target: presentRefs.length > 0 ? presentRefs : e.resource.target } }
+        : e
+    );
+
+    const fhirBundle = { ...fullBundle, entry: normalizedEntries };
+
+    await recordAuditEvent({
+      userId: req.user!.id,
+      userRole: req.user!.role,
+      action: 'FHIR_BUNDLE_EXPORT',
+      resource: 'FHIR_Bundle',
+      resourceId: patient.id,
+      outcome: 'SUCCESS',
+      correlationId: String(req.headers['x-request-id'] || ''),
+      ipAddress: req.ip || null,
+      details: { entryCount: fhirBundle.entry.length, typesFilter: typesParam },
     });
 
     res.json({ success: true, fhirBundle });
@@ -392,9 +537,12 @@ async function handleFhirImport(req: AuthenticatedRequest, res: Response) {
       for (const entry of fhirBundle.entry) {
         const resource = entry.resource;
         const rType = resource.resourceType;
-        if (rType === 'Patient') continue;
+        if (['Patient', 'Organization', 'Practitioner', 'Consent', 'Provenance'].includes(rType)) continue;
 
         const sourceRef = `${rType}/${resource.id || 'ext'}`;
+        const originalIdentifier = resource.identifier?.[0]?.value || resource.id || sourceRef;
+        const sourceOrg = resource.performer?.[0]?.display || resource.requester?.display || fhirBundle.meta?.tag?.[0]?.display || 'External HL7 FHIR R4 Source';
+        const issuingDoctor = resource.requester?.display || resource.participant?.[0]?.individual?.display || 'External FHIR Clinician';
         let title = `FHIR ${rType}`;
         let summary = sourceRef;
         let recordType = 'CLINICAL_NOTE';
@@ -445,11 +593,17 @@ async function handleFhirImport(req: AuthenticatedRequest, res: Response) {
           data: {
             patientId: patient.id,
             recordType,
+            uniqueRecordId: originalIdentifier,
+            sourceOrganization: sourceOrg,
+            issuingDoctor,
+            verificationStatus: 'IMPORTED_VERIFIED',
+            recordVersion: 1,
+            importedAt: new Date().toISOString(),
             title,
             summary,
-            details: `Imported via HL7 FHIR R4 (${sourceRef})`,
-            doctorName: 'External HL7 FHIR R4 Source',
-            hospitalName: 'Interoperable Health Exchange',
+            details: `Imported via HL7 FHIR R4 (${sourceRef}) • Original ID: ${originalIdentifier}`,
+            doctorName: issuingDoctor,
+            hospitalName: sourceOrg,
             recordDate
           }
         });
@@ -482,8 +636,8 @@ async function handleFhirImport(req: AuthenticatedRequest, res: Response) {
   }
 }
 
-router.post('/fhir/import', authenticateToken, handleFhirImport);
-router.post('/import', authenticateToken, handleFhirImport);
+router.post('/fhir/import', authenticateToken, validateBody(fhirImportSchema), handleFhirImport);
+router.post('/import', authenticateToken, validateBody(fhirImportSchema), handleFhirImport);
 
 // ==========================================
 // 4. HAPI FHIR R4 TEST SERVER CLIENT (CAPABILITY, VALIDATION, ROUND-TRIP)
@@ -655,7 +809,7 @@ router.post('/fhir/hapi/validate', authenticateToken, handleHapiValidate);
 router.post('/hapi/validate', authenticateToken, handleHapiValidate);
 router.post('/fhir/hapi/exchange', authenticateToken, handleHapiExchange);
 router.post('/hapi/exchange', authenticateToken, handleHapiExchange);
-router.get('/fhir/hapi/retrieve/:resourceType/:externalId', authenticateToken, handleHapiRetrieve);
-router.get('/hapi/retrieve/:resourceType/:externalId', authenticateToken, handleHapiRetrieve);
+router.get('/fhir/hapi/retrieve/:resourceType/:externalId', authenticateToken, validateParams(fhirRetrieveParamsSchema), handleHapiRetrieve);
+router.get('/hapi/retrieve/:resourceType/:externalId', authenticateToken, validateParams(fhirRetrieveParamsSchema), handleHapiRetrieve);
 
 export default router;

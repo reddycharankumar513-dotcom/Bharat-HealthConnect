@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+import { recordAuditEvent } from './auth.js';
 
 interface RateLimitBucket {
   count: number;
@@ -72,6 +73,19 @@ export function createSlidingWindowLimiter(opts: SlidingWindowOptions) {
     if (bucket.count > maxRequests) {
       const retryAfterSec = Math.max(1, Math.ceil((bucket.resetAt - now) / 1000));
       res.setHeader('Retry-After', String(retryAfterSec));
+      if (process.env.NODE_ENV !== 'test') {
+        void recordAuditEvent({
+          userId: (req as any).user?.id || null,
+          userRole: (req as any).user?.role || 'ANONYMOUS',
+          action: 'RATE_LIMIT_EXCEEDED',
+          resource: prefix,
+          resourceId: req.originalUrl,
+          outcome: 'DENIED',
+          correlationId: String(req.headers['x-request-id'] || ''),
+          ipAddress: req.ip || null,
+          details: { prefix, retryAfterSeconds: retryAfterSec },
+        });
+      }
       res.status(429).json({
         success: false,
         code: 'RATE_LIMIT_EXCEEDED',
@@ -93,6 +107,41 @@ export const authRateLimiter = createSlidingWindowLimiter({
   windowMs: 15 * 60 * 1000,
   maxRequests: 60,
   prefix: 'auth',
+  skipInTest: true
+});
+
+export const aiRateLimiter = createSlidingWindowLimiter({
+  windowMs: 60 * 1000,
+  maxRequests: 40,
+  prefix: 'ai',
+  skipInTest: true
+});
+
+export const fhirRateLimiter = createSlidingWindowLimiter({
+  windowMs: 60 * 1000,
+  maxRequests: 45,
+  prefix: 'fhir',
+  skipInTest: true
+});
+
+export const recordsRateLimiter = createSlidingWindowLimiter({
+  windowMs: 60 * 1000,
+  maxRequests: 120,
+  prefix: 'records',
+  skipInTest: true
+});
+
+export const uploadRateLimiter = createSlidingWindowLimiter({
+  windowMs: 60 * 1000,
+  maxRequests: 30,
+  prefix: 'upload',
+  skipInTest: true
+});
+
+export const adminRateLimiter = createSlidingWindowLimiter({
+  windowMs: 60 * 1000,
+  maxRequests: 120,
+  prefix: 'admin',
   skipInTest: true
 });
 

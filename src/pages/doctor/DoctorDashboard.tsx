@@ -32,7 +32,7 @@ import {
   Eye,
 } from 'lucide-react';
 
-type ClinicalTab = 'consultation' | 'history' | 'reports' | 'diagnostics' | 'prescription' | 'followup';
+type ClinicalTab = 'consultation' | 'history' | 'reports' | 'diagnostics' | 'prescription' | 'followup' | 'fhir';
 
 export const DoctorDashboard: React.FC = () => {
   const { appointments, isAuthenticated, updateAppointmentStatus, showToast, language } = useApp();
@@ -43,8 +43,13 @@ export const DoctorDashboard: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'PENDING' | 'COMPLETED'>('ALL');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [centerTab, setCenterTab] = useState<ClinicalTab>('consultation');
-  const [consentedRecords, setConsentedRecords] = useState<{ reports: any[]; prescriptions: any[]; error?: string } | null>(null);
+  const [consentedRecords, setConsentedRecords] = useState<{ reports: any[]; prescriptions: any[]; medicalRecords?: any[]; error?: string } | null>(null);
   const [docPdfModal, setDocPdfModal] = useState<{ title: string; ref: string; endpoint: string; fileName: string; token?: string } | null>(null);
+  const [fhirJsonInput, setFhirJsonInput] = useState('');
+  const [fhirPreviewEntries, setFhirPreviewEntries] = useState<any[]>([]);
+  const [fhirDoctorStatus, setFhirDoctorStatus] = useState<string | null>(null);
+  const [consentPurpose, setConsentPurpose] = useState('Specialist Clinical Continuity & Prior Record Review');
+  const [consentDays, setConsentDays] = useState(30);
 
   const loadConsentedRecords = async (patientId?: string) => {
     if (!patientId || !isAuthenticated) return;
@@ -53,9 +58,67 @@ export const DoctorDashboard: React.FC = () => {
       setConsentedRecords({
         reports: res.records.diagnosticReports || [],
         prescriptions: res.records.prescriptionRecords || [],
+        medicalRecords: res.records.medicalRecords || [],
       });
     } else {
       setConsentedRecords({ reports: [], prescriptions: [], error: res.message || 'Active ABHA patient consent required to load clinical records.' });
+    }
+  };
+
+  const handleUploadFhirFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = String(reader.result || '');
+      setFhirJsonInput(text);
+      try {
+        const parsed = JSON.parse(text);
+        setFhirPreviewEntries(Array.isArray(parsed?.entry) ? parsed.entry.map((x: any) => x.resource).filter(Boolean) : []);
+      } catch {
+        setFhirPreviewEntries([]);
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const handleRequestPatientConsent = async (patientId?: string) => {
+    if (!patientId) return;
+    const res = await api.post('/records/consent/request', {
+      patientId,
+      categories: ['MEDICAL_HISTORY', 'CONSULTATIONS', 'PRESCRIPTIONS', 'DIAGNOSTIC_REPORTS'],
+      purpose: consentPurpose,
+      durationDays: consentDays,
+    });
+    if (res.success) {
+      showToast('Patient consent request sent and notification delivered.', 'success');
+      setFhirDoctorStatus(`Consent request sent (${consentDays} days, status: PENDING). Patient approval required before FHIR import.`);
+    } else {
+      showToast(res.message || 'Unable to request patient consent.', 'error');
+    }
+  };
+
+  const handleValidateAndImportFhir = async (patientId?: string) => {
+    if (!patientId || !fhirJsonInput.trim()) return;
+    try {
+      const parsed = JSON.parse(fhirJsonInput);
+      setFhirPreviewEntries(Array.isArray(parsed?.entry) ? parsed.entry.map((x: any) => x.resource).filter(Boolean) : []);
+      const vRes = await api.post('/v1/fhir/hapi/validate', { fhirBundle: parsed });
+      if (!vRes.success || vRes.valid === false) {
+        setFhirDoctorStatus(`FHIR Validation failed: ${(vRes.issues || []).join('; ')}`);
+        return;
+      }
+      const iRes = await api.post('/v1/fhir/import', { patientId, fhirBundle: parsed });
+      if (iRes.success) {
+        setFhirDoctorStatus(iRes.message || `Imported ${iRes.importedCount} record(s), skipped ${iRes.skippedDuplicatesCount} duplicate(s).`);
+        showToast(`Imported ${iRes.importedCount} FHIR record(s)`, 'success');
+        loadConsentedRecords(patientId);
+      } else {
+        setFhirDoctorStatus(iRes.message || 'Consent required or import rejected.');
+        showToast(iRes.message || 'FHIR import blocked', 'error');
+      }
+    } catch {
+      showToast('Invalid FHIR JSON bundle syntax.', 'error');
     }
   };
 
@@ -326,6 +389,7 @@ export const DoctorDashboard: React.FC = () => {
                   { id: 'diagnostics', label: 'Diagnostics' },
                   { id: 'prescription', label: 'Prescription' },
                   { id: 'followup', label: 'Follow-up' },
+                  { id: 'fhir', label: 'FHIR Import & Consent' },
                 ].map((t) => (
                   <button
                     key={t.id}
@@ -561,6 +625,116 @@ export const DoctorDashboard: React.FC = () => {
                     onChange={(e) => setFollowUpDate(e.target.value)}
                     className="p-2.5 rounded-xl bg-[#F5F7FA] dark:bg-[#080F20] border border-slate-200 dark:border-slate-700"
                   />
+                </div>
+              )}
+
+              {centerTab === 'fhir' && (
+                <div className="space-y-3 text-xs">
+                  <div className="p-3 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 space-y-2">
+                    <div className="font-bold text-slate-900 dark:text-white">
+                      Request Patient Record Access Consent ({activePatient.patientName})
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <input
+                        type="text"
+                        value={consentPurpose}
+                        onChange={(e) => setConsentPurpose(e.target.value)}
+                        placeholder="Clinical purpose for access..."
+                        className="flex-1 min-w-[180px] p-2 rounded-xl border border-slate-200 bg-white dark:bg-[#080F20]"
+                      />
+                      <select
+                        value={consentDays}
+                        onChange={(e) => setConsentDays(Number(e.target.value))}
+                        className="p-2 rounded-xl border border-slate-200 bg-white dark:bg-[#080F20] font-semibold"
+                      >
+                        <option value={7}>7 Days</option>
+                        <option value={30}>30 Days</option>
+                        <option value={90}>90 Days</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => handleRequestPatientConsent(activePatient.patientId || activePatient.id)}
+                        className="px-3.5 py-2 rounded-xl bg-teal-600 text-white font-bold"
+                      >
+                        Request Consent
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="font-bold text-[#080F20] dark:text-white">
+                        Import External HL7 FHIR R4 Bundle (.json)
+                      </label>
+                      <input
+                        type="file"
+                        accept=".json,application/json,application/fhir+json"
+                        onChange={handleUploadFhirFile}
+                        className="text-[11px]"
+                      />
+                    </div>
+                    <textarea
+                      rows={5}
+                      value={fhirJsonInput}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setFhirJsonInput(val);
+                        try {
+                          const p = JSON.parse(val);
+                          setFhirPreviewEntries(Array.isArray(p?.entry) ? p.entry.map((x: any) => x.resource).filter(Boolean) : []);
+                        } catch {
+                          setFhirPreviewEntries([]);
+                        }
+                      }}
+                      placeholder='Upload or paste {"resourceType":"Bundle","entry":[...]}'
+                      className="w-full p-2.5 rounded-xl bg-[#F5F7FA] dark:bg-[#080F20] border border-slate-200 dark:border-slate-700 font-mono text-[11px]"
+                    />
+                    {fhirPreviewEntries.length > 0 && (
+                      <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 max-h-28 overflow-y-auto space-y-1">
+                        <div className="font-bold text-[10px] uppercase text-slate-500">
+                          Bundle Preview ({fhirPreviewEntries.length} Resources)
+                        </div>
+                        {fhirPreviewEntries.slice(0, 8).map((resItem: any, i: number) => (
+                          <div key={i} className="text-[11px] flex justify-between gap-2">
+                            <span className="font-mono font-bold text-teal-700">
+                              {resItem.resourceType}/{resItem.id || 'ext'}
+                            </span>
+                            <span className="truncate text-slate-600">
+                              {resItem.code?.text || resItem.medicationCodeableConcept?.text || resItem.name?.[0]?.text || resItem.status || 'Resource'}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {fhirDoctorStatus && (
+                      <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-[11px] font-medium">
+                        {fhirDoctorStatus}
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleValidateAndImportFhir(activePatient.patientId || activePatient.id)}
+                      disabled={!fhirJsonInput.trim()}
+                      className="px-4 py-2 rounded-xl bg-[#2563EB] text-white font-bold disabled:opacity-40"
+                    >
+                      Validate &amp; Import Consented FHIR Bundle
+                    </button>
+                  </div>
+
+                  {(consentedRecords?.medicalRecords || []).length > 0 && (
+                    <div className="space-y-1.5 pt-2">
+                      <div className="font-bold text-[11px] text-slate-600">Consented &amp; Imported Clinical Provenance</div>
+                      {(consentedRecords?.medicalRecords || []).slice(0, 5).map((mr: any) => (
+                        <div key={mr.id} className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px]">
+                          <div className="font-bold text-slate-900">{mr.title}</div>
+                          <div className="text-slate-500">
+                            ID: {mr.uniqueRecordId || mr.id} &bull; Source: {mr.recordSource || mr.hospitalName} &bull; Date: {mr.recordDate}
+                            {mr.importedAt ? ` • Imported: ${new Date(mr.importedAt).toLocaleDateString('en-IN')}` : ''}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
 

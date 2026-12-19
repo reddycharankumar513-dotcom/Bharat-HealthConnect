@@ -4,6 +4,7 @@ import { t } from '../../utils/i18n';
 import { api } from '../../services/api';
 import { useNavigate } from 'react-router-dom';
 import { PdfViewerModal } from '../../components/common/PdfViewerModal';
+import { ClinicalVoiceBar } from '../../components/common/ClinicalVoiceBar';
 import { 
   FlaskConical, 
   FileText, 
@@ -329,8 +330,14 @@ export const PatientReportsPage: React.FC = () => {
 
               <div>
                 <h4 className="text-xs font-bold text-slate-700 mb-1.5">Pathological Impression & Summary</h4>
-                <div className="p-3.5 bg-teal-50/60 border border-teal-200/80 rounded-2xl text-xs text-slate-800 leading-relaxed">
-                  {viewingReport.summaryNotes}
+                <div className="p-3.5 bg-teal-50/60 border border-teal-200/80 rounded-2xl text-xs text-slate-800 leading-relaxed space-y-2">
+                  <p>{viewingReport.summaryNotes}</p>
+                  <ClinicalVoiceBar
+                    compact
+                    defaultLanguage={language}
+                    title={`Diagnostic Report Readout (${viewingReport.reportNumber || viewingReport.testName})`}
+                    text={`${viewingReport.testName}. Report date: ${viewingReport.reportDate}. Findings: ${viewingReport.summaryNotes || 'No summary text.'}`}
+                  />
                 </div>
               </div>
 

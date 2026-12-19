@@ -1,6 +1,18 @@
 import { Router, Response } from 'express';
 import { db, sendRouteError } from '../db.js';
-import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
+import {
+  authenticateToken,
+  requireRole,
+  AuthenticatedRequest,
+  findActiveConsentBetween,
+  recordAuditEvent,
+} from '../middleware/auth.js';
+import {
+  consentGrantSchema,
+  consentRequestSchema,
+  consentRespondSchema,
+  validateBody,
+} from '../middleware/validate.js';
 
 const router = Router();
 
@@ -8,19 +20,34 @@ function attachProvenanceToPhr(patient: any) {
   if (!patient) return patient;
   const appointments = (patient.appointments || []).map((a: any) => ({
     ...a,
+    uniqueRecordId: a.appointmentNumber || a.id,
+    recordType: 'APPOINTMENT',
     recordSource: a.hospital?.name || 'Bharat HealthConnect OPD',
+    issuingDoctor: a.doctor?.user?.fullName || null,
+    verificationStatus: a.status,
+    recordVersion: 1,
     createdAt: a.createdAt || a.date,
     updatedAt: a.updatedAt || a.createdAt || a.date,
   }));
   const consultations = (patient.consultations || []).map((c: any) => ({
     ...c,
+    uniqueRecordId: c.consultationNumber || c.id,
+    recordType: 'CONSULTATION',
     recordSource: c.doctor?.user?.fullName ? `Dr. ${c.doctor.user.fullName}` : 'OPD Consultation',
+    issuingDoctor: c.doctor?.user?.fullName || null,
+    verificationStatus: 'VERIFIED',
+    recordVersion: 1,
     createdAt: c.createdAt,
     updatedAt: c.updatedAt || c.createdAt,
   }));
   const prescriptionRecords = (patient.prescriptionRecords || []).map((rx: any) => ({
     ...rx,
+    uniqueRecordId: rx.prescriptionNumber || rx.id,
+    recordType: 'PRESCRIPTION',
     recordSource: rx.doctor?.user?.fullName || 'Authorized Physician',
+    issuingDoctor: rx.doctor?.user?.fullName || null,
+    verificationStatus: rx.status,
+    recordVersion: rx.recordVersion || 1,
     createdAt: rx.createdAt,
     updatedAt: rx.updatedAt || rx.createdAt,
   }));
@@ -31,13 +58,24 @@ function attachProvenanceToPhr(patient: any) {
     })
     .map((rep: any) => ({
       ...rep,
+      uniqueRecordId: rep.reportNumber || rep.id,
+      recordType: 'DIAGNOSTIC_REPORT',
       recordSource: rep.laboratory?.name || 'Verified Diagnostic Lab',
+      issuingDoctor: rep.pathologistName || rep.verifiedBy || null,
+      verificationStatus: rep.status,
+      recordVersion: rep.recordVersion || 1,
       createdAt: rep.createdAt || rep.reportDate,
       updatedAt: rep.updatedAt || rep.createdAt || rep.reportDate,
     }));
   const medicalRecords = (patient.medicalRecords || []).map((rec: any) => ({
     ...rec,
-    recordSource: rec.hospitalName || rec.doctorName || 'Patient / Clinical Locker',
+    uniqueRecordId: rec.uniqueRecordId || rec.id,
+    recordType: rec.recordType || 'CLINICAL_NOTE',
+    recordSource: rec.sourceOrganization || rec.hospitalName || rec.doctorName || 'Patient / Clinical Locker',
+    issuingDoctor: rec.issuingDoctor || rec.doctorName || null,
+    verificationStatus: rec.verificationStatus || 'VERIFIED',
+    recordVersion: rec.recordVersion || 1,
+    importedAt: rec.importedAt || null,
     createdAt: rec.createdAt || rec.recordDate,
     updatedAt: rec.updatedAt || rec.createdAt || rec.recordDate,
   }));
@@ -191,15 +229,20 @@ router.get('/patient/:patientId', authenticateToken, requireRole(['DOCTOR'], { a
       return;
     }
 
-    const consent = await db.consentRecord.findFirst({
-      where: {
-        patientId: patient.userId,
-        doctorId: req.user!.id,
-        status: 'ACTIVE'
-      }
-    });
+    const consent = await findActiveConsentBetween(patient.userId, req.user!.id);
 
     if (!consent) {
+      await recordAuditEvent({
+        userId: req.user!.id,
+        userRole: req.user!.role,
+        action: 'UNAUTHORIZED_ACCESS_ATTEMPT',
+        resource: 'PHR',
+        resourceId: patient.id,
+        outcome: 'DENIED',
+        correlationId: String(req.headers['x-request-id'] || ''),
+        ipAddress: req.ip || null,
+        details: { reason: 'Missing, revoked, or expired patient consent' },
+      });
       res.status(403).json({
         success: false,
         message: 'Patient consent is required before accessing Personal Health Records.'
@@ -232,6 +275,24 @@ router.get('/patient/:patientId', authenticateToken, requireRole(['DOCTOR'], { a
 // ==========================================
 router.get('/consent', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
+    if (req.user!.role === 'DOCTOR') {
+      const [requests, patients] = await Promise.all([
+        db.consentRecord.findMany({
+          where: { doctorId: req.user!.id },
+          include: {
+            patient: { select: { id: true, fullName: true, abhaId: true } },
+          },
+          orderBy: { grantedAt: 'desc' },
+        }),
+        db.patientProfile.findMany({
+          include: { user: { select: { id: true, fullName: true, abhaId: true } } },
+          take: 50,
+        }),
+      ]);
+      res.json({ success: true, consents: requests, patients });
+      return;
+    }
+
     const [consents, doctors] = await Promise.all([
       db.consentRecord.findMany({
         where: { patientId: req.user!.id },
@@ -261,33 +322,164 @@ router.get('/consent', authenticateToken, async (req: AuthenticatedRequest, res:
   }
 });
 
-router.post('/consent', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+// Doctor submits consent access request -> Patient receives notification & approves/rejects
+router.post('/consent/request', authenticateToken, requireRole(['DOCTOR'], { allowCentralAdmin: false }), validateBody(consentRequestSchema), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const { doctorUserId, scope } = req.body;
-    if (!doctorUserId) {
-      res.status(400).json({ success: false, message: 'Doctor user ID is required.' });
+    const { patientId, categories, scope, purpose, durationDays } = req.body;
+    const patient = await db.patientProfile.findFirst({
+      where: { OR: [{ id: patientId }, { userId: patientId }, { patientCode: patientId }] },
+      include: { user: { select: { id: true, fullName: true } } },
+    });
+    if (!patient) {
+      res.status(404).json({ success: false, message: 'Patient record profile not found.' });
       return;
     }
 
-    const existing = await db.consentRecord.findFirst({
-      where: { patientId: req.user!.id, doctorId: doctorUserId, status: 'ACTIVE' }
+    const docProfile = await db.doctorProfile.findUnique({
+      where: { userId: req.user!.id },
+      include: { hospital: { select: { name: true } } },
     });
+
+    const catList = Array.isArray(categories) && categories.length > 0 ? categories : ['MEDICAL_HISTORY', 'CONSULTATIONS', 'PRESCRIPTIONS', 'DIAGNOSTIC_REPORTS'];
+    const scopeStr = scope || catList.join(', ');
+    const days = Number(durationDays || 30);
+
+    const request = await db.consentRecord.create({
+      data: {
+        patientId: patient.userId,
+        doctorId: req.user!.id,
+        doctorName: req.user!.fullName,
+        hospitalName: docProfile?.hospital?.name || 'Bharat HealthConnect Network',
+        purpose,
+        categories: JSON.stringify(catList),
+        scope: scopeStr,
+        durationDays: days,
+        status: 'PENDING',
+        requestedAt: new Date().toISOString(),
+        expiresAt: new Date(Date.now() + days * 24 * 60 * 60 * 1000),
+      },
+    });
+
+    await db.notification.create({
+      data: {
+        userId: patient.userId,
+        title: `Record Access Request from ${req.user!.fullName}`,
+        message: `${req.user!.fullName} (${docProfile?.hospital?.name || 'Doctor'}) requested ${days}-day access for: ${purpose}.`,
+        category: 'consent',
+        actionUrl: '/patient/records',
+      },
+    });
+
+    await recordAuditEvent({
+      userId: req.user!.id,
+      userRole: req.user!.role,
+      action: 'CONSENT_REQUESTED',
+      resource: 'ConsentRecord',
+      resourceId: request.id,
+      outcome: 'SUCCESS',
+      correlationId: String(req.headers['x-request-id'] || ''),
+      ipAddress: req.ip || null,
+      details: { patientId: patient.id, scope: scopeStr, durationDays: days },
+    });
+
+    res.status(201).json({ success: true, message: 'Consent request sent to patient for approval.', consent: request });
+  } catch (err) {
+    sendRouteError(res, err, 'Failed to create consent request.');
+  }
+});
+
+// Patient reviews & approves or rejects a pending consent request
+router.patch('/consent/:id/respond', authenticateToken, validateBody(consentRespondSchema), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const existing = await db.consentRecord.findUnique({ where: { id: req.params.id } });
+    if (!existing || existing.patientId !== req.user!.id) {
+      res.status(404).json({ success: false, message: 'Consent request not found.' });
+      return;
+    }
+
+    const { decision, categories, scope, durationDays } = req.body;
+    const days = Number(durationDays || existing.durationDays || 30);
+    const updatedScope = scope || (Array.isArray(categories) && categories.length ? categories.join(', ') : existing.scope);
+    const nowIso = new Date().toISOString();
+
+    const updated = await db.consentRecord.update({
+      where: { id: existing.id },
+      data: {
+        status: decision,
+        scope: updatedScope,
+        ...(Array.isArray(categories) ? { categories: JSON.stringify(categories) } : {}),
+        durationDays: days,
+        expiresAt: decision === 'APPROVED' ? new Date(Date.now() + days * 24 * 60 * 60 * 1000) : existing.expiresAt,
+        ...(decision === 'APPROVED' ? { approvedAt: nowIso } : { rejectedAt: nowIso }),
+      },
+    });
+
+    await db.notification.create({
+      data: {
+        userId: existing.doctorId,
+        title: `Patient Consent ${decision}`,
+        message: `${req.user!.fullName} ${decision.toLowerCase()} your health record access request.`,
+        category: 'consent',
+        actionUrl: '/doctor',
+      },
+    });
+
+    await recordAuditEvent({
+      userId: req.user!.id,
+      userRole: req.user!.role,
+      action: decision === 'APPROVED' ? 'CONSENT_APPROVED' : 'CONSENT_REJECTED',
+      resource: 'ConsentRecord',
+      resourceId: existing.id,
+      outcome: 'SUCCESS',
+      correlationId: String(req.headers['x-request-id'] || ''),
+      ipAddress: req.ip || null,
+      details: { doctorId: existing.doctorId, scope: updatedScope, durationDays: days },
+    });
+
+    res.json({ success: true, message: `Consent request ${decision.toLowerCase()}.`, consent: updated });
+  } catch (err) {
+    sendRouteError(res, err, 'Failed to respond to consent request.');
+  }
+});
+
+router.post('/consent', authenticateToken, validateBody(consentGrantSchema), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { doctorUserId, scope, categories, purpose, durationDays } = req.body;
+
+    const existing = await findActiveConsentBetween(req.user!.id, doctorUserId);
     if (existing) {
       res.json({ success: true, message: 'Consent already active.', consent: existing });
       return;
     }
 
+    const days = Number(durationDays || 90);
     const consent = await db.consentRecord.create({
       data: {
         patientId: req.user!.id,
         doctorId: doctorUserId,
-        scope: scope || 'ALL_RECORDS',
-        status: 'ACTIVE',
-        expiresAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000)
+        scope: scope || (Array.isArray(categories) ? categories.join(', ') : 'ALL_RECORDS'),
+        ...(Array.isArray(categories) ? { categories: JSON.stringify(categories) } : {}),
+        purpose: purpose || 'Clinical Evaluation & Shared Care',
+        durationDays: days,
+        status: 'APPROVED',
+        approvedAt: new Date().toISOString(),
+        expiresAt: new Date(Date.now() + days * 24 * 60 * 60 * 1000)
       }
     });
 
-    res.status(201).json({ success: true, message: 'ABHA health record consent granted.', consent });
+    await recordAuditEvent({
+      userId: req.user!.id,
+      userRole: req.user!.role,
+      action: 'CONSENT_APPROVED',
+      resource: 'ConsentRecord',
+      resourceId: consent.id,
+      outcome: 'SUCCESS',
+      correlationId: String(req.headers['x-request-id'] || ''),
+      ipAddress: req.ip || null,
+      details: { doctorUserId, scope: consent.scope, durationDays: days },
+    });
+
+    res.status(201).json({ success: true, message: 'ABHA health record consent approved.', consent });
   } catch (err) {
     sendRouteError(res, err, 'Failed to grant consent.');
   }
@@ -304,6 +496,18 @@ router.patch('/consent/:id/revoke', authenticateToken, async (req: Authenticated
     const updated = await db.consentRecord.update({
       where: { id: existing.id },
       data: { status: 'REVOKED', revokedAt: new Date() }
+    });
+
+    await recordAuditEvent({
+      userId: req.user!.id,
+      userRole: req.user!.role,
+      action: 'CONSENT_REVOKED',
+      resource: 'ConsentRecord',
+      resourceId: existing.id,
+      outcome: 'SUCCESS',
+      correlationId: String(req.headers['x-request-id'] || ''),
+      ipAddress: req.ip || null,
+      details: { doctorId: existing.doctorId },
     });
 
     res.json({ success: true, message: 'Consent revoked immediately.', consent: updated });
@@ -360,10 +564,19 @@ router.get('/patients/:id/records', authenticateToken, async (req: Authenticated
         res.status(403).json({ success: false, message: 'Forbidden: Only owning patient or consented clinician may inspect these records.' });
         return;
       }
-      const consent = await db.consentRecord.findFirst({
-        where: { patientId: patient.userId, doctorId: req.user!.id, status: 'ACTIVE' }
-      });
+      const consent = await findActiveConsentBetween(patient.userId, req.user!.id);
       if (!consent) {
+        await recordAuditEvent({
+          userId: req.user!.id,
+          userRole: req.user!.role,
+          action: 'UNAUTHORIZED_ACCESS_ATTEMPT',
+          resource: 'UNIFIED_PHR',
+          resourceId: patient.id,
+          outcome: 'DENIED',
+          correlationId: String(req.headers['x-request-id'] || ''),
+          ipAddress: req.ip || null,
+          details: { reason: 'Missing, revoked, or expired patient consent' },
+        });
         res.status(403).json({ success: false, message: 'Active patient ABHA consent is required to access clinical records.' });
         return;
       }

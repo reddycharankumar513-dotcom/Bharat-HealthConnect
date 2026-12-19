@@ -1,8 +1,83 @@
 import { Request, Response, NextFunction } from 'express';
+import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { db, isFirestoreQuotaError, sendRouteError } from '../db.js';
 import { getPermissionsForRole, hasPermission } from '../config/rbac.js';
 import { getFirebaseAuth } from '../services/firebaseAdmin.js';
+
+const SENSITIVE_AUDIT_KEYS = new Set(['password', 'passwordHash', 'token', 'accessToken', 'idToken', 'secret', 'clinicalNotes', 'details']);
+
+export function sanitizeAuditDetails(details: unknown): string {
+  if (!details) return '{}';
+  if (typeof details === 'string') {
+    return details.slice(0, 500);
+  }
+  if (typeof details === 'object') {
+    const clean: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(details as Record<string, unknown>)) {
+      if (!SENSITIVE_AUDIT_KEYS.has(k)) clean[k] = v;
+    }
+    return JSON.stringify(clean).slice(0, 500);
+  }
+  return String(details).slice(0, 500);
+}
+
+export async function recordAuditEvent(params: {
+  userId?: string | null;
+  userRole?: string | null;
+  action: string;
+  resource: string;
+  resourceId?: string | null;
+  outcome?: 'SUCCESS' | 'DENIED' | 'FAILED';
+  correlationId?: string | null;
+  ipAddress?: string | null;
+  details?: unknown;
+}): Promise<void> {
+  try {
+    await db.auditLog.create({
+      data: {
+        userId: params.userId || null,
+        userRole: params.userRole || 'ANONYMOUS',
+        action: params.action,
+        resource: params.resource,
+        resourceId: params.resourceId || 'none',
+        outcome: params.outcome || 'SUCCESS',
+        correlationId: params.correlationId || crypto.randomUUID(),
+        ipAddress: params.ipAddress || null,
+        details: sanitizeAuditDetails(params.details),
+      },
+    });
+  } catch {
+    // Non-fatal if quota-limited or audit store temporarily unreachable
+  }
+}
+
+export async function findActiveConsentBetween(patientUserId: string, doctorUserId: string) {
+  const consents = await db.consentRecord.findMany({
+    where: {
+      patientId: patientUserId,
+      doctorId: doctorUserId,
+    },
+    orderBy: { grantedAt: 'desc' },
+    take: 10,
+  });
+
+  const now = new Date();
+  for (const c of consents) {
+    const st = String(c.status || '').toUpperCase();
+    if (st === 'ACTIVE' || st === 'APPROVED') {
+      if (c.expiresAt && new Date(c.expiresAt) <= now) {
+        await db.consentRecord.update({
+          where: { id: c.id },
+          data: { status: 'EXPIRED' },
+        }).catch(() => {});
+        continue;
+      }
+      return c;
+    }
+  }
+  return null;
+}
 
 const JWT_SECRET = process.env.JWT_SECRET || 'bharat_healthconnect_secure_jwt_token_secret_2026_innovation';
 
@@ -199,6 +274,17 @@ export const requireRole = (allowedRoles: string[], options: { allowCentralAdmin
       (allowCentralAdmin && userRoles.includes('CENTRAL_ADMIN'));
 
     if (!isAllowed) {
+      void recordAuditEvent({
+        userId: req.user.id,
+        userRole: req.user.role,
+        action: 'UNAUTHORIZED_ACCESS_ATTEMPT',
+        resource: req.baseUrl || req.path,
+        resourceId: req.params?.id || 'route',
+        outcome: 'DENIED',
+        correlationId: String(req.headers['x-request-id'] || ''),
+        ipAddress: req.ip || null,
+        details: { requiredRoles: allowedRoles, path: req.originalUrl },
+      });
       res.status(403).json({
         success: false,
         message: `Forbidden. Role '${req.user.role}' is not authorized to access this resource.`
@@ -359,11 +445,20 @@ export const requirePatientConsent = (
       return;
     }
 
-    const consent = await db.consentRecord.findFirst({
-      where: { patientId: targetUserId, doctorId: req.user.id, status: 'ACTIVE' }
-    });
+    const consent = await findActiveConsentBetween(targetUserId, req.user.id);
 
     if (!consent) {
+      void recordAuditEvent({
+        userId: req.user.id,
+        userRole: req.user.role,
+        action: 'UNAUTHORIZED_ACCESS_ATTEMPT',
+        resource: 'ConsentRecord',
+        resourceId: targetUserId,
+        outcome: 'DENIED',
+        correlationId: String(req.headers['x-request-id'] || ''),
+        ipAddress: req.ip || null,
+        details: { reason: 'Missing or expired patient consent', path: req.originalUrl },
+      });
       res.status(403).json({
         success: false,
         message: 'Active patient ABHA consent is required before accessing these medical records.'

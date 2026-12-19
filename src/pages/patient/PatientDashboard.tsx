@@ -44,6 +44,25 @@ export const PatientDashboard: React.FC = () => {
     language 
   } = useApp();
   const [speakingSummary, setSpeakingSummary] = useState(false);
+  const [ruralMode, setRuralMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('bhc_rural_mode') === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleRuralMode = () => {
+    setRuralMode((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('bhc_rural_mode', next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
 
   const [isBookingModalOpen, setIsBookingModalOpen] = useState(false);
   const [rescheduleAppointmentData, setRescheduleAppointmentData] = useState<Appointment | undefined>(undefined);
@@ -164,6 +183,18 @@ export const PatientDashboard: React.FC = () => {
               <span>{speakingSummary ? t('stopSpeaking', language) : t('listenSummary', language)}</span>
             </button>
             <button
+              type="button"
+              onClick={toggleRuralMode}
+              className={`px-3.5 py-2.5 font-bold text-xs sm:text-sm rounded-xl border transition-colors flex items-center gap-1.5 ${
+                ruralMode
+                  ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-md'
+                  : 'bg-white/10 hover:bg-white/20 text-white border-white/20'
+              }`}
+            >
+              <Heart className="w-4 h-4" />
+              <span>{ruralMode ? t('standardModeLabel', language) : t('ruralModeLabel', language)}</span>
+            </button>
+            <button
               onClick={() => setIsAiModalOpen(true)}
               className="px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white font-semibold text-xs sm:text-sm rounded-xl border border-white/20 backdrop-blur-md transition-colors flex items-center gap-1.5"
             >
@@ -181,6 +212,74 @@ export const PatientDashboard: React.FC = () => {
         compact
         text={`${t('patientDashboard', language)}. ${patientProfile.name}: ${upcomingAppointments.length} ${t('upcomingAppointments', language)}.`}
       />
+
+      {ruralMode && (
+        <section
+          aria-label={t('ruralModeLabel', language)}
+          className="bg-white dark:bg-[#071B33] rounded-3xl border-2 border-teal-500 p-5 sm:p-6 shadow-elevated space-y-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">
+                {t('ruralModeLabel', language)}
+              </h2>
+              <p className="text-sm text-slate-600 dark:text-slate-300 mt-0.5">{t('ruralModeSub', language)}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => speakClinicalText(`${t('ruralModeLabel', language)}. ${t('bookDoctorSimple', language)}, ${t('myHealthRecordsSimple', language)}, ${t('myPrescriptionsSimple', language)}, ${t('myLabReportsSimple', language)}, ${t('aiAssistant', language)}, ${t('emergencyHelpSimple', language)}.`, language)}
+              className="px-4 py-3 rounded-2xl bg-teal-600 text-white text-sm font-bold inline-flex items-center gap-2 min-h-[48px]"
+            >
+              <Volume2 className="w-5 h-5" /> {t('listenSummary', language)}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <Link
+              to="/doctors"
+              className="p-6 rounded-2xl bg-teal-50 border-2 border-teal-200 hover:border-teal-500 flex items-center gap-4 min-h-[84px]"
+            >
+              <Stethoscope className="w-9 h-9 text-teal-700 shrink-0" />
+              <span className="text-lg font-extrabold text-slate-900">{t('bookDoctorSimple', language)}</span>
+            </Link>
+            <Link
+              to="/patient/records"
+              className="p-6 rounded-2xl bg-sky-50 border-2 border-sky-200 hover:border-sky-500 flex items-center gap-4 min-h-[84px]"
+            >
+              <FileText className="w-9 h-9 text-sky-700 shrink-0" />
+              <span className="text-lg font-extrabold text-slate-900">{t('myHealthRecordsSimple', language)}</span>
+            </Link>
+            <Link
+              to="/patient/records"
+              className="p-6 rounded-2xl bg-indigo-50 border-2 border-indigo-200 hover:border-indigo-500 flex items-center gap-4 min-h-[84px]"
+            >
+              <Pill className="w-9 h-9 text-indigo-700 shrink-0" />
+              <span className="text-lg font-extrabold text-slate-900">{t('myPrescriptionsSimple', language)}</span>
+            </Link>
+            <Link
+              to="/patient/reports"
+              className="p-6 rounded-2xl bg-emerald-50 border-2 border-emerald-200 hover:border-emerald-500 flex items-center gap-4 min-h-[84px]"
+            >
+              <FileCheck className="w-9 h-9 text-emerald-700 shrink-0" />
+              <span className="text-lg font-extrabold text-slate-900">{t('myLabReportsSimple', language)}</span>
+            </Link>
+            <Link
+              to="/assistant"
+              className="p-6 rounded-2xl bg-violet-50 border-2 border-violet-200 hover:border-violet-500 flex items-center gap-4 min-h-[84px]"
+            >
+              <Sparkles className="w-9 h-9 text-violet-700 shrink-0" />
+              <span className="text-lg font-extrabold text-slate-900">{t('aiAssistant', language)}</span>
+            </Link>
+            <Link
+              to="/emergency"
+              className="p-6 rounded-2xl bg-rose-50 border-2 border-rose-300 hover:border-rose-600 flex items-center gap-4 min-h-[84px]"
+            >
+              <HeartPulse className="w-9 h-9 text-rose-700 shrink-0" />
+              <span className="text-lg font-extrabold text-rose-900">{t('emergencyHelpSimple', language)}</span>
+            </Link>
+          </div>
+        </section>
+      )}
 
       <div className="bg-white dark:bg-[#071B33] rounded-2xl border border-slate-200/90 dark:border-slate-800 p-4 sm:p-5 shadow-card space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">

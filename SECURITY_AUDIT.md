@@ -1,37 +1,35 @@
 # Bharat HealthConnect — Security Audit Report (`SECURITY_AUDIT.md`)
 
-**Audit Date:** 2026-12-18 (`HWA26-37YJ` Phase-2 R4 Hardening)  
+**Audit Date:** 2026-12-19 (`HWA26-37YJ` R4 Security & RBAC Verification)
 
 ---
 
 ## 1. Authentication, RBAC & Isolation Controls
-- **Role Isolation:** Enforced server-side across 15 backend roles in [rbac.ts](server/src/config/rbac.ts) and [auth.ts](server/src/middleware/auth.ts).
-- **Reusable Phase-2 Guards ([auth.ts](server/src/middleware/auth.ts)):**
-  - `authenticateToken` — Verifies Firebase ID tokens (`verifyIdToken(..., true)`) with revocable session JWT fallback.
-  - `requireRole` / `requirePermission` — Server-side role & capability matrix checks.
-  - `requireOrganizationAccess` (alias for `requireOrgAccess`) — Prevents cross-hospital, cross-pharmacy, and cross-lab tenant reads/writes.
-  - `requirePatientOwnership` — Enforces patient self-isolation (`403 Forbidden` if a Patient queries another patient ID).
-  - `requirePatientConsent` — Enforces active ABHA `ConsentRecord` before clinician reads/FHIR exports.
-- **Privilege Escalation Prevention:** Verified via integration tests — `CENTRAL_ADMIN`, `SUPER_ADMIN`, and `HOSPITAL_ADMIN` cannot be self-assigned through `/api/auth/register`.
+- **Role Isolation:** Enforced server-side across 15 backend roles in [rbac.ts](server/src/config/rbac.ts) and [auth.ts](server/src/middleware/auth.ts), covering all mandatory roles (`PATIENT`, `DOCTOR`, `PHARMACIST`, `LAB_ADMIN`/`LAB_STAFF`, `CENTRAL_ADMIN`) plus `HOSPITAL_ADMIN`, `HOSPITAL_STAFF`, `SUPPLIER`, and extended clinical roles.
+- **Token & Password Handling:** Firebase ID token verification (`verifyIdToken(..., true)`) + revocable session JWT fallback; passwords hashed with `bcryptjs` (`SALT_ROUNDS = 10`); privilege escalation blocked (`CENTRAL_ADMIN` excluded from self-registration).
+- **Reusable Authorization Guards ([auth.ts](server/src/middleware/auth.ts)):**
+  - `requireRole` / `requirePermission` — Server-side RBAC enforcement; records `UNAUTHORIZED_ACCESS_ATTEMPT` audit events (`outcome: 'DENIED'`) on HTTP `403`.
+  - `requireOrganizationAccess` — Multi-tenant isolation for hospital, pharmacy, diagnostic lab, and supplier staff.
+  - `requirePatientOwnership` & `findActiveConsentBetween` — Prevents cross-patient record reads and denies/auto-expires non-approved, revoked, or expired consent (`HTTP 403`).
 
 ---
 
-## 2. Rate Limiting, CORS & Error Sanitization
-- **Sliding-Window Rate Limiter ([rateLimiter.ts](server/src/middleware/rateLimiter.ts)):**
-  - `authRateLimiter` (60 requests / 15 min per IP) and `apiRateLimiter` (240 requests / 1 min per IP) built with `createSlidingWindowLimiter`.
-  - Emits standard `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`, and `Retry-After` headers plus structured HTTP `429 RATE_LIMIT_EXCEEDED` JSON responses (tested automatically).
-- **Error Sanitization ([index.ts](server/src/index.ts)):** Production 5xx errors return a sanitized message without stack traces or host paths.
-- **Audit Log Transparency ([admin.routes.ts](server/src/routes/admin.routes.ts), [AdminAuditLogsPage.tsx](src/pages/admin/AdminAuditLogsPage.tsx)):** Live Firestore audit viewer with server-side `action`, `role`, `search`, and pagination controls.
+## 2. Input Validation, Rate Limiting, CORS & Error Sanitization
+- **Zod Schema Validation ([validate.ts](server/src/middleware/validate.ts)):** Strict allowlisted request schemas (`consentRequestSchema`, `consentGrantSchema`, `consentRespondSchema`, `fhirImportSchema`, `fhirRetrieveParamsSchema`, `safeIdParamSchema`) reject malformed/oversized inputs with structured HTTP `400` responses and strip unknown properties to prevent mass assignment.
+- **Per-Domain Sliding-Window Rate Limiting ([rateLimiter.ts](server/src/middleware/rateLimiter.ts)):**
+  - Dedicated configurable limiters for `/api/auth`, `/api/ai`, `/api/interoperability` (`/api/v1/fhir`), `/api/records`, `/api/admin`, and global `/api`.
+  - Returns HTTP `429 RATE_LIMIT_EXCEEDED` with `Retry-After` and records `RATE_LIMIT_EXCEEDED` audit entries cleanly separated from upstream Cloud Firestore quota `503 DATABASE_QUOTA_EXCEEDED`.
+- **Security Headers & CORS ([index.ts](server/src/index.ts)):** Sets `X-Request-Id`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`; restricts browser origins to localhost, configured `ALLOWED_ORIGINS`, and `bharat-healthconnect*.vercel.app`.
+- **Private Storage & Verification:** Medical PDFs/images are never served via public static URLs; authenticated streaming and opaque `BHC-VRF-...` QR tokens enforce RBAC and patient consent without exposing PHI.
 
 ---
 
-## 3. Firestore & Cloud Storage Security Rules
-- **Cloud Firestore ([firestore.rules](firestore.rules)):** Catch-all `match /{document=**} { allow read, write: if false; }` prevents unauthorized direct reads on audit/clinical collections.
-- **Firebase Cloud Storage ([storage.rules](storage.rules)):** Private buckets only (`match /{allPaths=**} { allow read, write: if false; }`), ownership/consent-gated `/medical-images` and `/lab-reports`.
+## 3. Centralized Audit Logging & Security Dashboard
+- **Audit Redaction (`recordAuditEvent` in [auth.ts](server/src/middleware/auth.ts)):** Strips `password`, `passwordHash`, `token`, `accessToken`, `idToken`, `secret`, `clinicalNotes`, and `details` blobs; logs `userId`, `userRole`, `action`, `resource`, `resourceId`, `outcome`, `correlationId`, and `timestamp`.
+- **Security & Audit Dashboard ([AdminAuditLogsPage.tsx](src/pages/admin/AdminAuditLogsPage.tsx) & [admin.routes.ts](server/src/routes/admin.routes.ts)):** Displays live event summaries (`Total Events`, `Successful Logins`, `Failed Logins`, `403 Unauthorized`, `429 Rate Limits`, `Consent Events`, `Rx / Dispense`, `Lab Reports`, `FHIR Exchange`), date-range/action/role filters, pagination, and redacted CSV export (`?format=csv`).
 
 ---
 
-## 4. Secret Protection & Key Rotation Note
-- **Zod Environment Validation ([env.ts](server/src/config/env.ts)):** Validates server configuration and masks keys across `/api/admin/integrations`.
-- **No Frontend Secret Leakage:** Zero private keys (`FIREBASE_PRIVATE_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY`, `SEARCH_API_KEY`) appear in Vite `dist/` bundles or tracked source files.
-- **Operational Advisory:** Rotate any provider credentials previously pasted in chat before broad external deployment.
+## 4. Firestore & Cloud Storage Security Rules
+- **Cloud Firestore ([firestore.rules](firestore.rules)):** Deny-by-default rules (`match /{document=**} { allow read, write: if false; }`) protect all backend-managed clinical and audit collections.
+- **Firebase Cloud Storage ([storage.rules](storage.rules)):** Private deny-by-default bucket rules (`allow read, write: if false;`).

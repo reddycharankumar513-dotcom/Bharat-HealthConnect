@@ -155,10 +155,18 @@ async function main() {
       console.log(`✔ 360px OK: ${r} (${metrics.scrollWidth}px / ${metrics.innerWidth}px)`);
     }
 
-    // 5. Verify patient records page renders Appointments & Dispensed Medicines tabs
+    // 5. Verify patient records page renders Appointments & Dispensed Medicines tabs + Rural Mode toggle
+    await page.goto(`${baseUrl}/patient`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('text=Simplified Rural Mode', { timeout: 10000 });
+    await page.click('text=Simplified Rural Mode');
+    await page.waitForSelector('text=Book Doctor', { timeout: 5000 });
+    const ruralOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+    assert.equal(ruralOverflow, false, '360px horizontal overflow in Simplified Rural Mode');
+    await page.click('text=Full Health Dashboard');
+
     await page.goto(`${baseUrl}/patient/records`, { waitUntil: 'networkidle' });
     const recBody = await page.textContent('body');
-    assert.ok(recBody && recBody.includes('Appointments') && recBody.includes('Dispensed Medicines'));
+    assert.ok(recBody && recBody.includes('Appointments') && recBody.includes('Dispensed Medicines') && recBody.includes('HL7 FHIR R4 Exchange'));
 
     // 6. Verify admin verification tracker & faculty workbench as Central Admin
     await page.evaluate(() => localStorage.clear());
@@ -175,6 +183,11 @@ async function main() {
     await page.waitForSelector('text=Question 1 of 30', { timeout: 10000 });
     const aiBody = await page.textContent('body');
     assert.ok(aiBody && aiBody.includes('Question 1 of 30') && aiBody.includes('Export PDF'));
+
+    await page.goto(`${baseUrl}/admin/audit`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('text=Export CSV', { timeout: 10000 });
+    const auditBody = await page.textContent('body');
+    assert.ok(auditBody && auditBody.includes('Total Events') && auditBody.includes('Export CSV'));
 
     // 6b. Verify Lab Technician /samples & /technician View & Download Report actions + 360px layout
     await page.evaluate(() => localStorage.clear());
@@ -207,6 +220,27 @@ async function main() {
       techMetrics.scrollWidth <= techMetrics.innerWidth,
       `360px horizontal overflow on /laboratory/technician: ${techMetrics.scrollWidth} > ${techMetrics.innerWidth}`
     );
+
+    // 6c. Verify Doctor Dashboard FHIR Import & Consent tab at multiple viewports + Patient Rural Mode toggle
+    await page.evaluate(() => localStorage.clear());
+    await page.goto(`${baseUrl}/login`, { waitUntil: 'networkidle' });
+    await page.fill('input[type="text"], input[type="email"]', 'doctor@bharathealth.in');
+    await page.fill('input[type="password"]', 'Demo@1234');
+    await page.click('button[type="submit"]');
+    await page.waitForURL('**/doctor', { timeout: 15000 });
+    if (await page.locator('[aria-label="Close Onboarding Guide"]').isVisible().catch(() => false)) {
+      await page.click('[aria-label="Close Onboarding Guide"]');
+    }
+    await page.waitForSelector('text=FHIR Import & Consent', { timeout: 10000 });
+    await page.click('text=FHIR Import & Consent');
+    await page.waitForSelector('text=Request Consent', { timeout: 10000 });
+
+    for (const width of [360, 375, 390, 414, 768]) {
+      await page.setViewportSize({ width, height: 800 });
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+      assert.equal(overflow, false, `Horizontal overflow on /doctor at ${width}px`);
+    }
+    await page.setViewportSize({ width: 360, height: 780 });
 
     // 7. Verify R1/R3/R4 security & FHIR HTTP E2E guarantees against isolated server
     const patLogin = await fetch(`${baseUrl}/api/auth/login`, {
