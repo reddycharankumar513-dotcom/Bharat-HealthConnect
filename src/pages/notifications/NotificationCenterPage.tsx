@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { api } from '../../services/api';
 import { useNavigate } from 'react-router-dom';
+import { NotificationItem } from '../../types';
 import { 
   Bell, 
   CheckCheck, 
@@ -16,23 +18,67 @@ import {
 } from 'lucide-react';
 
 export const NotificationCenterPage: React.FC = () => {
-  const { notifications, markAsRead, markAllAsRead } = useApp();
+  const { notifications, isAuthenticated, language, markAsRead, markAllAsRead, showToast } = useApp();
   const navigate = useNavigate();
 
   const [activeCategory, setActiveCategory] = useState<string>('all');
+  const [dbNotifications, setDbNotifications] = useState<NotificationItem[]>([]);
+  const [unreadCount, setUnreadCount] = useState<number>(0);
+
+  const loadDbNotifications = async () => {
+    if (!isAuthenticated) return;
+    const res: any = await api.get(`/notifications?lang=${encodeURIComponent(language)}`);
+    if (res.success && Array.isArray(res.notifications)) {
+      setDbNotifications(res.notifications);
+      setUnreadCount(Number(res.unreadCount ?? 0));
+    }
+  };
+
+  useEffect(() => {
+    loadDbNotifications();
+  }, [isAuthenticated, language]);
+
+  const effectiveNotifications = isAuthenticated ? dbNotifications : notifications;
+
+  const handleMarkOneRead = async (id: string) => {
+    if (isAuthenticated && !id.startsWith('notif-')) {
+      await api.patch(`/notifications/${id}/read`, {});
+      setDbNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+      setUnreadCount((c) => Math.max(0, c - 1));
+    } else {
+      markAsRead(id);
+    }
+  };
+
+  const handleMarkAll = async () => {
+    if (isAuthenticated) {
+      const res: any = await api.patch('/notifications/read-all', {});
+      if (res.success) {
+        setDbNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+        setUnreadCount(0);
+        showToast('All database notifications marked as read.', 'success');
+      }
+      return;
+    }
+    markAllAsRead();
+  };
 
   const categories = [
     { id: 'all', label: 'All Notifications' },
     { id: 'appointment', label: 'Appointments' },
+    { id: 'prescription', label: 'Prescriptions' },
     { id: 'pharmacy', label: 'Pharmacy & Stock' },
-    { id: 'diagnostic', label: 'Diagnostic Reports' },
-    { id: 'hospital', label: 'Hospital Ops' },
+    { id: 'lab', label: 'Laboratory' },
+    { id: 'supplier', label: 'Supplier' },
+    { id: 'consent', label: 'Consent' },
+    { id: 'emergency', label: 'Emergency' },
+    { id: 'admission', label: 'Admissions' },
     { id: 'system', label: 'System & Security' },
   ];
 
-  const filtered = notifications.filter(n => {
+  const filtered = effectiveNotifications.filter(n => {
     if (activeCategory === 'all') return true;
-    return n.category === activeCategory;
+    return n.category === activeCategory || (activeCategory === 'lab' && n.category === 'diagnostic');
   });
 
   const getCategoryIcon = (cat: string) => {
@@ -60,11 +106,11 @@ export const NotificationCenterPage: React.FC = () => {
         </div>
 
         <button
-          onClick={markAllAsRead}
+          onClick={handleMarkAll}
           className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl flex items-center gap-1.5 transition-colors"
         >
           <CheckCheck className="w-4 h-4 text-teal-600" />
-          <span>Mark All Read</span>
+          <span>Mark All Read {unreadCount > 0 ? `(${unreadCount})` : ''}</span>
         </button>
       </div>
 
@@ -96,7 +142,7 @@ export const NotificationCenterPage: React.FC = () => {
             <div
               key={notif.id}
               onClick={() => {
-                markAsRead(notif.id);
+                handleMarkOneRead(notif.id);
                 if (notif.actionUrl) {
                   navigate(notif.actionUrl);
                 }

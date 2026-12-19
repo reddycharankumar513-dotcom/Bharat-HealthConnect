@@ -38,6 +38,7 @@ import { homeCareRouter, rentalsRouter, vaccinationsRouter, familyRouter } from 
 import interopRoutes from './routes/interop.routes.js';
 import v1Routes from './routes/v1.routes.js';
 import categoryRoutes, { getDoctorAvailabilityHandler } from './routes/category.routes.js';
+import notificationRoutes from './routes/notification.routes.js';
 import operationsRoutes from './routes/operations.routes.js';
 import { ensureFirestoreSeeded } from './seedFirestore.js';
 import { getFirebaseDiagnostics, isFirebaseAdminConfigured } from './services/firebaseAdmin.js';
@@ -174,6 +175,7 @@ app.use('/api/queues', queueRoutes);
 app.use('/api/appointments', appointmentRoutes);
 app.use('/api/categories', categoryRoutes);
 app.get('/api/doctors/:id/availability', getDoctorAvailabilityHandler);
+app.use('/api/notifications', notificationRoutes);
 app.use('/api/records', recordsRoutes);
 app.use('/api/ai', aiRoutes);
 app.use('/api/v1/ai', aiRoutes);

@@ -106,8 +106,12 @@ The backend uses **Google Cloud Firestore** directly via the Firebase Admin SDK 
 - For **Local Development**: point to a Firebase project, run the Firebase Emulator Suite (`firebase emulators:start --only firestore,auth,storage`), or run directly with the automatic in-memory store fallback when unconfigured locally.
 
 ```bash
-# Seed Firestore collections with synthetic demo accounts, hospitals, beds, pharmacies, labs, and AI agents
-npm run seed
+# Modular idempotent Cloud Firestore / Emulator seeding commands:
+npm run seed:all        # Standard full dataset (~50 patients, 10 hospitals, 40 doctors, 150 appts, 15 pharmacies, 10 labs, 10 suppliers, 150 invoices, 200 notifs)
+npm run seed:demo       # Minimal fast demo dataset
+npm run seed:validate   # Validate 15 cross-collection FK & bed-allocation integrity checks + update dashboardSummaries
+npm run seed:status     # Inspect cached dashboardSummary counts
+npm run seed            # Legacy baseline seed + unique ID backfill
 ```
 
 ### 3. One-Command Setup, Tests, Coverage & Docker (Phase-2)
@@ -116,16 +120,16 @@ npm run seed
 # Build backend & frontend and verify prerequisites/env templates
 npm run setup
 
-# Run all 45 backend integration + Phase-2 clinical workflow tests
+# Run all 49 backend integration, Phase-2 clinical workflows, category scheduling & seeder tests
 npm test
 
-# Run frontend unit & HTTP E2E tests (Vitest)
+# Run frontend unit & HTTP E2E tests (Vitest: 7/7)
 npm run test:unit
 
 # Run Playwright browser + API E2E suite (360px, login, i18n, onboarding, RBAC, FHIR)
 npm run test:e2e
 
-# Generate backend line/branch/function coverage report (67.47% line coverage)
+# Generate backend line/branch/function coverage report (72.72% line coverage)
 npm run test:coverage
 
 # Run 30-request-per-endpoint HTTP API latency benchmark (writes PERFORMANCE_REPORT.md)
@@ -141,7 +145,7 @@ docker compose --profile fhir up --build
 ```
 
 **Phase-2 Engineering Deliverables:**  
-[ARCHITECTURE.md](ARCHITECTURE.md) | [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) | [API_DOCUMENTATION.md](API_DOCUMENTATION.md) | [FHIR_INTEGRATION.md](FHIR_INTEGRATION.md) | [RAG_ARCHITECTURE.md](RAG_ARCHITECTURE.md) | [AI_EVALUATION_REPORT.md](AI_EVALUATION_REPORT.md) | [MODEL_TRAINING_REPORT.md](MODEL_TRAINING_REPORT.md) | [OFFLINE_ARCHITECTURE.md](OFFLINE_ARCHITECTURE.md) | [SECURITY_AUDIT.md](SECURITY_AUDIT.md) | [PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md) | [TEST_RESULTS.md](TEST_RESULTS.md) | [TEST_COVERAGE_REPORT.md](TEST_COVERAGE_REPORT.md) | [ACCESSIBILITY_REPORT.md](ACCESSIBILITY_REPORT.md) | [DEMO_GUIDE.md](DEMO_GUIDE.md) | [DEMO_SCRIPT_3MIN.md](DEMO_SCRIPT_3MIN.md) | [PHASE2_AUDIT.md](PHASE2_AUDIT.md) | [PHASE2_TRACKER.md](PHASE2_TRACKER.md) | [REQUIREMENT_TRACEABILITY_MATRIX.md](REQUIREMENT_TRACEABILITY_MATRIX.md) | [TEAM_CONTRIBUTIONS.md](TEAM_CONTRIBUTIONS.md)
+[ARCHITECTURE.md](ARCHITECTURE.md) | [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) | [DATABASE_RELATIONSHIPS.md](DATABASE_RELATIONSHIPS.md) | [SEED_DATA_REPORT.md](SEED_DATA_REPORT.md) | [SEED_VALIDATION_REPORT.md](SEED_VALIDATION_REPORT.md) | [MODULE_INTEGRATION_REPORT.md](MODULE_INTEGRATION_REPORT.md) | [DEMO_ACCOUNTS_GUIDE.md](DEMO_ACCOUNTS_GUIDE.md) | [API_DOCUMENTATION.md](API_DOCUMENTATION.md) | [FHIR_INTEGRATION.md](FHIR_INTEGRATION.md) | [RAG_ARCHITECTURE.md](RAG_ARCHITECTURE.md) | [AI_EVALUATION_REPORT.md](AI_EVALUATION_REPORT.md) | [MODEL_TRAINING_REPORT.md](MODEL_TRAINING_REPORT.md) | [OFFLINE_ARCHITECTURE.md](OFFLINE_ARCHITECTURE.md) | [SECURITY_AUDIT.md](SECURITY_AUDIT.md) | [PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md) | [TEST_RESULTS.md](TEST_RESULTS.md) | [TEST_COVERAGE_REPORT.md](TEST_COVERAGE_REPORT.md) | [ACCESSIBILITY_REPORT.md](ACCESSIBILITY_REPORT.md) | [DEMO_GUIDE.md](DEMO_GUIDE.md) | [DEMO_SCRIPT_3MIN.md](DEMO_SCRIPT_3MIN.md) | [PHASE2_AUDIT.md](PHASE2_AUDIT.md) | [PHASE2_TRACKER.md](PHASE2_TRACKER.md) | [REQUIREMENT_TRACEABILITY_MATRIX.md](REQUIREMENT_TRACEABILITY_MATRIX.md) | [TEAM_CONTRIBUTIONS.md](TEAM_CONTRIBUTIONS.md)
 
 ### 4. Start the Application
 
@@ -172,7 +176,7 @@ See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for the complete 28-das
 ### Phase-2 Verification & Engineering Documentation
 - [FINAL_PHASE2_VERIFICATION.md](FINAL_PHASE2_VERIFICATION.md) — Official requirement traceability, observed pass/fail matrix & remaining blockers
 - [ONE_PAGE_ARCHITECTURE.md](ONE_PAGE_ARCHITECTURE.md) — System architecture Mermaid diagram & security guarantees
-- [TEST_RESULTS.md](TEST_RESULTS.md), [TEST_COVERAGE_REPORT.md](TEST_COVERAGE_REPORT.md) & [PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md) — Automated suites (`47/47` backend, `7/7` Vitest, Playwright multi-viewport E2E), `71.70%` backend line coverage & latency benchmarks
+- [TEST_RESULTS.md](TEST_RESULTS.md), [TEST_COVERAGE_REPORT.md](TEST_COVERAGE_REPORT.md) & [PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md) — Automated suites (`49/49` backend, `7/7` Vitest, Playwright multi-viewport E2E), `72.72%` backend line coverage & latency benchmarks
 - [FHIR_INTEGRATION.md](FHIR_INTEGRATION.md) — HL7 FHIR R4 resource mapping (`Patient`, `Encounter`, `Observation`, `MedicationRequest`, `DiagnosticReport`, `Practitioner`, `Organization`, `Consent`, `Provenance`), Patient Export/Doctor Import UI, Consent Request workflow & live `hapi.fhir.org/baseR4` `$validate` verification
 - [SECURITY_AUDIT.md](SECURITY_AUDIT.md) — RBAC isolation, Zod input validation (`validate.ts`), per-domain HTTP `429` rate limiters, CORS allowlist, redacted audit log CSV export & Firestore/Storage rules
 - [ACCESSIBILITY_REPORT.md](ACCESSIBILITY_REPORT.md) — Multilingual (`en-IN`/`hi-IN`/`te-IN`), `ClinicalVoiceBar` TTS controls, Simplified Rural Mode, `360px–768px` zero-overflow Playwright checks & Lighthouse `95–96 / 100` accessibility scores

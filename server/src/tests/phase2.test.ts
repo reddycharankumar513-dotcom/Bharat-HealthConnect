@@ -16,6 +16,10 @@ import interopRoutes from '../routes/interop.routes.js';
 import authRoutes from '../routes/auth.routes.js';
 import adminRoutes from '../routes/admin.routes.js';
 import hospitalRoutes from '../routes/hospital.routes.js';
+import supplierRoutes from '../routes/supplier.routes.js';
+import bedRoutes from '../routes/bed.routes.js';
+import notificationRoutes from '../routes/notification.routes.js';
+import { runModularSeed } from '../seeds/index.js';
 import v1Routes from '../routes/v1.routes.js';
 import aiRoutes from '../routes/ai.routes.js';
 import { orchestrateUserRequest } from '../ai/orchestrator.js';
@@ -27,6 +31,9 @@ function createTestServer() {
   app.use('/api/admin', adminRoutes);
   app.use('/api/hospital', hospitalRoutes);
   app.use('/api/hospitals', hospitalRoutes);
+  app.use('/api/supplier', supplierRoutes);
+  app.use('/api/beds', bedRoutes);
+  app.use('/api/notifications', notificationRoutes);
   app.use('/api/appointments', appointmentRoutes);
   app.use('/api/pharmacy', pharmacyRoutes);
   app.use('/api/lab', labRoutes);
@@ -1093,6 +1100,141 @@ test('Phase-2 Requirements R1, R2, R3, R4 Comprehensive Suite', async (t) => {
       await db.queueToken.deleteMany({ where: { tokenNumber: okBookJson.appointment.queueTokenNumber } }).catch(() => {});
       await db.appointment.delete({ where: { id: okBookJson.appointment.id } }).catch(() => {});
       await db.medicalCategory.delete({ where: { id: createdCatJson.category.id } }).catch(() => {});
+    });
+
+    await t.test('Workflows C, D, Notifications & Modular Idempotent Seeder Validation', async () => {
+      // 1. Run minimal modular seed cleanly twice to verify idempotency and 15/15 FK integrity
+      const seedRun1 = await runModularSeed('minimal');
+      assert.equal(seedRun1.validation.allPassed, true);
+      const seedRun2 = await runModularSeed('minimal');
+      assert.equal(seedRun2.validation.allPassed, true);
+      assert.equal(seedRun2.totals.created, 0, 'Repeat seed run must skip all existing docs without duplicates');
+
+      const pharmSession = await loginAs(baseUrl, 'pharmacy@bharathealth.in');
+      const supSession = await loginAs(baseUrl, 'supplier@bharathealth.in');
+      const hospAdminSession = await loginAs(baseUrl, 'hospital@aiims-hyd.in');
+      const patSession = await loginAs(baseUrl, 'patient@bharathealth.in');
+      const adminSession = await loginAs(baseUrl, 'admin@bharathealth.in');
+
+      // 2. Workflow C: Pharmacy PO -> Supplier Dispatch -> Shipment -> Pharmacy Goods Receipt (duplicate blocked 409)
+      const med = await db.medicine.findFirst();
+      const sup = await db.supplier.findFirst();
+      assert.ok(med && sup);
+      const poCreateRes = await fetch(`${baseUrl}/api/pharmacy/purchase-orders`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${pharmSession.token}` },
+        body: JSON.stringify({ medicineId: med.id, quantity: 25, supplierId: sup.id, notes: 'Workflow C E2E Test' }),
+      });
+      assert.equal(poCreateRes.status, 201);
+      const poJson: any = await poCreateRes.json();
+      const poId = poJson.order?.id;
+      assert.ok(poId);
+
+      const dispatchRes = await fetch(`${baseUrl}/api/supplier/orders/${poId}/dispatch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${supSession.token}` },
+        body: JSON.stringify({ carrierName: 'Bharat ColdChain Test' }),
+      });
+      assert.equal(dispatchRes.status, 201);
+      const dispatchJson: any = await dispatchRes.json();
+      assert.ok(dispatchJson.shipment?.shipmentNumber);
+
+      const receive1 = await fetch(`${baseUrl}/api/pharmacy/purchase-orders/${poId}/receive`, {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${pharmSession.token}` },
+      });
+      assert.equal(receive1.status, 200);
+
+      // Duplicate receipt attempt must be blocked cleanly with 409
+      const receiveDup = await fetch(`${baseUrl}/api/pharmacy/purchase-orders/${poId}/receive`, {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${pharmSession.token}` },
+      });
+      assert.equal(receiveDup.status, 409);
+
+      // 3. Workflow D: Request Admission -> Allocate Available Bed -> Prevent Double Bed Allocation -> Discharge
+      const freeBed = await db.bed.findFirst({ where: { status: 'AVAILABLE' } });
+      const patProf = await db.patientProfile.findFirst();
+      const docProf = await db.doctorProfile.findFirst();
+      assert.ok(freeBed && patProf && docProf);
+
+      const admReqRes = await fetch(`${baseUrl}/api/beds/admissions/request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hospAdminSession.token}` },
+        body: JSON.stringify({
+          patientId: patProf.id,
+          hospitalId: freeBed.hospitalId,
+          doctorId: docProf.id,
+          diagnosis: 'Workflow D Inpatient Integration Test',
+        }),
+      });
+      assert.equal(admReqRes.status, 201);
+      const admJson: any = await admReqRes.json();
+
+      const allocRes = await fetch(`${baseUrl}/api/beds/admissions/${admJson.admission.id}/allocate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hospAdminSession.token}` },
+        body: JSON.stringify({ bedId: freeBed.id, notes: 'Allocated in Workflow D test' }),
+      });
+      assert.equal(allocRes.status, 200);
+
+      // Second admission attempting to allocate the same occupied bed must fail cleanly (400)
+      const admReq2 = await fetch(`${baseUrl}/api/beds/admissions/request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hospAdminSession.token}` },
+        body: JSON.stringify({
+          patientId: patProf.id,
+          hospitalId: freeBed.hospitalId,
+          doctorId: docProf.id,
+          diagnosis: 'Double bed attempt',
+        }),
+      });
+      assert.equal(admReq2.status, 201);
+      const adm2Json: any = await admReq2.json();
+
+      const dupBedRes = await fetch(`${baseUrl}/api/beds/admissions/${adm2Json.admission.id}/allocate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hospAdminSession.token}` },
+        body: JSON.stringify({ bedId: freeBed.id }),
+      });
+      assert.equal(dupBedRes.status, 400);
+
+      // Discharge first patient -> releases bed to CLEANING_REQUIRED
+      const disRes = await fetch(`${baseUrl}/api/beds/discharges`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hospAdminSession.token}` },
+        body: JSON.stringify({
+          admissionId: admJson.admission.id,
+          finalDiagnosis: 'Recovered',
+          treatmentSummary: 'Completed Workflow D test stay cleanly',
+        }),
+      });
+      assert.equal(disRes.status, 200);
+
+      // Cleanup second test admission request
+      await db.admission.delete({ where: { id: adm2Json.admission.id } }).catch(() => {});
+
+      // 4. Multilingual Notifications API + Admin Cached Summary Stats
+      const notifRes = await fetch(`${baseUrl}/api/notifications?lang=te`, {
+        headers: { Authorization: `Bearer ${patSession.token}` },
+      });
+      assert.equal(notifRes.status, 200);
+      const notifJson: any = await notifRes.json();
+      assert.ok(Array.isArray(notifJson.notifications));
+
+      const statsRes = await fetch(`${baseUrl}/api/admin/stats`, {
+        headers: { Authorization: `Bearer ${adminSession.token}` },
+      });
+      assert.equal(statsRes.status, 200);
+      const statsJson: any = await statsRes.json();
+      assert.equal(statsJson.cachedSummaryUsed, true);
+
+      // Cleanup synthetic admission, bed status & PO
+      await db.bedAllocation.deleteMany({ where: { admissionId: admJson.admission.id } }).catch(() => {});
+      await db.admission.delete({ where: { id: admJson.admission.id } }).catch(() => {});
+      await db.bed.update({ where: { id: freeBed.id }, data: { status: 'AVAILABLE' } }).catch(() => {});
+      await db.shipmentRecord.deleteMany({ where: { purchaseOrderId: poId } }).catch(() => {});
+      await db.purchaseOrder.delete({ where: { id: poId } }).catch(() => {});
     });
   } finally {
     srv.close();

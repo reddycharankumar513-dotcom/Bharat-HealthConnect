@@ -387,7 +387,7 @@ router.put('/purchase-orders/:id/receive', authenticateToken, requireRole(['PHAR
     }
 
     if (po.status === 'RECEIVED') {
-      res.status(400).json({ success: false, message: 'Goods have already been received and stock updated.' });
+      res.status(409).json({ success: false, code: 'ALREADY_RECEIVED', message: 'Duplicate shipment receipt blocked: Goods have already been received and stock updated.' });
       return;
     }
 
@@ -437,7 +437,12 @@ router.put('/purchase-orders/:id/receive', authenticateToken, requireRole(['PHAR
         });
       }
 
-      // 4. Record in Transaction Ledger
+      // 4. Record in Transaction Ledger + mark Shipment Delivered
+      await tx.shipmentRecord.updateMany({
+        where: { purchaseOrderId: po.id },
+        data: { status: 'DELIVERED' },
+      });
+
       await tx.inventoryTransaction.create({
         data: {
           transactionRef: `TX-REC-${Date.now()}`,

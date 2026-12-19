@@ -3867,5 +3867,117 @@ export const FIRESTORE_SCHEMA_META: Record<string, FirestoreModelMeta> = {
         "isList": true
       }
     }
+  },
+  "doctorSchedule": {
+    "modelName": "DoctorSchedule",
+    "collection": "doctorSchedules",
+    "defaults": {
+      "isLeave": false,
+      "slotDurationMins": 30,
+      "isSyntheticDemo": true
+    },
+    "uniqueFields": [],
+    "compoundUniques": [
+      [
+        "doctorId",
+        "date"
+      ]
+    ],
+    "belongsTo": {
+      "doctor": {
+        "targetModel": "doctorProfile",
+        "fkField": "doctorId",
+        "targetKey": "id"
+      },
+      "hospital": {
+        "targetModel": "hospital",
+        "fkField": "hospitalId",
+        "targetKey": "id"
+      }
+    },
+    "hasMany": {}
+  },
+  "shipmentRecord": {
+    "modelName": "ShipmentRecord",
+    "collection": "shipments",
+    "defaults": {
+      "status": "DISPATCHED",
+      "isSyntheticDemo": true
+    },
+    "uniqueFields": [
+      "shipmentNumber"
+    ],
+    "compoundUniques": [],
+    "belongsTo": {
+      "purchaseOrder": {
+        "targetModel": "purchaseOrder",
+        "fkField": "purchaseOrderId",
+        "targetKey": "id"
+      },
+      "supplier": {
+        "targetModel": "supplier",
+        "fkField": "supplierId",
+        "targetKey": "id"
+      },
+      "pharmacy": {
+        "targetModel": "pharmacy",
+        "fkField": "pharmacyId",
+        "targetKey": "id"
+      }
+    },
+    "hasMany": {}
+  },
+  "fhirExchangeRecord": {
+    "modelName": "FhirExchangeRecord",
+    "collection": "fhirExchangeRecords",
+    "defaults": {
+      "direction": "EXPORT",
+      "status": "COMPLETED",
+      "isSyntheticDemo": true
+    },
+    "uniqueFields": [],
+    "compoundUniques": [],
+    "belongsTo": {
+      "patient": {
+        "targetModel": "patientProfile",
+        "fkField": "patientId",
+        "targetKey": "id"
+      }
+    },
+    "hasMany": {}
+  },
+  "userPreference": {
+    "modelName": "UserPreference",
+    "collection": "userPreferences",
+    "defaults": {
+      "preferredLanguage": "en",
+      "onboardingCompleted": false,
+      "ruralMode": false,
+      "voiceEnabled": true,
+      "isSyntheticDemo": true
+    },
+    "uniqueFields": [
+      "userId"
+    ],
+    "compoundUniques": [],
+    "belongsTo": {
+      "user": {
+        "targetModel": "user",
+        "fkField": "userId",
+        "targetKey": "id"
+      }
+    },
+    "hasMany": {}
+  },
+  "dashboardSummary": {
+    "modelName": "DashboardSummary",
+    "collection": "dashboardSummaries",
+    "defaults": {
+      "isSyntheticDemo": true
+    },
+    "uniqueFields": [],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
   }
 };

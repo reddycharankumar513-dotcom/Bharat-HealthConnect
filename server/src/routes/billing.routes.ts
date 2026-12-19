@@ -442,7 +442,7 @@ router.get('/:id/pdf', authenticateToken, async (req: AuthenticatedRequest, res:
             <div class="meta">Invoice: <strong>${invoice.invoiceNumber}</strong></div>
             <div class="meta">Date: ${new Date(invoice.createdAt).toLocaleDateString('en-IN')}</div>
             <div style="margin-top: 8px;">
-              <span class="badge ${invoice.status === 'PAID' ? 'paid' : 'pending'}">${invoice.status}</span>
+              <span class="badge ${(invoice.status === 'PAID' || invoice.status === 'PAID_SIMULATED') ? 'paid' : 'pending'}">${invoice.status}</span>
             </div>
           </div>
         </div>
@@ -456,7 +456,7 @@ router.get('/:id/pdf', authenticateToken, async (req: AuthenticatedRequest, res:
           </div>
           <div style="text-align: right;">
             <strong>Category:</strong> ${invoice.category}<br/>
-            <strong>Payment Mode:</strong> ${invoice.payments?.[0]?.paymentMethod || 'Razorpay Gateway'}<br/>
+            <strong>Settlement Mode:</strong> ${invoice.payments?.[0]?.paymentMethod || 'Offline / Counter Demonstration Settlement'}<br/>
             <strong>Reference ID:</strong> ${invoice.payments?.[0]?.paymentReference || 'N/A'}
           </div>
         </div>

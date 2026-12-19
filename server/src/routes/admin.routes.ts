@@ -15,6 +15,7 @@ import { getSearchTelemetrySanitized, testSearchConnection } from '../ai/medical
 import { getMapsTelemetrySanitized, testMapsConnection } from '../services/mapsService.js';
 import { getFirebaseDiagnostics, getFirestoreDb } from '../services/firebaseAdmin.js';
 import { backfillMissingReferenceNumbers } from '../services/uniqueIdService.js';
+import { getSeedStatusSummary, runModularSeed } from '../seeds/index.js';
 
 const router = Router();
 
@@ -314,6 +315,39 @@ router.get('/audit-logs', authenticateToken, requireRole(['CENTRAL_ADMIN']), asy
 // GET /api/admin/stats - Macro Telemetry Metrics & Suspicious Activity
 router.get('/stats', authenticateToken, requireRole(['CENTRAL_ADMIN']), async (_req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
+    const cachedSummaryDoc = await db.dashboardSummary.findUnique({ where: { id: 'summary-central-admin' } });
+    if (cachedSummaryDoc?.summaryJson && cachedSummaryDoc.updatedAt) {
+      const ageMs = Date.now() - new Date(cachedSummaryDoc.updatedAt).getTime();
+      if (ageMs < 5 * 60 * 1000) {
+        const c = JSON.parse(cachedSummaryDoc.summaryJson);
+        const [pendingVerifications, failedLogins, signatureFailures] = await Promise.all([
+          db.user.count({ where: { status: 'PENDING_VERIFICATION' } }),
+          db.auditLog.count({ where: { action: 'LOGIN_FAILED' } }),
+          db.paymentAuditLog.count({ where: { action: 'SIGNATURE_VERIFICATION_FAILED' } }),
+        ]);
+        res.json({
+          success: true,
+          cachedSummaryUsed: true,
+          summaryCounts: c,
+          stats: {
+            totalPatients: c.patients ?? 0,
+            totalDoctors: c.doctors ?? 0,
+            totalHospitals: c.hospitals ?? 0,
+            totalPharmacies: c.pharmacies ?? 0,
+            totalLabs: c.labs ?? 0,
+            totalSuppliers: c.suppliers ?? 0,
+            pendingVerifications,
+            totalOrders: c.purchaseOrders ?? 0,
+            totalAppointments: c.appointments ?? 0,
+            totalDiagnosticReports: c.diagnosticReports ?? 0,
+            suspiciousActivityCount: failedLogins + signatureFailures,
+            telemetryUptime: '99.98%'
+          }
+        });
+        return;
+      }
+    }
+
     const [
       totalPatients,
       totalDoctors,
@@ -689,6 +723,39 @@ router.post('/backfill-ids', authenticateToken, requireRole(['CENTRAL_ADMIN']), 
     res.json({ success: true, message: 'Unique BHC reference number backfill completed safely.', summary });
   } catch (error) {
     sendRouteError(res, error, 'Failed to backfill unique reference numbers.');
+  }
+});
+
+// POST /api/admin/seed & GET /api/admin/seed/status - Authorized idempotent seed controls
+router.get('/seed/status', authenticateToken, requireRole(['CENTRAL_ADMIN']), async (_req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const status = await getSeedStatusSummary();
+    res.json({ success: true, ...status });
+  } catch (error) {
+    sendRouteError(res, error, 'Failed to load seed status summary.');
+  }
+});
+
+router.post('/seed', authenticateToken, requireRole(['CENTRAL_ADMIN']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const profileRaw = String(req.body?.profile || 'minimal');
+    const profile = ['minimal', 'standard', 'extended'].includes(profileRaw)
+      ? (profileRaw as 'minimal' | 'standard' | 'extended')
+      : 'minimal';
+    const outcome = await runModularSeed(profile);
+    await db.auditLog.create({
+      data: {
+        userId: req.user!.id,
+        userRole: req.user!.role,
+        action: 'ADMIN_SEED_EXECUTED',
+        resource: 'DashboardSummary',
+        resourceId: 'summary-central-admin',
+        details: JSON.stringify({ profile, totals: outcome.totals, allPassed: outcome.validation.allPassed }),
+      },
+    });
+    res.json({ success: true, outcome });
+  } catch (error) {
+    sendRouteError(res, error, 'Failed to execute modular database seed.');
   }
 });
 

@@ -32,9 +32,14 @@ interface PurchaseOrderItem {
 }
 
 export const SupplierDashboard: React.FC = () => {
-  const { showToast, language } = useApp();
+  const { showToast, language, isAuthenticated } = useApp();
   const [orders, setOrders] = useState<PurchaseOrderItem[]>([]);
+  const [catalog, setCatalog] = useState<any[]>([]);
+  const [shipments, setShipments] = useState<any[]>([]);
+  const [analytics, setAnalytics] = useState<any>(null);
+  const [activeTab, setActiveTab] = useState<'orders' | 'catalog' | 'shipments'>('orders');
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedStatus, setSelectedStatus] = useState('All');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedPo, setSelectedPo] = useState<PurchaseOrderItem | null>(null);
@@ -42,39 +47,27 @@ export const SupplierDashboard: React.FC = () => {
   const SHIPMENT_STAGES = ['PENDING_APPROVAL', 'APPROVED', 'PACKED', 'DISPATCHED', 'IN_TRANSIT', 'RECEIVED'];
 
   const fetchSupplierOrders = async () => {
+    if (!isAuthenticated) return;
     setLoading(true);
+    setLoadError(null);
     try {
-      const res = await api.get('/supplier/orders');
-      if (res.success && res.orders) {
-        setOrders(res.orders);
+      const [ordRes, catRes, shipRes, anaRes]: any[] = await Promise.all([
+        api.get('/supplier/orders'),
+        api.get('/supplier/catalog'),
+        api.get('/supplier/shipments'),
+        api.get('/supplier/analytics'),
+      ]);
+      if (ordRes.success && Array.isArray(ordRes.orders)) {
+        setOrders(ordRes.orders);
       } else {
-        setOrders([
-          {
-            id: 'po-1',
-            poNumber: 'PO-99120-101',
-            quantity: 150,
-            unitPrice: 110.0,
-            totalAmount: 16500.0,
-            status: 'PENDING_APPROVAL',
-            estimatedDelivery: '2 Business Days',
-            createdAt: new Date().toISOString(),
-            pharmacy: { name: 'Sanjeevani MedPlus Pharmacy', city: 'Hyderabad', phone: '+91 40 2335 1122' },
-            medicine: { name: 'Telma 40mg Tablet', dosageForm: 'Tablet' },
-          },
-          {
-            id: 'po-2',
-            poNumber: 'PO-88190-202',
-            quantity: 200,
-            unitPrice: 85.0,
-            totalAmount: 17000.0,
-            status: 'DISPATCHED',
-            estimatedDelivery: 'Tomorrow by 02:00 PM',
-            createdAt: new Date(Date.now() - 86400000).toISOString(),
-            pharmacy: { name: 'Apollo 24x7 Jubilee Hills', city: 'Hyderabad', phone: '+91 40 2360 7788' },
-            medicine: { name: 'Augmentin 625 Duo Tablet', dosageForm: 'Tablet' },
-          },
-        ]);
+        setOrders([]);
+        setLoadError(ordRes.message || 'Unable to load purchase orders from database.');
       }
+      if (catRes.success && Array.isArray(catRes.products)) setCatalog(catRes.products);
+      if (shipRes.success && Array.isArray(shipRes.shipments)) setShipments(shipRes.shipments);
+      if (anaRes.success) setAnalytics(anaRes.analytics);
+    } catch {
+      setLoadError('Network error while connecting to supplier backend.');
     } finally {
       setLoading(false);
     }
@@ -82,20 +75,25 @@ export const SupplierDashboard: React.FC = () => {
 
   useEffect(() => {
     fetchSupplierOrders();
-  }, []);
+  }, [isAuthenticated]);
 
   const handleUpdateStatus = async (orderId: string, newStatus: string) => {
-    try {
-      const res = await api.put(`/supplier/orders/${orderId}/status`, { status: newStatus });
+    if (newStatus === 'DISPATCHED') {
+      const res: any = await api.post(`/supplier/orders/${orderId}/dispatch`, {});
       if (res.success) {
-        showToast(`PO marked as ${newStatus}`, 'success');
-        setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status: newStatus } : o)));
+        showToast(res.message || 'Shipment created and PO dispatched!', 'success');
+        fetchSupplierOrders();
       } else {
-        showToast(res.message || 'Status update failed', 'error');
+        showToast(res.message || 'Dispatch failed', 'error');
       }
-    } catch {
-      setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status: newStatus } : o)));
-      showToast(`PO status updated to ${newStatus}`, 'success');
+      return;
+    }
+    const res: any = await api.put(`/supplier/orders/${orderId}/status`, { status: newStatus });
+    if (res.success) {
+      showToast(`PO marked as ${newStatus}`, 'success');
+      fetchSupplierOrders();
+    } else {
+      showToast(res.message || 'Status update failed', 'error');
     }
   };
 
@@ -144,12 +142,18 @@ export const SupplierDashboard: React.FC = () => {
       </div>
 
       {/* Procurement Pipeline Summary Timeline */}
+      {loadError && (
+        <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-semibold">
+          {loadError}
+        </div>
+      )}
+
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-          { label: 'Total PO Queue', val: orders.length, sub: 'Active purchase orders' },
-          { label: 'Pending Approval', val: orders.filter((o) => o.status === 'PENDING_APPROVAL').length, sub: 'Awaiting supplier sign-off' },
-          { label: 'In Transit', val: orders.filter((o) => o.status === 'DISPATCHED').length, sub: 'Dispatched to pharmacy' },
-          { label: 'Order Volume Value', val: `₹${orders.reduce((acc, o) => acc + o.totalAmount, 0).toLocaleString('en-IN')}`, sub: 'Procurement ledger total' },
+          { label: 'Total PO Queue', val: analytics?.totalOrders ?? orders.length, sub: 'Firestore purchase orders' },
+          { label: 'Pending Approval', val: analytics?.pendingOrders ?? orders.filter((o) => o.status === 'PENDING_APPROVAL').length, sub: 'Awaiting supplier sign-off' },
+          { label: 'Shipments Tracked', val: analytics?.dispatchedShipments ?? shipments.length, sub: `${analytics?.deliveredShipments ?? 0} delivered to pharmacy` },
+          { label: 'Order Volume Value', val: `₹${(analytics?.totalRevenue ?? orders.reduce((acc, o) => acc + o.totalAmount, 0)).toLocaleString('en-IN')}`, sub: `${analytics?.catalogCount ?? catalog.length} catalog SKUs` },
         ].map((kpi) => (
           <div key={kpi.label} className="bg-white dark:bg-[#101C26] p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-subtle">
             <span className="text-[10px] uppercase font-bold text-[#475569] dark:text-slate-400">{kpi.label}</span>
@@ -159,8 +163,69 @@ export const SupplierDashboard: React.FC = () => {
         ))}
       </div>
 
+      <div className="flex flex-wrap gap-2">
+        {[
+          { id: 'orders', label: `Purchase Orders (${orders.length})` },
+          { id: 'catalog', label: `Wholesale Catalog (${catalog.length})` },
+          { id: 'shipments', label: `Shipments (${shipments.length})` },
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveTab(tab.id as any)}
+            className={`px-4 py-2 rounded-xl text-xs font-bold border transition-colors ${
+              activeTab === tab.id
+                ? 'bg-[#D97706] text-white border-[#D97706]'
+                : 'bg-white dark:bg-[#101C26] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {activeTab === 'catalog' && (
+        <div className="bg-white dark:bg-[#101C26] rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-subtle">
+          <h2 className="text-sm font-bold text-[#080F20] dark:text-white mb-3">Supplier Wholesale Medicine Catalog</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+            {catalog.map((item: any) => (
+              <div key={item.id} className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#080F20] border border-slate-200 dark:border-slate-700 space-y-1">
+                <div className="font-bold text-slate-900 dark:text-white">{item.productName || item.medicine?.name}</div>
+                <div className="text-[11px] text-slate-500">{item.supplier?.name || 'Verified Supplier'}</div>
+                <div className="flex justify-between pt-1 font-semibold">
+                  <span className="text-[#D97706]">₹{item.wholesalePrice} / unit</span>
+                  <span className="text-teal-700">{item.availableQuantity} units ready</span>
+                </div>
+              </div>
+            ))}
+            {catalog.length === 0 && <div className="text-slate-400">No supplier catalog items loaded.</div>}
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'shipments' && (
+        <div className="bg-white dark:bg-[#101C26] rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-subtle space-y-3 text-xs">
+          <h2 className="text-sm font-bold text-[#080F20] dark:text-white">Dispatched Shipments &amp; Tracking</h2>
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {shipments.map((sh: any) => (
+              <div key={sh.id} className="py-3 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="font-mono font-bold text-[#D97706]">{sh.shipmentNumber}</span>
+                  <span className="ml-2 font-bold text-slate-900 dark:text-white">{sh.purchaseOrder?.poNumber || sh.purchaseOrderId}</span>
+                  <div className="text-[11px] text-slate-500">{sh.carrierName} &bull; Tracking: {sh.trackingCode} &bull; Destination: {sh.pharmacy?.name || 'Pharmacy'}</div>
+                </div>
+                <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${sh.status === 'DELIVERED' ? 'bg-emerald-100 text-emerald-800' : 'bg-teal-100 text-teal-800'}`}>
+                  {sh.status}
+                </span>
+              </div>
+            ))}
+            {shipments.length === 0 && <div className="py-4 text-slate-400">No shipment records found.</div>}
+          </div>
+        </div>
+      )}
+
       {/* Professional Procurement Table + Order Details Drawer */}
-      <div className={`grid grid-cols-1 gap-6 items-start ${selectedPo ? 'lg:grid-cols-12' : ''}`}>
+      {activeTab === 'orders' && <div className={`grid grid-cols-1 gap-6 items-start ${selectedPo ? 'lg:grid-cols-12' : ''}`}>
         <div className={`${selectedPo ? 'lg:col-span-8' : ''} bg-white dark:bg-[#101C26] rounded-2xl border border-slate-200 dark:border-slate-800 shadow-subtle overflow-hidden`}>
           <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-sm font-bold text-[#080F20] dark:text-white flex items-center gap-2">
@@ -331,7 +396,7 @@ export const SupplierDashboard: React.FC = () => {
             </p>
           </aside>
         )}
-      </div>
+      </div>}
     </div>
   );
 };

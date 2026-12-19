@@ -18,6 +18,10 @@
     "test:emulator": "node scripts/emulator-demo.mjs test",
     "demo:emulator": "node scripts/emulator-demo.mjs demo",
     "seed": "npm --prefix server run seed",
+    "seed:all": "npm --prefix server run seed:all",
+    "seed:demo": "npm --prefix server run seed:demo",
+    "seed:validate": "npm --prefix server run seed:validate",
+    "seed:status": "npm --prefix server run seed:status",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview"

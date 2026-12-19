@@ -81,6 +81,7 @@ const STATIC_CATALOG_COLLECTIONS = new Set([
   'aiModelConfigurations',
   'aiKnowledgeSources',
   'featureFlags',
+  'dashboardSummaries',
 ]);
 const catalogTtlCache = new Map<string, { expiresAt: number; docs: Record<string, any>[] }>();
 
@@ -1497,6 +1498,151 @@ function buildClientProxy(txState?: TxOverlayState): FirestoreDbClient {
       },
     }
   ) as unknown as FirestoreDbClient;
+}
+
+export interface BatchSeedResult {
+  collection: string;
+  modelKey: string;
+  created: number;
+  updated: number;
+  skipped: number;
+  failed: number;
+  docs: Record<string, any>[];
+}
+
+export async function batchSeedCollection(
+  modelKey: string,
+  items: Record<string, any>[],
+  options: { updateMissingFields?: boolean; batchSize?: number } = {}
+): Promise<BatchSeedResult> {
+  const meta = FIRESTORE_SCHEMA_META[modelKey];
+  if (!meta) {
+    throw new Error(`Unknown model key for batchSeedCollection: ${modelKey}`);
+  }
+
+  assertVercelFirebaseConfigured();
+  const existingDocs = await loadAllCollectionDocs(meta);
+  const byId = new Map<string, Record<string, any>>();
+  const uniqueMaps = new Map<string, Map<string, Record<string, any>>>();
+  const compoundMaps = new Map<string, Map<string, Record<string, any>>>();
+
+  for (const uf of meta.uniqueFields) uniqueMaps.set(uf, new Map());
+  for (const cu of meta.compoundUniques) compoundMaps.set(cu.join('|'), new Map());
+
+  const indexExisting = (doc: Record<string, any>) => {
+    byId.set(doc.id, doc);
+    for (const uf of meta.uniqueFields) {
+      if (doc[uf] !== null && doc[uf] !== undefined && doc[uf] !== '') {
+        uniqueMaps.get(uf)!.set(String(doc[uf]), doc);
+      }
+    }
+    for (const cu of meta.compoundUniques) {
+      if (cu.every((f) => doc[f] !== null && doc[f] !== undefined && doc[f] !== '')) {
+        const key = cu.map((f) => String(doc[f])).join('\u0001');
+        compoundMaps.get(cu.join('|'))!.set(key, doc);
+      }
+    }
+  };
+
+  for (const doc of existingDocs) indexExisting(doc);
+
+  let created = 0;
+  let updated = 0;
+  let skipped = 0;
+  let failed = 0;
+  const resolvedDocs: Record<string, any>[] = [];
+  const toCommit: Record<string, any>[] = [];
+
+  for (const raw of items) {
+    try {
+      let existing: Record<string, any> | undefined = raw.id ? byId.get(raw.id) : undefined;
+      if (!existing) {
+        for (const uf of meta.uniqueFields) {
+          const val = raw[uf];
+          if (val !== null && val !== undefined && val !== '') {
+            existing = uniqueMaps.get(uf)!.get(String(val));
+            if (existing) break;
+          }
+        }
+      }
+      if (!existing) {
+        for (const cu of meta.compoundUniques) {
+          if (cu.every((f) => raw[f] !== null && raw[f] !== undefined && raw[f] !== '')) {
+            const key = cu.map((f) => String(raw[f])).join('\u0001');
+            existing = compoundMaps.get(cu.join('|'))!.get(key);
+            if (existing) break;
+          }
+        }
+      }
+
+      if (existing) {
+        if (options.updateMissingFields) {
+          let dirty = false;
+          const next = cloneRecord(existing);
+          for (const [k, v] of Object.entries(raw)) {
+            if (v !== undefined && (next[k] === undefined || next[k] === null || next[k] === '')) {
+              next[k] = v;
+              dirty = true;
+            }
+          }
+          if (dirty) {
+            next.updatedAt = new Date();
+            toCommit.push(next);
+            byId.set(next.id, next);
+            resolvedDocs.push(next);
+            updated++;
+            continue;
+          }
+        }
+        resolvedDocs.push(existing);
+        skipped++;
+        continue;
+      }
+
+      const newDoc = applyDefaults(meta, {
+        ...raw,
+        createdBy: raw.createdBy || 'SYSTEM_SEEDER',
+        isSyntheticDemo: raw.isSyntheticDemo ?? true,
+      });
+      toCommit.push(newDoc);
+      indexExisting(newDoc);
+      resolvedDocs.push(newDoc);
+      created++;
+    } catch {
+      failed++;
+    }
+  }
+
+  const chunkSize = Math.min(450, Math.max(50, options.batchSize || 400));
+  const fsDb = getFirestoreDb();
+  if (fsDb) {
+    for (let i = 0; i < toCommit.length; i += chunkSize) {
+      const chunk = toCommit.slice(i, i + chunkSize);
+      const batch = fsDb.batch();
+      for (const doc of chunk) {
+        const ref = fsDb.collection(meta.collection).doc(doc.id);
+        batch.set(ref, toFirestorePayload(doc));
+      }
+      await withFirestoreBackoff(() => batch.commit());
+      recordWrite(chunk.length);
+    }
+    invalidateCollectionCache(meta.collection);
+  } else {
+    const memCol = getMemoryCollection(meta.collection);
+    for (const doc of toCommit) {
+      memCol.set(doc.id, cloneRecord(toFirestorePayload(doc)));
+    }
+  }
+
+  return {
+    collection: meta.collection,
+    modelKey,
+    created,
+    updated,
+    skipped,
+    failed,
+    docs: resolvedDocs,
+  };
 }
 
 export const db: FirestoreDbClient = buildClientProxy();
