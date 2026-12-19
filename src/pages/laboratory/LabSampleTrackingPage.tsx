@@ -4,6 +4,7 @@ import { api } from '../../services/api';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { LabReportApprovalModal } from './LabReportApprovalModal';
 import { UploadReportModal } from '../../components/laboratory/UploadReportModal';
+import { PdfViewerModal } from '../../components/common/PdfViewerModal';
 import { DiagnosticBooking } from '../../types';
 import {
   Search,
@@ -12,6 +13,8 @@ import {
   Barcode,
   UploadCloud,
   RefreshCw,
+  Eye,
+  Download,
 } from 'lucide-react';
 
 const DB_STAGES = [
@@ -30,6 +33,28 @@ export const LabSampleTrackingPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [activeApproval, setActiveApproval] = useState<DiagnosticBooking | null>(null);
   const [uploadTarget, setUploadTarget] = useState<DiagnosticBooking | null>(null);
+  const [viewingPdfBooking, setViewingPdfBooking] = useState<any | null>(null);
+
+  const handleDownloadReport = async (booking: any) => {
+    const rep = booking.report;
+    if (!rep?.id) return;
+    const dlName = `${rep.reportNumber || booking.bookingRef || rep.id}.pdf`;
+    showToast(`Downloading report: ${dlName}`, 'info');
+    const res = await api.fetchBlob(`/v1/labs/reports/${rep.id}/pdf`);
+    if (!res.success || !res.blob) {
+      showToast(res.message || 'Failed to download diagnostic report PDF.', 'error');
+      return;
+    }
+    const url = URL.createObjectURL(res.blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = dlName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast(`Downloaded ${dlName}`, 'success');
+  };
 
   const loadBookings = async () => {
     if (!isAuthenticated) return;
@@ -60,8 +85,10 @@ export const LabSampleTrackingPage: React.FC = () => {
           scheduledDate: b.scheduledDate,
           scheduledTime: b.scheduledTime,
           status: b.status,
+          sampleId: b.sampleId || null,
           sampleBarcode: b.sampleBarcode,
           technicianName: b.technicianName,
+          report: b.report || null,
           priceINR: b.test?.priceINR || 0,
           isDemo: false,
         }))
@@ -71,7 +98,8 @@ export const LabSampleTrackingPage: React.FC = () => {
     (b) =>
       b.testName.toLowerCase().includes(searchTerm.toLowerCase()) ||
       b.patientName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      b.bookingRef.toLowerCase().includes(searchTerm.toLowerCase())
+      b.bookingRef.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      String(b.report?.reportNumber || '').toLowerCase().includes(searchTerm.toLowerCase())
   );
 
   const getStageIndex = (status: string) => {
@@ -216,6 +244,27 @@ export const LabSampleTrackingPage: React.FC = () => {
                     <span>Upload Verified Report</span>
                   </button>
 
+                  {booking.report?.id && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setViewingPdfBooking(booking)}
+                        className="px-3.5 py-2 bg-teal-700 hover:bg-teal-800 text-white font-bold rounded-xl text-xs flex items-center gap-1.5"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>View Report</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadReport(booking)}
+                        className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs flex items-center gap-1.5"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Download Report</span>
+                      </button>
+                    </>
+                  )}
+
                   {booking.status === 'AVAILABLE_TO_PATIENT' && (
                     <span className="text-emerald-700 font-bold text-xs bg-emerald-50 px-3 py-1.5 rounded-xl border border-emerald-200 flex items-center gap-1">
                       <CheckCircle2 className="w-4 h-4 text-emerald-600" />
@@ -241,6 +290,18 @@ export const LabSampleTrackingPage: React.FC = () => {
         onClose={() => setActiveApproval(null)}
         booking={activeApproval}
       />
+
+      {viewingPdfBooking?.report && (
+        <PdfViewerModal
+          isOpen={!!viewingPdfBooking}
+          onClose={() => setViewingPdfBooking(null)}
+          title={`${viewingPdfBooking.testName} (${viewingPdfBooking.report.reportNumber || viewingPdfBooking.bookingRef})`}
+          referenceNumber={viewingPdfBooking.report.reportNumber || viewingPdfBooking.bookingRef}
+          pdfEndpoint={`/v1/labs/reports/${viewingPdfBooking.report.id}/pdf`}
+          fileName={`${viewingPdfBooking.report.reportNumber || viewingPdfBooking.bookingRef}.pdf`}
+          verificationToken={viewingPdfBooking.report.verificationToken || viewingPdfBooking.report.reportNumber}
+        />
+      )}
     </div>
   );
 };

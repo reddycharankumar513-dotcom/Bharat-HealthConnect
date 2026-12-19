@@ -420,6 +420,27 @@ test('Phase-2 Requirements R1, R2, R3, R4 Comprehensive Suite', async (t) => {
       const origDlBuf = Buffer.from(await origDlRes.arrayBuffer());
       assert.equal(origDlBuf.toString('latin1'), origPdfBytes.toString('latin1'));
 
+      // Lab Technician (LAB_STAFF) can list bookings with reports, view & download report PDF
+      const techAuth = await loginAs(baseUrl, 'tech@bharathealth.in');
+      const techBookingsRes = await fetch(`${baseUrl}/api/lab/bookings`, {
+        headers: { Authorization: `Bearer ${techAuth.token}` },
+      });
+      assert.equal(techBookingsRes.status, 200);
+      const techBookingsJson: any = await techBookingsRes.json();
+      assert.ok(techBookingsJson.bookings.some((b: any) => b.report?.id === labReport.id));
+
+      const techViewRes = await fetch(`${baseUrl}/api/v1/labs/reports/${labReport.id}`, {
+        headers: { Authorization: `Bearer ${techAuth.token}` },
+      });
+      assert.equal(techViewRes.status, 200);
+
+      const techPdfRes = await fetch(`${baseUrl}/api/v1/labs/reports/${labReport.id}/pdf`, {
+        headers: { Authorization: `Bearer ${techAuth.token}` },
+      });
+      assert.equal(techPdfRes.status, 200);
+      const techPdfBuf = Buffer.from(await techPdfRes.arrayBuffer());
+      assert.equal(techPdfBuf.toString('latin1', 0, 5), '%PDF-');
+
       // 6. FHIR R4 Bundle includes BHC-* identifiers + Backfill endpoint requires CENTRAL_ADMIN
       const fhirRes = await fetch(`${baseUrl}/api/v1/fhir/patient/${patProfile.id}`, {
         headers: { Authorization: `Bearer ${patientAuth.token}` },

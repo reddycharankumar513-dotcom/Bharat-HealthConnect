@@ -176,6 +176,38 @@ async function main() {
     const aiBody = await page.textContent('body');
     assert.ok(aiBody && aiBody.includes('Question 1 of 30') && aiBody.includes('Export PDF'));
 
+    // 6b. Verify Lab Technician /samples & /technician View & Download Report actions + 360px layout
+    await page.evaluate(() => localStorage.clear());
+    await page.goto(`${baseUrl}/login`, { waitUntil: 'networkidle' });
+    await page.fill('input[type="text"], input[type="email"]', 'tech@bharathealth.in');
+    await page.fill('input[type="password"]', 'Demo@1234');
+    await page.click('button[type="submit"]');
+    await page.waitForURL('**/laboratory/samples', { timeout: 15000 });
+    await page.waitForSelector('text=View Report', { timeout: 10000 });
+    const samplesBody = await page.textContent('body');
+    assert.ok(samplesBody && samplesBody.includes('View Report') && samplesBody.includes('Download Report'));
+    const samplesMetrics = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    assert.ok(
+      samplesMetrics.scrollWidth <= samplesMetrics.innerWidth,
+      `360px horizontal overflow on /laboratory/samples: ${samplesMetrics.scrollWidth} > ${samplesMetrics.innerWidth}`
+    );
+
+    await page.goto(`${baseUrl}/laboratory/technician`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('text=View Report', { timeout: 10000 });
+    const techBody = await page.textContent('body');
+    assert.ok(techBody && techBody.includes('View Report') && techBody.includes('Download Report'));
+    const techMetrics = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    assert.ok(
+      techMetrics.scrollWidth <= techMetrics.innerWidth,
+      `360px horizontal overflow on /laboratory/technician: ${techMetrics.scrollWidth} > ${techMetrics.innerWidth}`
+    );
+
     // 7. Verify R1/R3/R4 security & FHIR HTTP E2E guarantees against isolated server
     const patLogin = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
