@@ -125,6 +125,22 @@ import { AshaWorkerWorkspace } from './pages/government/AshaWorkerWorkspace';
 import { GovGrievancesAndFeedbackPage } from './pages/government/GovGrievancesAndFeedbackPage';
 import { GovMonitoringAndIntegrationsPage } from './pages/government/GovMonitoringAndIntegrationsPage';
 
+const MaternalChildHealthPage = lazy(() =>
+  import('./pages/advanced/MaternalChildHealthPage').then((m) => ({ default: m.MaternalChildHealthPage }))
+);
+const MobileMedicalUnitPage = lazy(() =>
+  import('./pages/advanced/MobileMedicalUnitPage').then((m) => ({ default: m.MobileMedicalUnitPage }))
+);
+const SpecialistConsultationPage = lazy(() =>
+  import('./pages/advanced/SpecialistConsultationPage').then((m) => ({ default: m.SpecialistConsultationPage }))
+);
+const HealthcareAccessibilityPage = lazy(() =>
+  import('./pages/advanced/HealthcareAccessibilityPage').then((m) => ({ default: m.HealthcareAccessibilityPage }))
+);
+const PublicHealthSurveillancePage = lazy(() =>
+  import('./pages/advanced/PublicHealthSurveillancePage').then((m) => ({ default: m.PublicHealthSurveillancePage }))
+);
+
 export const App: React.FC = () => {
   return (
     <AppProvider>
@@ -308,6 +324,13 @@ export const App: React.FC = () => {
             />
             <Route path="/gov/grievances" element={<GovGrievancesAndFeedbackPage />} />
             <Route path="/gov/monitoring" element={<GovMonitoringAndIntegrationsPage />} />
+
+            {/* Advanced Rural Healthcare & Public Health Intelligence Modules */}
+            <Route path="/maternal-child-health" element={<MaternalChildHealthPage />} />
+            <Route path="/mobile-medical-units" element={<MobileMedicalUnitPage />} />
+            <Route path="/specialist-consultation" element={<SpecialistConsultationPage />} />
+            <Route path="/healthcare-accessibility" element={<HealthcareAccessibilityPage />} />
+            <Route path="/public-health-surveillance" element={<PublicHealthSurveillancePage />} />
 
             {/* Shared Utility */}
             <Route path="/assistant" element={<MultiAgentAssistantPage />} />

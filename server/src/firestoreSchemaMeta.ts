@@ -4438,5 +4438,352 @@ export const FIRESTORE_SCHEMA_META: Record<string, FirestoreModelMeta> = {
     "compoundUniques": [],
     "belongsTo": {},
     "hasMany": {}
+  },
+  // MODULE 1: Maternal & Child Healthcare
+  "maternalProfile": {
+    "modelName": "MaternalProfile",
+    "collection": "maternalProfiles",
+    "defaults": { "status": "ACTIVE", "riskStatus": "ROUTINE", "isSyntheticDemo": true },
+    "uniqueFields": ["maternalCode"],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  "pregnancyRecord": {
+    "modelName": "PregnancyRecord",
+    "collection": "pregnancyRecords",
+    "defaults": { "status": "ONGOING", "clinicianRiskLevel": "LOW", "isSyntheticDemo": true },
+    "uniqueFields": [],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  "antenatalVisit": {
+    "modelName": "AntenatalVisit",
+    "collection": "antenatalVisits",
+    "defaults": { "status": "COMPLETED", "isSyntheticDemo": true },
+    "uniqueFields": [],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  "maternalFollowUp": {
+    "modelName": "MaternalFollowUp",
+    "collection": "maternalFollowUps",
+    "defaults": { "status": "SCHEDULED", "isSyntheticDemo": true },
+    "uniqueFields": [],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  "deliveryRecord": {
+    "modelName": "DeliveryRecord",
+    "collection": "deliveryRecords",
+    "defaults": { "status": "RECORDED", "isSyntheticDemo": true },
+    "uniqueFields": [],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  "postnatalVisit": {
+    "modelName": "PostnatalVisit",
+    "collection": "postnatalVisits",
+    "defaults": { "status": "SCHEDULED", "isSyntheticDemo": true },
+    "uniqueFields": [],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  "childProfile": {
+    "modelName": "ChildProfile",
+    "collection": "childProfiles",
+    "defaults": { "status": "ACTIVE", "isSyntheticDemo": true },
+    "uniqueFields": ["childCode"],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  "childGrowthRecord": {
+    "modelName": "ChildGrowthRecord",
+    "collection": "childGrowthRecords",
+    "defaults": { "status": "RECORDED", "isSyntheticDemo": true },
+    "uniqueFields": [],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  "immunizationRecord": {
+    "modelName": "ImmunizationRecord",
+    "collection": "immunizationRecords",
+    "defaults": { "status": "SCHEDULED", "isSyntheticDemo": true },
+    "uniqueFields": [],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  // MODULE 2: Mobile Medical Unit Management
+  "mobileMedicalUnit": {
+    "modelName": "MobileMedicalUnit",
+    "collection": "mobileMedicalUnits",
+    "defaults": { "operationalStatus": "AVAILABLE", "maintenanceStatus": "OK", "isSyntheticDemo": true },
+    "uniqueFields": ["unitCode"],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  "mobileMedicalTeam": {
+    "modelName": "MobileMedicalTeam",
+    "collection": "mobileMedicalTeams",
+    "defaults": { "status": "ON_DUTY", "isSyntheticDemo": true },
+    "uniqueFields": [],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  "medicalCamp": {
+    "modelName": "MedicalCamp",
+    "collection": "medicalCamps",
+    "defaults": { "status": "SCHEDULED", "isSyntheticDemo": true },
+    "uniqueFields": ["campCode"],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  "mobileClinicSchedule": {
+    "modelName": "MobileClinicSchedule",
+    "collection": "mobileClinicSchedules",
+    "defaults": { "status": "SCHEDULED", "isSyntheticDemo": true },
+    "uniqueFields": [],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  "mobileClinicRoute": {
+    "modelName": "MobileClinicRoute",
+    "collection": "mobileClinicRoutes",
+    "defaults": { "status": "PLANNED", "etaType": "ESTIMATED", "isSyntheticDemo": true },
+    "uniqueFields": [],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  "mobileClinicVisit": {
+    "modelName": "MobileClinicVisit",
+    "collection": "mobileClinicVisits",
+    "defaults": { "status": "COMPLETED", "syncStatus": "SYNCED", "isSyntheticDemo": true },
+    "uniqueFields": [],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  "mobileClinicInventory": {
+    "modelName": "MobileClinicInventory",
+    "collection": "mobileClinicInventory",
+    "defaults": { "status": "AVAILABLE", "isSyntheticDemo": true },
+    "uniqueFields": [],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  "mobileClinicMaintenance": {
+    "modelName": "MobileClinicMaintenance",
+    "collection": "mobileClinicMaintenance",
+    "defaults": { "status": "OK", "isSyntheticDemo": true },
+    "uniqueFields": [],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  // MODULE 3: Remote Specialist Consultation
+  "specialistProfile": {
+    "modelName": "SpecialistProfile",
+    "collection": "specialistProfiles",
+    "defaults": { "verificationStatus": "VERIFIED_SYNTHETIC_DEMO", "acceptingReferrals": true, "isSyntheticDemo": true },
+    "uniqueFields": ["doctorCode"],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  "specialistAvailability": {
+    "modelName": "SpecialistAvailability",
+    "collection": "specialistAvailability",
+    "defaults": { "isAvailable": true, "isSyntheticDemo": true },
+    "uniqueFields": [],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  "specialistReferral": {
+    "modelName": "SpecialistReferral",
+    "collection": "specialistReferrals",
+    "defaults": { "status": "CREATED", "urgency": "ROUTINE", "isSyntheticDemo": true },
+    "uniqueFields": ["referralCode"],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  "remoteConsultation": {
+    "modelName": "RemoteConsultation",
+    "collection": "remoteConsultations",
+    "defaults": { "status": "SCHEDULED", "channelMode": "LOW_BANDWIDTH_AUDIO", "isSyntheticDemo": true },
+    "uniqueFields": [],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  "consultationSession": {
+    "modelName": "ConsultationSession",
+    "collection": "consultationSessions",
+    "defaults": { "status": "WAITING_ROOM", "isSyntheticDemo": true },
+    "uniqueFields": [],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  "specialistFollowUp": {
+    "modelName": "SpecialistFollowUp",
+    "collection": "specialistFollowUps",
+    "defaults": { "status": "PENDING", "isSyntheticDemo": true },
+    "uniqueFields": [],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  // MODULE 4: Healthcare Accessibility Intelligence
+  "geographicalRegion": {
+    "modelName": "GeographicalRegion",
+    "collection": "geographicalRegions",
+    "defaults": { "verificationStatus": "SYNTHETIC_PILOT_DATASET", "isSyntheticDemo": true },
+    "uniqueFields": ["regionCode"],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  "populationDataset": {
+    "modelName": "PopulationDataset",
+    "collection": "populationDatasets",
+    "defaults": { "isSyntheticDemo": true },
+    "uniqueFields": [],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  "healthcareCoverage": {
+    "modelName": "HealthcareCoverage",
+    "collection": "healthcareCoverage",
+    "defaults": { "isSyntheticDemo": true },
+    "uniqueFields": [],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  "facilityCatchment": {
+    "modelName": "FacilityCatchment",
+    "collection": "facilityCatchments",
+    "defaults": { "isSyntheticDemo": true },
+    "uniqueFields": [],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  "accessibilityMetric": {
+    "modelName": "AccessibilityMetric",
+    "collection": "accessibilityMetrics",
+    "defaults": { "isComplete": true, "isSyntheticDemo": true },
+    "uniqueFields": [],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  "underservedRegion": {
+    "modelName": "UnderservedRegion",
+    "collection": "underservedRegions",
+    "defaults": { "priorityLevel": "HIGH", "isSyntheticDemo": true },
+    "uniqueFields": [],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  "resourceAllocationRecommendation": {
+    "modelName": "ResourceAllocationRecommendation",
+    "collection": "resourceAllocationRecommendations",
+    "defaults": { "reviewStatus": "PENDING_GOVT_REVIEW", "isSyntheticDemo": true },
+    "uniqueFields": [],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  "infrastructurePlanningReport": {
+    "modelName": "InfrastructurePlanningReport",
+    "collection": "infrastructurePlanningReports",
+    "defaults": { "status": "DRAFT", "isSyntheticDemo": true },
+    "uniqueFields": [],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  // MODULE 5: Public Health Surveillance & Early Warning
+  "publicHealthEvent": {
+    "modelName": "PublicHealthEvent",
+    "collection": "publicHealthEvents",
+    "defaults": { "caseClassification": "SUSPECTED", "verificationStatus": "UNVERIFIED", "investigationStatus": "NONE", "isSyntheticDemo": true },
+    "uniqueFields": ["eventCode"],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  "surveillanceReport": {
+    "modelName": "SurveillanceReport",
+    "collection": "surveillanceReports",
+    "defaults": { "status": "SUBMITTED", "isSyntheticDemo": true },
+    "uniqueFields": [],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  "healthTrendAggregate": {
+    "modelName": "HealthTrendAggregate",
+    "collection": "healthTrendAggregates",
+    "defaults": { "isSyntheticDemo": true },
+    "uniqueFields": [],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  "surveillanceBaseline": {
+    "modelName": "SurveillanceBaseline",
+    "collection": "surveillanceBaselines",
+    "defaults": { "isSyntheticDemo": true },
+    "uniqueFields": [],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  "publicHealthInvestigation": {
+    "modelName": "PublicHealthInvestigation",
+    "collection": "publicHealthInvestigations",
+    "defaults": { "status": "INVESTIGATION_IN_PROGRESS", "isSyntheticDemo": true },
+    "uniqueFields": [],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  "publicHealthResponseAction": {
+    "modelName": "PublicHealthResponseAction",
+    "collection": "publicHealthResponseActions",
+    "defaults": { "status": "APPROVED", "isSyntheticDemo": true },
+    "uniqueFields": [],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
+  },
+  "publicHealthReport": {
+    "modelName": "PublicHealthReport",
+    "collection": "publicHealthReports",
+    "defaults": { "status": "GENERATED", "isSyntheticDemo": true },
+    "uniqueFields": [],
+    "compoundUniques": [],
+    "belongsTo": {},
+    "hasMany": {}
   }
 };

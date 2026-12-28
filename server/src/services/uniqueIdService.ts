@@ -9,7 +9,14 @@ export type UniqueEntityType =
   | 'LAB_REQUEST'
   | 'SAMPLE'
   | 'DIAGNOSTIC_REPORT'
-  | 'DISPENSING';
+  | 'DISPENSING'
+  | 'MATERNAL'
+  | 'CHILD'
+  | 'MOBILE_UNIT'
+  | 'MEDICAL_CAMP'
+  | 'SPECIALIST_REFERRAL'
+  | 'PUBLIC_HEALTH_EVENT'
+  | 'SURVEILLANCE_SIGNAL';
 
 const PREFIX_MAP: Record<UniqueEntityType, string> = {
   PATIENT: 'BHC-PAT',
@@ -20,6 +27,13 @@ const PREFIX_MAP: Record<UniqueEntityType, string> = {
   SAMPLE: 'BHC-SMP',
   DIAGNOSTIC_REPORT: 'BHC-LAB',
   DISPENSING: 'BHC-DSP',
+  MATERNAL: 'BHC-MCH',
+  CHILD: 'BHC-CHD',
+  MOBILE_UNIT: 'BHC-MMU',
+  MEDICAL_CAMP: 'BHC-CMP',
+  SPECIALIST_REFERRAL: 'BHC-SPL',
+  PUBLIC_HEALTH_EVENT: 'BHC-PHE',
+  SURVEILLANCE_SIGNAL: 'BHC-SIG',
 };
 
 function formatDateKey(date: Date = new Date()): string {

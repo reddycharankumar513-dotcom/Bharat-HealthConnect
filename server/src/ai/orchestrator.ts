@@ -122,6 +122,11 @@ export async function orchestrateUserRequest(req: OrchestratorRequest, onProgres
   const isHospitalOpsIntent = /bed|icu|queue|ward|admission|discharge|bottleneck|operation theatre|hospital ops/i.test(lower);
   const isInsuranceIntent = /insurance|claim|pm-jay|ayushman|coverage|policy|pre-auth/i.test(lower);
   const isReminderIntent = /remind|follow-up|followup|vaccin|immunization|medication alert/i.test(lower);
+  const isMaternalChildIntent = /maternal|pregnan|antenatal|anc|postnatal|pnc|newborn|child growth|immuniz|asha|anm/i.test(lower);
+  const isMmuIntent = /mobile medical|mobile clinic|mmu|village camp|medical camp/i.test(lower);
+  const isSpecialistReferralIntent = /specialist referral|teleconsult|remote consult|esanjeevani|chc referral/i.test(lower);
+  const isAccessibilityGisIntent = /accessibility index|underserved village|catchment|travel time|gis|healthcare gap/i.test(lower);
+  const isSurveillanceIntent = /surveillance|ewma|cusum|outbreak|dengue signal|febrile|idsp|ihip|epidemic/i.test(lower);
   const isSymptomOrDoctorIntent = /symptom|fever|dengue|hypertension|blood pressure|diabetes|anemia|cough|pain|headache|dizzy|doctor|specialist|cardiolog|dermatolog|antibiotic|syndrome/i.test(lower);
 
   const steps: AgentStepDefinition[] = [];
@@ -574,6 +579,96 @@ export async function orchestrateUserRequest(req: OrchestratorRequest, onProgres
               summary: 'Add a follow-up & medication adherence notification to your Bharat HealthConnect alerts.',
               payload: { title: 'Follow-Up Care Reminder', message: `Reminder created from request: ${msgText.slice(0, 80)}`, category: 'appointment' },
             },
+          };
+        },
+      });
+    }
+
+    if (isMaternalChildIntent) {
+      intentLabel = 'MATERNAL_AND_CHILD_CARE_COORDINATION';
+      steps.push({
+        agentId: 'AGENT_MATERNAL_CARE_COORDINATION',
+        stepName: 'MATERNAL_CHILD_OPERATIONS_CHECK',
+        run: async () => {
+          const [mCount, cCount] = await Promise.all([db.maternalProfile.count(), db.childProfile.count()]);
+          return {
+            dataSource: 'LIVE_PLATFORM_DATA',
+            summary: `Maternal & Child Module Active: ${mCount} maternal profile(s) and ${cCount} child profile(s) coordinated across PHC/ASHA/ANM care teams. High-risk tagging and delivery/growth decisions require clinician sign-off.`,
+            structuredOutput: { maternalProfiles: mCount, childProfiles: cCount, clinicianReviewRequired: true },
+          };
+        },
+      });
+    }
+
+    if (isMmuIntent) {
+      intentLabel = 'MOBILE_MEDICAL_UNIT_COORDINATION';
+      steps.push({
+        agentId: 'AGENT_MMU_SCHEDULING',
+        stepName: 'MMU_FLEET_AND_CAMPS_CHECK',
+        run: async () => {
+          const [units, camps] = await Promise.all([db.mobileMedicalUnit.count(), db.medicalCamp.count()]);
+          return {
+            dataSource: 'LIVE_PLATFORM_DATA',
+            summary: `Mobile Medical Units: ${units} registered outreach unit(s) and ${camps} village medical camp(s) tracked. Camp dispatch requires administrator approval.`,
+            structuredOutput: { unitsCount: units, campsCount: camps, approvalRequired: true },
+          };
+        },
+      });
+    }
+
+    if (isSpecialistReferralIntent) {
+      intentLabel = 'SPECIALIST_REFERRAL_COORDINATION';
+      steps.push({
+        agentId: 'AGENT_SPECIALIST_REFERRAL',
+        stepName: 'SPECIALIST_REFERRAL_READINESS',
+        run: async () => {
+          const [specialists, pendingRefs] = await Promise.all([
+            db.specialistProfile.count(),
+            db.specialistReferral.count(),
+          ]);
+          return {
+            dataSource: 'LIVE_PLATFORM_DATA',
+            summary: `Remote Specialist Desk: ${specialists} verified specialist(s) across 15 configurable departments, ${pendingRefs} referral(s) tracked with mandatory patient consent before sharing.`,
+            structuredOutput: { specialistsCount: specialists, referralsCount: pendingRefs, requiresClinicianApproval: true },
+          };
+        },
+      });
+    }
+
+    if (isAccessibilityGisIntent) {
+      intentLabel = 'HEALTHCARE_ACCESSIBILITY_INTELLIGENCE';
+      steps.push({
+        agentId: 'AGENT_ACCESSIBILITY_ANALYSIS',
+        stepName: 'GIS_ACCESSIBILITY_SUMMARY',
+        run: async () => {
+          const [villages, recs] = await Promise.all([
+            db.villageRecord.count(),
+            db.resourceAllocationRecommendation.count(),
+          ]);
+          return {
+            dataSource: 'LIVE_PLATFORM_DATA',
+            summary: `Healthcare Accessibility GIS: Tracking ${villages} village settlement(s) and ${recs} resource-allocation proposal(s) pending public health review.`,
+            structuredOutput: { villagesTracked: villages, pendingProposals: recs, requiresGovtReview: true },
+          };
+        },
+      });
+    }
+
+    if (isSurveillanceIntent) {
+      intentLabel = 'PUBLIC_HEALTH_SURVEILLANCE';
+      steps.push({
+        agentId: 'AGENT_PUBLIC_HEALTH_SURVEILLANCE',
+        stepName: 'EWMA_CUSUM_SURVEILLANCE_CHECK',
+        run: async () => {
+          const [events, signals] = await Promise.all([
+            db.publicHealthEvent.count(),
+            db.publicHealthSignal.findMany({ take: 25 }),
+          ]);
+          const pendingSignals = signals.filter((s: any) => !s.outbreakConfirmedByAuthority).length;
+          return {
+            dataSource: 'LIVE_PLATFORM_DATA',
+            summary: `Public Health Surveillance: ${events} de-identified event row(s) analyzed; ${pendingSignals} statistical signal(s) awaiting Public Health Officer review (signals never auto-declare outbreaks).`,
+            structuredOutput: { eventsCount: events, pendingReviewSignals: pendingSignals, outbreakAutoDeclared: false },
           };
         },
       });

@@ -1,0 +1,5 @@
+# Bharat HealthConnect — GIS Architecture (`GIS_ARCHITECTURE.md`)
+
+- **Authoritative Operational Store:** Firebase Firestore remains the single primary database (`geographicalRegions`, `populationDatasets`, `healthcareFacilities`, `facilityCatchments`, `accessibilityMetrics`, `underservedRegions`). Geohash (`encodeGeohash`, 7-char Base32 in [`ruralPhcEngine.ts`](file:///d:/Projects/health%20care/server/src/services/ruralPhcEngine.ts)) enables spatial indexing without maintaining a separate production PostGIS instance.
+- **Offline / Batch Python GIS Worker:** [`server/scripts/spatial_clustering.py`](file:///d:/Projects/health%20care/server/scripts/spatial_clustering.py) computes village-to-facility clusters asynchronously outside Vercel serverless request lifecycles.
+- **GeoJSON & Visual Layers:** [`HealthcareAccessibilityPage.tsx`](file:///d:/Projects/health%20care/src/pages/advanced/HealthcareAccessibilityPage.tsx) and `GET /api/v1/accessibility/coverage` emit normalized `GeoJSON` `FeatureCollection` overlays for PHC/CHC catchments, mobile unit outreach coverage, and underserved settlements while never plotting individual patient residences.

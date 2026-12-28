@@ -1,0 +1,7 @@
+# Bharat HealthConnect — Clinical Safety Report (`CLINICAL_SAFETY_REPORT.md`)
+
+- **No Autonomous Diagnosis or High-Risk Tagging:** Maternal BP/Hb abnormalities and child growth reference screens (`evaluateGrowthReferenceStandard`) only surface clinician review alerts (`clinicianReviewRequired: true`); `clinicianRiskLevel: 'HIGH'` can only be persisted by authorized doctors/PHC Medical Officers.
+- **No Autonomous Prescribing:** AI specialist coordination (`buildAiAdminReferralDraft`) strictly organizes administrative referral summaries (`requiresClinicianApproval: true`). Only licensed clinicians issue prescriptions.
+- **Emergency Non-Delay:** Deterministic red-flag detection in [`orchestrator.ts`](file:///d:/Projects/health%20care/server/src/ai/orchestrator.ts) and [`ruralPhcEngine.ts`](file:///d:/Projects/health%20care/server/src/services/ruralPhcEngine.ts) presents `112` / `108` guidance immediately without waiting for server or human acknowledgement.
+- **No Autonomous Outbreak Declaration:** Public health EWMA/CUSUM signals always require Public Health Officer review (`outbreakConfirmedByAuthority: false`) before any official confirmation.
+- **No Unvalidated Vision / Video Claims:** MedVision auto-diagnosis remains disabled pending validated weights; specialist video consultation transparently degrades to `LOW_BANDWIDTH_AUDIO` when `AGORA_APP_ID`/`TWILIO_ACCOUNT_SID`/`TURN_SERVER_URL` are unset.

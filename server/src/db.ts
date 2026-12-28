@@ -96,6 +96,15 @@ const STATIC_CATALOG_COLLECTIONS = new Set([
   'mandalMetrics',
   'facilityMetrics',
   'moduleHealthStatus',
+  'geographicalRegions',
+  'populationDatasets',
+  'healthcareCoverage',
+  'facilityCatchments',
+  'accessibilityMetrics',
+  'underservedRegions',
+  'specialistProfiles',
+  'mobileMedicalUnits',
+  'surveillanceBaselines',
 ]);
 const catalogTtlCache = new Map<string, { expiresAt: number; docs: Record<string, any>[] }>();
 

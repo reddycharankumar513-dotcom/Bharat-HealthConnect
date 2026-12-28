@@ -19,6 +19,11 @@ function resolveModuleFromPath(pathname: string): { moduleId: string; moduleTitl
   if (pathname.startsWith('/gov/district') || pathname.startsWith('/gov/phc')) return { moduleId: 'RURAL_PHC', moduleTitle: 'District, Mandal & PHC Coordination' };
   if (pathname.startsWith('/gov/grievances')) return { moduleId: 'GRIEVANCE', moduleTitle: 'Government Grievance & Feedback Hub' };
   if (pathname.startsWith('/gov/monitoring')) return { moduleId: 'SUPER_ADMIN', moduleTitle: 'Ecosystem Health & Integrations' };
+  if (pathname.startsWith('/maternal-child-health')) return { moduleId: 'MATERNAL_CHILD', moduleTitle: 'Maternal & Child Healthcare' };
+  if (pathname.startsWith('/mobile-medical-units')) return { moduleId: 'MOBILE_MEDICAL_UNIT', moduleTitle: 'Mobile Medical Unit Operations' };
+  if (pathname.startsWith('/specialist-consultation')) return { moduleId: 'SPECIALIST_CONSULTATION', moduleTitle: 'Remote Specialist Consultation' };
+  if (pathname.startsWith('/healthcare-accessibility')) return { moduleId: 'HEALTHCARE_ACCESSIBILITY', moduleTitle: 'Healthcare Accessibility Intelligence' };
+  if (pathname.startsWith('/public-health-surveillance')) return { moduleId: 'PUBLIC_HEALTH_SURVEILLANCE', moduleTitle: 'Public Health Surveillance' };
   if (pathname.startsWith('/asha')) return { moduleId: 'PHC', moduleTitle: 'ASHA & ANM Community Health Workspace' };
   if (pathname.startsWith('/doctor')) return { moduleId: 'DOCTOR', moduleTitle: 'Doctor Consultation Wing' };
   if (pathname.startsWith('/hospital/beds') || pathname.startsWith('/staff/beds') || pathname.startsWith('/hospital/icu')) return { moduleId: 'IPD_ICU', moduleTitle: 'IPD, Bed & ICU Management' };

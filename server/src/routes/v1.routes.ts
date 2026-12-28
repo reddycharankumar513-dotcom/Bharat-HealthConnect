@@ -16,6 +16,15 @@ import {
   grievancesRouter,
   monitoringRouter,
 } from './alertsFeedbackGrievances.routes.js';
+import { maternalRouter, childrenRouter } from './maternalChild.routes.js';
+import { mobileUnitsRouter, medicalCampsRouter } from './mobileUnits.routes.js';
+import {
+  specialistsRouter,
+  specialistReferralsRouter,
+  remoteConsultationsRouter,
+} from './specialists.routes.js';
+import accessibilityRoutes from './accessibility.routes.js';
+import surveillanceRoutes from './surveillance.routes.js';
 
 const router = Router();
 
@@ -50,6 +59,15 @@ router.use('/alerts', alertsRouter);
 router.use('/feedback', feedbackRouter);
 router.use('/grievances', grievancesRouter);
 router.use('/monitoring', monitoringRouter);
+router.use('/maternal', maternalRouter);
+router.use('/children', childrenRouter);
+router.use('/mobile-units', mobileUnitsRouter);
+router.use('/medical-camps', medicalCampsRouter);
+router.use('/specialists', specialistsRouter);
+router.use('/specialist-referrals', specialistReferralsRouter);
+router.use('/remote-consultations', remoteConsultationsRouter);
+router.use('/accessibility', accessibilityRoutes);
+router.use('/surveillance', surveillanceRoutes);
 
 // Direct /api/v1/patients/:id/records mount
 router.get('/patients/:id/records', (req, res, next) => {

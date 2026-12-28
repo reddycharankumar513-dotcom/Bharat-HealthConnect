@@ -104,9 +104,9 @@ app.use((_req, res, next) =>
 );
 
 // Auto-initialize Firestore collections only in local/emulator environments (or explicit AUTO_SEED_ON_BOOT=true)
-// Avoids burning Firestore Spark reads on every Vercel serverless cold start
+// Avoids burning Firestore Spark reads or causing serverless root /index timeouts on Vercel cold starts
 app.use(async (req, _res, next) => {
-  if (req.path === '/api/health') return next();
+  if (req.path === '/' || req.path === '/index' || req.path === '/api/health') return next();
   const shouldAutoSeed =
     process.env.VERCEL !== '1' || process.env.AUTO_SEED_ON_BOOT === 'true';
   if (shouldAutoSeed) {
@@ -145,6 +145,17 @@ app.use('/api/records', recordsRateLimiter);
 app.use('/api/v1/records', recordsRateLimiter);
 app.use('/api/admin', adminRateLimiter);
 app.use('/api', apiRateLimiter);
+
+// Fast-path root /index response (avoids cold-start timeouts when platform healthprobes hit /)
+app.get(['/', '/index'], (_req, res) => {
+  res.json({
+    status: 'ONLINE',
+    service: 'Bharat HealthConnect API Backend',
+    version: '3.0.0',
+    apiBase: '/api/v1',
+    health: '/api/health',
+  });
+});
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {

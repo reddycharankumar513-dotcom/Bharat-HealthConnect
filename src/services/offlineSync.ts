@@ -6,11 +6,12 @@ const STORE_QUEUE = 'offline_sync_queue';
 
 export interface OfflineQueuedRecord {
   clientId: string;
-  kind: 'RURAL_REQUEST' | 'HOUSEHOLD_VISIT';
+  kind: 'RURAL_REQUEST' | 'HOUSEHOLD_VISIT' | 'MATERNAL_VISIT' | 'CHILD_IMMUNIZATION' | 'MOBILE_CLINIC_VISIT';
   createdAt: string;
   status: 'PENDING_SYNC' | 'SYNCED' | 'FAILED';
   serverRef?: string;
   lastError?: string;
+  deliveryNotice?: string;
   payload: Record<string, any>;
 }
 

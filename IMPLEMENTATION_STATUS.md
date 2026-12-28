@@ -48,6 +48,11 @@ Status legend:
 | 31 | District, Mandal & PHC Coordination | `DISTRICT_MHO`, `MANDAL_HEALTH_OFFICER`, `PHC_MEDICAL_OFFICER`, `CHC_MEDICAL_OFFICER` | `/gov/district`, `/gov/phc` | Complete | 13-stage rural request lifecycle (Acknowledge, Assign ASHA, Refer CHC, Escalate, Complete) & deduplicated alerts. |
 | 32 | Rural Assistance & ASHA Mobile Workspace | Citizens, `ASHA_WORKER`, `ANM_WORKER` | `/gov/rural`, `/asha` | Complete | Geohash + capability intelligent PHC selection, `108/112` safety banner, 360px field UI & IndexedDB/SQLite offline sync. |
 | 33 | Gov Grievances, Feedback NLP & Observability | `GOVT_GRIEVANCE_OFFICER`, Officers, All Roles | `/gov/grievances`, `/gov/monitoring` | Complete | 5-tier grievance escalation, `en`/`hi`/`te`/code-mixed NLP feedback w/ human override, 28+ module SSE health & honest adapter registry. |
+| 34 | Maternal & Child Healthcare Management | `ASHA_WORKER`, `ANM_WORKER`, `PHC_MEDICAL_OFFICER`, `DOCTOR`, `PATIENT`, Gov Stats | `/maternal-child-health` | Complete | `BHC-MCH-*`/`BHC-CHD-*` registration, ANC/PNC/delivery continuum, clinician high-risk gate, child growth/immunizations & `<3` suppression. |
+| 35 | Mobile Medical Unit Management | `DISTRICT_MHO`, `MANDAL_HEALTH_OFFICER`, `PHC_MEDICAL_OFFICER`, MMU Team | `/mobile-medical-units` | Complete | `BHC-MMU-*`/`BHC-CMP-*` outreach fleet, estimated vs confirmed route planner, shift-guarded GPS, atomic stock dispensing. |
+| 36 | Remote Specialist Consultation | `DOCTOR`, `PHC_MEDICAL_OFFICER`, `CHC_MEDICAL_OFFICER`, `PATIENT` | `/specialist-consultation` | Complete (WebRTC Awaiting Credentials) | Verified directory (15 depts), consent-gated 12-stage referral flow, AI admin brief & `LOW_BANDWIDTH_AUDIO` fallback. |
+| 37 | Healthcare Accessibility Intelligence GIS | Gov Authorities, `PUBLIC_HEALTH_OFFICER` | `/healthcare-accessibility` | Complete | GIS settlement/facility catchment map, customizable Index weights (0-100), missing-data refusal, CSV/Excel/PDF exports. |
+| 38 | Public Health Surveillance & Early Warning | `PUBLIC_HEALTH_OFFICER`, `DISTRICT_MHO`, `STATE_HEALTH_ADMIN`, `NATIONAL_HEALTH_ADMIN` | `/public-health-surveillance` | Complete (IDSP/IHIP Pending Auth) | Confirmed vs suspected separation, EWMA/CUSUM signals (`>=7`d baseline), authority confirmation gate & `<3` suppression. |
 
 ---
 

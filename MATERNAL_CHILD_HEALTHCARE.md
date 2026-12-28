@@ -1,0 +1,10 @@
+# Bharat HealthConnect — Maternal & Child Healthcare Management (`MATERNAL_CHILD_HEALTHCARE.md`)
+
+Implemented in [`server/src/services/maternalChildService.ts`](file:///d:/Projects/health%20care/server/src/services/maternalChildService.ts), [`server/src/routes/maternalChild.routes.ts`](file:///d:/Projects/health%20care/server/src/routes/maternalChild.routes.ts), and [`src/pages/advanced/MaternalChildHealthPage.tsx`](file:///d:/Projects/health%20care/src/pages/advanced/MaternalChildHealthPage.tsx) (`/maternal-child-health`).
+
+## 1. End-to-End Continuity Workflow
+1. **Maternal Registration (`POST /api/v1/maternal/register`):** Generates immutable `BHC-MCH-YYYYMMDD-NNNNNN`, captures consent timestamp, assigns PHC, ASHA, ANM, doctor, EDD (`eddConfirmedByClinician` gated), and preferred language (`en`/`hi`/`te`).
+2. **Antenatal Care & Clinician High-Risk Coordination (`POST /api/v1/maternal/:id/visits`):** Tracks BP, weight, Hb, ultrasound/lab summaries, medicine reminders, and TT immunization. High-risk classification (`clinicianRiskLevel: 'HIGH'`) requires clinician sign-off (`DOCTOR`/`PHC_MEDICAL_OFFICER`/`CHC_MEDICAL_OFFICER`); ASHA abnormal BP/Hb logs trigger PHC alerts (`clinicianReviewRequired: true`) without auto-diagnosing.
+3. **Delivery & Newborn Registration (`POST /api/v1/maternal/:id/delivery`):** Records institutional delivery, facility/ambulance link, creates `childProfile` (`BHC-CHD-YYYYMMDD-NNNNNN`) tied to guardian ID, and schedules Day-3 postnatal follow-up.
+4. **Child Growth & Immunization (`GET/POST /api/v1/children/:id/growth`, `POST /api/v1/children/:id/immunizations`):** Evaluates weight/age screening curves against age reference thresholds without diagnosing malnutrition, and updates linked `immunizationRecord` + `vaccinationRecord` timelines.
+5. **Privacy & Governance (`GET /api/v1/maternal/govt-summary`):** Oversight government roles (`DISTRICT_MHO`, `STATE_HEALTH_ADMIN`, etc.) receive HTTP `403` on individual maternal/child PHI charts (`canAccessMaternalOrChildRecord`), while village-level summaries suppress counts `< 3`.

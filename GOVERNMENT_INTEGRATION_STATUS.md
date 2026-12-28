@@ -12,5 +12,7 @@ Exposed live at `GET /api/v1/monitoring/integrations` and rendered in [`GovMonit
 | **HMIS & IHIP Exports** | `NOT_CONFIGURED` | Generates de-identified CSV/Excel/PDF institutional summary exports locally. |
 | **State 108 / 112 EMS Dispatch** | `NOT_CONFIGURED` | Simulated local ambulance fleet for demo; live emergencies call 108/112 via mobile dialer. |
 | **Firebase Cloud Messaging (FCM)** | `SANDBOX_AVAILABLE` | In-app SSE + database delivery proofs active; mobile push tokens awaited per device. |
+| **IDSP / IHIP / HMIS / NHM Public Health Feeds** | `NOT_CONFIGURED` / `AUTHORIZATION_PENDING` | De-identified trend digests & local CSV/PDF exports generated; external govt submission requires authorized state/national credentials. |
+| **WebRTC Video / TURN Signaling (Specialist Teleconsult)** | `NOT_CONFIGURED` | Checks `AGORA_APP_ID`, `TWILIO_ACCOUNT_SID`, `TURN_SERVER_URL`; transparently falls back to `LOW_BANDWIDTH_AUDIO` & clinical chat when unset. |
 
 *(No external government integration or ABDM certification is falsely claimed without authorized credentials and live verification.)*

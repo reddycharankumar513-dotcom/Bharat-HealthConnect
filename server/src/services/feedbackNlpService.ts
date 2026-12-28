@@ -63,6 +63,44 @@ const DEFAULT_MODULE_TEMPLATES: Record<string, { moduleName: string; questions: 
       { key: 'safetyFlag', label: 'Free from unsafe or confusing claims', labelHi: 'सुरक्षित और सटीक जानकारी', labelTe: 'సురక్షితమైన సూచనలు' },
     ],
   },
+  MATERNAL_CHILD: {
+    moduleName: 'Maternal & Child Healthcare',
+    questions: [
+      { key: 'workerResponsiveness', label: 'ASHA / ANM & clinician responsiveness', labelHi: 'आशा/एएनएम और डॉक्टर की प्रतिक्रिया', labelTe: 'ఆశా/ANM మరియు వైద్యుల స్పందన' },
+      { key: 'appointmentAccess', label: 'ANC/PNC & vaccination appointment accessibility', labelHi: 'एएनसी/टीकाकरण सुलभता', labelTe: 'ANC మరియు టీకా అందుబాటు' },
+      { key: 'communication', label: 'Counselling clarity & follow-up experience', labelHi: 'परामर्श और फॉलो-अप अनुभव', labelTe: 'సలహాలు మరియు ఫాలో-అప్ అనుభవం' },
+    ],
+  },
+  MOBILE_MEDICAL_UNIT: {
+    moduleName: 'Mobile Medical Unit & Village Camps',
+    questions: [
+      { key: 'arrivalExperience', label: 'Mobile clinic arrival punctuality', labelHi: 'मोबाइल क्लिनिक आगमन समय', labelTe: 'మొబైల్ క్లినిక్ సమయపాలన' },
+      { key: 'medicineAvailability', label: 'Camp medicine & service availability', labelHi: 'कैंप दवा और सेवा उपलब्धता', labelTe: 'శిబిరంలో మందులు మరియు సేవలు' },
+      { key: 'waitTime', label: 'Queue & waiting time experience', labelHi: 'प्रतीक्षा समय अनुभव', labelTe: 'వేచి ఉండే సమయం' },
+    ],
+  },
+  SPECIALIST_CONSULTATION: {
+    moduleName: 'Remote Specialist Consultation',
+    questions: [
+      { key: 'referralWait', label: 'Referral acceptance waiting time', labelHi: 'रेफरल प्रतीक्षा समय', labelTe: 'రెఫరల్ వేచి ఉండే సమయం' },
+      { key: 'audioVideoQuality', label: 'Audio / video / low-bandwidth clarity', labelHi: 'ऑडियो/वीडियो गुणवत्ता', labelTe: 'ఆడియో/వీడియో నాణ్యత' },
+      { key: 'languageAccess', label: 'Consultation language accessibility', labelHi: 'भाषा सुलभता', labelTe: 'భాషా సౌలభ్యం' },
+    ],
+  },
+  HEALTHCARE_ACCESSIBILITY: {
+    moduleName: 'Healthcare Accessibility GIS',
+    questions: [
+      { key: 'infoAccuracy', label: 'Facility location & hours accuracy', labelHi: 'सुविधा जानकारी की सटीकता', labelTe: 'ఆసుపత్రి సమాచారం ఖచ్చితత్వం' },
+      { key: 'travelFeasibility', label: 'Travel & referral feasibility', labelHi: 'यात्रा और रेफरल सुविधा', labelTe: 'ప్రయాణ మరియు సేవా సౌలభ్యం' },
+    ],
+  },
+  PUBLIC_HEALTH_SURVEILLANCE: {
+    moduleName: 'Public Health Surveillance',
+    questions: [
+      { key: 'reportingUsability', label: 'Event reporting workflow usability', labelHi: 'रिपोर्टिंग कार्यप्रणाली सुगमता', labelTe: 'రిపోర్టింగ్ సౌలభ్యం' },
+      { key: 'alertRelevance', label: 'Signal relevance & investigation support', labelHi: 'सिग्नल प्रासंगिकता', labelTe: 'సిగ్నల్ ఉపయోగం' },
+    ],
+  },
 };
 
 export function getFeedbackTemplateForModule(moduleId: string) {
