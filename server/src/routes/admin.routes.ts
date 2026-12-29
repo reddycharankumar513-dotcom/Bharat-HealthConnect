@@ -13,7 +13,7 @@ import {
 } from '../ai/llmGateway.js';
 import { getSearchTelemetrySanitized, testSearchConnection } from '../ai/medicalSearch.js';
 import { getMapsTelemetrySanitized, testMapsConnection } from '../services/mapsService.js';
-import { getFirebaseDiagnostics, getFirestoreDb } from '../services/firebaseAdmin.js';
+import { checkFirestoreConnectivity, getFirebaseDiagnostics, getFirestoreDb } from '../services/firebaseAdmin.js';
 import { backfillMissingReferenceNumbers } from '../services/uniqueIdService.js';
 import { getSeedStatusSummary, runModularSeed } from '../seeds/index.js';
 
@@ -419,8 +419,8 @@ router.get('/integrations', authenticateToken, requireRole(['CENTRAL_ADMIN']), a
       configured: firebaseDiag.configured,
       maskedKey: firebaseDiag.projectId ? `${firebaseDiag.projectId}` : 'NOT_CONFIGURED',
       connectionStatus: firebaseDiag.configured ? 'CONNECTED' : 'MEMORY_FALLBACK',
-      verifiedModels: [firebaseDiag.databaseId || 'default'],
-      selectedModel: firebaseDiag.databaseId || 'default',
+      verifiedModels: [firebaseDiag.databaseId || '(default)'],
+      selectedModel: firebaseDiag.databaseId || '(default)',
       requestCount: 0,
       errorCount: firebaseDiag.initError ? 1 : 0,
       totalTokens: 0,
@@ -756,6 +756,24 @@ router.post('/seed', authenticateToken, requireRole(['CENTRAL_ADMIN']), async (r
     res.json({ success: true, outcome });
   } catch (error) {
     sendRouteError(res, error, 'Failed to execute modular database seed.');
+  }
+});
+
+// GET /api/admin/firebase-health - Deep authorized Firebase health & readiness telemetry
+router.get('/firebase-health', authenticateToken, requireRole(['CENTRAL_ADMIN']), async (_req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const conn = await checkFirestoreConnectivity({ timeoutMs: 4000, force: true });
+    const diag = getFirebaseDiagnostics();
+    const envStatus = getEnvValidationStatus();
+    res.json({
+      success: true,
+      firebase: diag,
+      connectivity: conn,
+      envValidation: envStatus,
+      timestamp: new Date().toISOString(),
+    });
+  } catch (error) {
+    sendRouteError(res, error, 'Failed to execute Firebase health diagnostics.');
   }
 });
 

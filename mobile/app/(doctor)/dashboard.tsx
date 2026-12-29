@@ -35,7 +35,7 @@ export default function DoctorDashboardScreen() {
 
       <HealthcareCard>
         <Text style={{ fontWeight: '800', fontSize: 15, color: theme.text, marginBottom: 6 }}>
-          Today's OPD Queue ({pending.length} Active / {appointments.length} Total)
+          Today&apos;s OPD Queue ({pending.length} Active / {appointments.length} Total)
         </Text>
         {pending.slice(0, 5).map((a: any) => (
           <View key={a.id} style={{ borderWidth: 1, borderColor: theme.cardBorder, borderRadius: 12, padding: 10, marginTop: 8 }}>

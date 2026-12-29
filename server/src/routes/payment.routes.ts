@@ -222,6 +222,7 @@ router.post('/create-order', authenticateToken, async (req: AuthenticatedRequest
       const auth = Buffer.from(`${RAZORPAY_KEY_ID}:${RAZORPAY_KEY_SECRET}`).toString('base64');
       const rzpRes = await fetch('https://api.razorpay.com/v1/orders', {
         method: 'POST',
+        signal: AbortSignal.timeout(5000),
         headers: {
           Authorization: `Basic ${auth}`,
           'Content-Type': 'application/json'

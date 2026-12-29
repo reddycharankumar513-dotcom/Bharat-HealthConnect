@@ -7,7 +7,6 @@ import { useAuthStore } from '@/stores/useAuthStore';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { LANGUAGE_STATUS_REGISTRY, SUPPORTED_LANGUAGES } from '@/locales/i18n';
 import { ActionButton, BadgePill, HealthcareCard, useAppTheme } from '@/components/ui/ThemePrimitives';
-import { COLORS } from '@/utils/theme';
 
 export default function PatientProfileScreen() {
   const router = useRouter();
@@ -93,7 +92,7 @@ export default function PatientProfileScreen() {
       <HealthcareCard>
         <Text style={[styles.heading, { color: theme.text, marginBottom: 8 }]}>Family & Caregiver Locker ({familyMembers.length})</Text>
         <Text style={{ color: theme.textMuted, fontSize: 11, marginBottom: 8 }}>
-          Guardian authorization required; never grants unrestricted access to another adult's records.
+          Guardian authorization required; never grants unrestricted access to another adult&apos;s records.
         </Text>
         <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
           <TextInput

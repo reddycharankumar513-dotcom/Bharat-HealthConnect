@@ -150,6 +150,7 @@ export async function testMapsConnection() {
       `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent('AIIMS Hyderabad')}&key=${encodeURIComponent(key)}`,
       { signal: controller.signal }
     );
+    clearTimeout(timer);
     const geoJson: any = await geoResp.json().catch(() => ({}));
     const latencyMs = Date.now() - started;
 

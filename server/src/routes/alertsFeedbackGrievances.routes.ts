@@ -559,18 +559,53 @@ monitoringRouter.get('/stream', (req, res: Response): void => {
   });
   const channel = String(req.query.channel || 'global');
   const unsub = subscribeGovernmentSse(channel, res);
-  res.write(`event: CONNECTED\ndata: ${JSON.stringify({ channel, timestamp: new Date().toISOString() })}\n\n`);
+  res.write('retry: 15000\n');
+  res.write(`event: CONNECTED\ndata: ${JSON.stringify({ channel, serverless: process.env.VERCEL === '1', timestamp: new Date().toISOString() })}\n\n`);
+
+  if (req.query.snapshot === '1' || req.query.snapshot === 'true') {
+    unsub();
+    res.end();
+    return;
+  }
+
+  let closed = false;
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    clearInterval(heartbeat);
+    if (serverlessTimer) clearTimeout(serverlessTimer);
+    unsub();
+    try {
+      if (!res.writableEnded) res.end();
+    } catch {
+      // ignore stream close error
+    }
+  };
+
   const heartbeat = setInterval(() => {
     try {
       res.write(`: heartbeat ${Date.now()}\n\n`);
     } catch {
-      clearInterval(heartbeat);
+      cleanup();
     }
-  }, 20000);
-  req.on('close', () => {
-    clearInterval(heartbeat);
-    unsub();
-  });
+  }, 15000);
+  heartbeat.unref?.();
+
+  // Prevent Vercel Serverless /index 300s invocation timeouts by closing idle SSE sockets after 20s cleanly
+  const serverlessTimer =
+    process.env.VERCEL === '1'
+      ? setTimeout(() => {
+          try {
+            res.write(`event: STREAM_CYCLE\ndata: ${JSON.stringify({ reason: 'serverless_window_complete' })}\n\n`);
+          } catch {
+            // ignore
+          }
+          cleanup();
+        }, 20000)
+      : null;
+  serverlessTimer?.unref?.();
+
+  req.on('close', cleanup);
 });
 
 monitoringRouter.get('/modules', authenticateToken, async (_req: AuthenticatedRequest, res: Response): Promise<void> => {

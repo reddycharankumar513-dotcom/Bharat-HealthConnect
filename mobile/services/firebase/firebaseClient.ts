@@ -15,10 +15,14 @@ const firebaseConfig = {
   appId: process.env.EXPO_PUBLIC_FIREBASE_APP_ID || '',
 };
 
-export const NAMED_FIRESTORE_DB_ID =
+const RAW_DB_ID = (
   process.env.EXPO_PUBLIC_FIREBASE_DATABASE_ID ||
   extra.firebaseDatabaseId ||
-  'default';
+  ''
+).trim();
+
+export const NAMED_FIRESTORE_DB_ID =
+  !RAW_DB_ID || RAW_DB_ID === 'default' || RAW_DB_ID === '(default)' ? '(default)' : RAW_DB_ID;
 
 let appInstance: FirebaseApp | null = null;
 let authInstance: Auth | null = null;
@@ -31,9 +35,20 @@ export function isMobileFirebaseConfigured(): boolean {
 
 export function getMobileFirebaseApp(): FirebaseApp | null {
   if (!isMobileFirebaseConfigured()) return null;
-  if (!appInstance) {
-    appInstance = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
+  if (appInstance) {
+    const appProj = String((appInstance.options as any)?.projectId || '').trim();
+    if (appProj === String(firebaseConfig.projectId || '').trim()) {
+      return appInstance;
+    }
+    appInstance = null;
+    authInstance = null;
+    dbInstance = null;
+    storageInstance = null;
   }
+  const existing = getApps().find(
+    (c) => String((c.options as any)?.projectId || '').trim() === String(firebaseConfig.projectId || '').trim()
+  );
+  appInstance = existing || initializeApp(firebaseConfig, getApps().length > 0 ? `bhc-mobile-${firebaseConfig.projectId}` : undefined);
   return appInstance;
 }
 
@@ -50,10 +65,11 @@ export function getMobileFirestore(): Firestore | null {
   const app = getMobileFirebaseApp();
   if (!app) return null;
   if (!dbInstance) {
+    const isDefault = NAMED_FIRESTORE_DB_ID === '(default)';
     try {
-      dbInstance = initializeFirestore(app, {}, NAMED_FIRESTORE_DB_ID);
+      dbInstance = isDefault ? initializeFirestore(app, {}) : initializeFirestore(app, {}, NAMED_FIRESTORE_DB_ID);
     } catch {
-      dbInstance = getFirestore(app, NAMED_FIRESTORE_DB_ID);
+      dbInstance = isDefault ? getFirestore(app) : getFirestore(app, NAMED_FIRESTORE_DB_ID);
     }
   }
   return dbInstance;

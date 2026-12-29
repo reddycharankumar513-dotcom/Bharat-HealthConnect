@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Firestore, Transaction } from 'firebase-admin/firestore';
 import { FIRESTORE_SCHEMA_META, FirestoreModelMeta } from './firestoreSchemaMeta.js';
-import { getFirestoreDb, isFirebaseAdminConfigured } from './services/firebaseAdmin.js';
+import { getFirebaseDiagnostics, getFirestoreDb, isFirebaseAdminConfigured } from './services/firebaseAdmin.js';
 
 interface RequestCacheStore {
   collections: Map<string, Record<string, any>[]>;
@@ -215,13 +215,17 @@ export function buildCentralErrorResponse(
   const msg = String(err?.message || '');
   const code = String(err?.code || '');
 
-  if (msg.startsWith('FIREBASE_NOT_CONFIGURED')) {
+  if (
+    msg.startsWith('FIREBASE_NOT_CONFIGURED') ||
+    msg.startsWith('FIREBASE_CONFIG_') ||
+    msg.startsWith('FIREBASE_APP_')
+  ) {
     return {
       status: 503,
       body: {
         success: false,
         code: 'SERVICE_MISCONFIGURED',
-        message: 'Firebase database environment variables are missing on the server deployment.',
+        message: 'Firebase database environment configuration is missing or mismatched on the server deployment.',
       },
     };
   }
@@ -385,9 +389,20 @@ function cloneRecord(rec: Record<string, any>): Record<string, any> {
 }
 
 function assertVercelFirebaseConfigured(): void {
-  if ((process.env.VERCEL === '1' || process.env.NODE_ENV === 'production') && !isFirebaseAdminConfigured()) {
+  const isProd = process.env.VERCEL === '1' || process.env.NODE_ENV === 'production';
+  if (!isProd) return;
+  if (!isFirebaseAdminConfigured()) {
+    const diag = getFirebaseDiagnostics();
     throw new Error(
-      'FIREBASE_NOT_CONFIGURED: Firebase Firestore is not configured on this production deployment. Add FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, and FIREBASE_PRIVATE_KEY (or FIRESTORE_EMULATOR_HOST locally).'
+      diag.initError ||
+        'FIREBASE_NOT_CONFIGURED: Firebase Firestore is not configured on this production deployment.'
+    );
+  }
+  const fsDb = getFirestoreDb();
+  if (!fsDb) {
+    const diag = getFirebaseDiagnostics();
+    throw new Error(
+      `FIREBASE_NOT_CONFIGURED: ${diag.initError || 'Firebase Admin Firestore failed to initialize in production; unsafe memory fallback is disabled.'}`
     );
   }
 }

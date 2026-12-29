@@ -41,7 +41,7 @@ import categoryRoutes, { getDoctorAvailabilityHandler } from './routes/category.
 import notificationRoutes from './routes/notification.routes.js';
 import operationsRoutes from './routes/operations.routes.js';
 import { ensureFirestoreSeeded } from './seedFirestore.js';
-import { getFirebaseDiagnostics, isFirebaseAdminConfigured } from './services/firebaseAdmin.js';
+import { checkFirestoreConnectivity, getFirebaseDiagnostics, isFirebaseAdminConfigured } from './services/firebaseAdmin.js';
 import { buildCentralErrorResponse, getDbRequestMetrics, getGlobalDbMetrics, runWithRequestCache } from './db.js';
 
 dotenv.config();
@@ -108,7 +108,8 @@ app.use((_req, res, next) =>
 app.use(async (req, _res, next) => {
   if (req.path === '/' || req.path === '/index' || req.path === '/api/health') return next();
   const shouldAutoSeed =
-    process.env.VERCEL !== '1' || process.env.AUTO_SEED_ON_BOOT === 'true';
+    (process.env.VERCEL !== '1' && (!isFirebaseAdminConfigured() || process.env.NODE_ENV !== 'test')) ||
+    process.env.AUTO_SEED_ON_BOOT === 'true';
   if (shouldAutoSeed) {
     try {
       await ensureFirestoreSeeded();
@@ -146,6 +147,27 @@ app.use('/api/v1/records', recordsRateLimiter);
 app.use('/api/admin', adminRateLimiter);
 app.use('/api', apiRateLimiter);
 
+// Bounded request deadline guard (prevents serverless functions from hanging to 300s)
+app.use((req, res, next) => {
+  if (req.path.includes('/stream')) return next();
+  const isLongOp = req.path.includes('/ai/') || req.path.includes('/fhir') || req.path.includes('/pdf');
+  const deadlineMs = isLongOp ? 45000 : 25000;
+  const timer = setTimeout(() => {
+    if (!res.headersSent) {
+      res.status(504).json({
+        success: false,
+        code: 'REQUEST_DEADLINE_EXCEEDED',
+        retryable: true,
+        message: 'Request exceeded server execution deadline. Please retry safely.',
+      });
+    }
+  }, deadlineMs);
+  timer.unref?.();
+  res.on('finish', () => clearTimeout(timer));
+  res.on('close', () => clearTimeout(timer));
+  next();
+});
+
 // Fast-path root /index response (avoids cold-start timeouts when platform healthprobes hit /)
 app.get(['/', '/index'], (_req, res) => {
   res.json({
@@ -154,21 +176,52 @@ app.get(['/', '/index'], (_req, res) => {
     version: '3.0.0',
     apiBase: '/api/v1',
     health: '/api/health',
+    ready: '/api/health/ready',
   });
 });
 
-// Health check endpoint
-app.get('/api/health', (req, res) => {
+// Liveness health check endpoint (fast, sanitized, zero credential exposure)
+app.get('/api/health', (_req, res) => {
+  const diag = getFirebaseDiagnostics();
   res.json({
     status: 'ONLINE',
     service: 'Bharat HealthConnect API Backend',
     tagline: 'One Nation. One Connected Healthcare Ecosystem.',
     databaseProvider: 'FIREBASE_FIRESTORE',
-    firebase: getFirebaseDiagnostics(),
+    firebase: {
+      provider: diag.provider,
+      sdkInitialized: diag.sdkInitialized,
+      configured: diag.configured,
+      firestoreConnected: diag.firestoreConnected,
+      authReady: diag.authReady,
+      messagingReady: diag.messagingReady,
+      mode: diag.mode,
+      projectId: diag.projectId,
+      databaseId: diag.databaseId,
+      storageBucketConfigured: diag.storageBucketConfigured,
+      initError: diag.initError,
+    },
     dbMetrics: getGlobalDbMetrics(),
     nodeVersion: process.version,
     version: '3.0.0',
     timestamp: new Date().toISOString()
+  });
+});
+
+// Readiness check endpoint (bounded 4s Firestore connectivity probe, cached 15s)
+app.get('/api/health/ready', async (_req, res) => {
+  const conn = await checkFirestoreConnectivity({ timeoutMs: 4000 });
+  const diag = getFirebaseDiagnostics();
+  const isProd = process.env.VERCEL === '1' || process.env.NODE_ENV === 'production';
+  const ready = conn.connected || (!isProd && diag.mode === 'MEMORY_DEV_FALLBACK');
+  res.status(ready ? 200 : 503).json({
+    ready,
+    status: ready ? 'READY' : 'DEGRADED',
+    databaseId: diag.databaseId,
+    projectId: diag.projectId,
+    mode: diag.mode,
+    connectivity: conn,
+    timestamp: new Date().toISOString(),
   });
 });
 

@@ -33,9 +33,8 @@ const firebaseConfig = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID,
 };
 
-const FIRESTORE_DATABASE_ID =
-  (import.meta.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID as string | undefined)?.trim() ||
-  'default';
+const RAW_DB_ID = (import.meta.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID as string | undefined)?.trim();
+const FIRESTORE_DATABASE_ID = !RAW_DB_ID || RAW_DB_ID === 'default' ? '(default)' : RAW_DB_ID;
 
 let app: FirebaseApp | null = null;
 let firestore: Firestore | null = null;
@@ -51,7 +50,10 @@ export function getFirebaseClientApp(): FirebaseApp | null {
   if (!isClientFirebaseConfigured()) return null;
   if (app) return app;
   try {
-    app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
+    const existing = getApps().find(
+      (candidate) => String(candidate.options?.projectId || '').trim() === String(firebaseConfig.projectId || '').trim()
+    );
+    app = existing || initializeApp(firebaseConfig, getApps().length > 0 ? `bhc-web-${firebaseConfig.projectId}` : undefined);
     const appCheckKey = import.meta.env.VITE_FIREBASE_APP_CHECK_SITE_KEY as string | undefined;
     if (appCheckKey && typeof window !== 'undefined') {
       try {

@@ -6,7 +6,9 @@ import OnboardingScreen from '@/app/onboarding';
 import EmergencySosScreen from '@/app/(emergency)/sos';
 
 const wrap = (ui: React.ReactElement) => {
-  const qc = new QueryClient();
+  const qc = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  });
   return render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>);
 };
 

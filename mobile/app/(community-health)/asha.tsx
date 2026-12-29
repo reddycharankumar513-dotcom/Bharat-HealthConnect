@@ -8,7 +8,6 @@ import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useSyncStore } from '@/services/sync/syncEngine';
 import { speakClinicalResponse } from '@/services/speech/voiceService';
 import { ActionButton, BadgePill, HealthcareCard, OfflineStatusBanner, useAppTheme } from '@/components/ui/ThemePrimitives';
-import { COLORS } from '@/utils/theme';
 
 export default function AshaWorkerDashboardScreen() {
   const router = useRouter();

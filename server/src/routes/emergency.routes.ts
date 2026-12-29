@@ -290,22 +290,54 @@ router.get('/stream', (req: Request, res: Response): void => {
   res.setHeader('Connection', 'keep-alive');
   res.flushHeaders?.();
 
-  res.write(`event: CONNECTED\ndata: ${JSON.stringify({ channel, timestamp: new Date().toISOString() })}\n\n`);
+  res.write('retry: 15000\n');
+  res.write(`event: CONNECTED\ndata: ${JSON.stringify({ channel, serverless: process.env.VERCEL === '1', timestamp: new Date().toISOString() })}\n\n`);
   const unsubscribe = subscribeEmergencySse(channel, res);
+
+  if (req.query.snapshot === '1' || req.query.snapshot === 'true') {
+    unsubscribe();
+    res.end();
+    return;
+  }
+
+  let closed = false;
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    clearInterval(heartbeat);
+    if (serverlessTimer) clearTimeout(serverlessTimer);
+    unsubscribe();
+    try {
+      if (!res.writableEnded) res.end();
+    } catch {
+      // ignore stream close error
+    }
+  };
 
   const heartbeat = setInterval(() => {
     try {
       res.write(': heartbeat\n\n');
     } catch {
-      clearInterval(heartbeat);
-      unsubscribe();
+      cleanup();
     }
-  }, 20000);
+  }, 15000);
+  heartbeat.unref?.();
 
-  req.on('close', () => {
-    clearInterval(heartbeat);
-    unsubscribe();
-  });
+  // Prevent Vercel Serverless /index 300s invocation timeouts on open EventSource tabs
+  const serverlessTimer =
+    process.env.VERCEL === '1'
+      ? setTimeout(() => {
+          try {
+            res.write(`event: STREAM_CYCLE\ndata: ${JSON.stringify({ reason: 'serverless_window_complete' })}\n\n`);
+          } catch {
+            // ignore
+          }
+          cleanup();
+        }, 20000)
+      : null;
+  serverlessTimer?.unref?.();
+
+  req.on('close', cleanup);
 });
 
 // ==========================================

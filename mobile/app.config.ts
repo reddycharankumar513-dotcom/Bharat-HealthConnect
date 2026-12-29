@@ -79,10 +79,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ],
   extra: {
     apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL || 'https://bharat-healthconnect.vercel.app',
-    firebaseProjectId: process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID || '',
-    firebaseDatabaseId: process.env.EXPO_PUBLIC_FIREBASE_DATABASE_ID || 'default',
-    firebaseAuthDomain: process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN || '',
-    firebaseStorageBucket: process.env.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET || '',
+    firebaseProjectId: process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID || 'healthconnect-8d343',
+    firebaseDatabaseId: process.env.EXPO_PUBLIC_FIREBASE_DATABASE_ID || '(default)',
+    firebaseAuthDomain: process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN || 'healthconnect-8d343.firebaseapp.com',
+    firebaseStorageBucket: process.env.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET || 'healthconnect-8d343.firebasestorage.app',
     eas: {
       projectId: process.env.EXPO_PUBLIC_EAS_PROJECT_ID || 'bharat-healthconnect-mobile-placeholder',
     },

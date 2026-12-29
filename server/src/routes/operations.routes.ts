@@ -537,6 +537,7 @@ router.get(
         try {
           const r = await fetch(`${mlUrl.replace(/\/$/, '')}/api/v1/predict/forecast`, {
             method: 'POST',
+            signal: AbortSignal.timeout(4000),
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               metricName: 'Daily Hospital Admissions',
