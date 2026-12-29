@@ -6,6 +6,7 @@ import {
   Text,
   View,
   ViewStyle,
+  useWindowDimensions,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import Svg, { Circle, Path } from 'react-native-svg';
@@ -140,6 +141,72 @@ export const VoiceOrbVisual: React.FC<{ active?: boolean; size?: number }> = ({ 
   );
 };
 
+export function useResponsiveColumns() {
+  const { width } = useWindowDimensions();
+  return { width, isTablet: width >= 768, columns: width >= 768 ? 2 : 1 };
+}
+
+export const SkeletonCard: React.FC<{ lines?: number }> = ({ lines = 3 }) => {
+  const theme = useAppTheme();
+  return (
+    <HealthcareCard>
+      {Array.from({ length: lines }).map((_, idx) => (
+        <View
+          key={idx}
+          style={{
+            height: idx === 0 ? 18 : 12,
+            width: idx === 0 ? '65%' : idx === lines - 1 ? '45%' : '90%',
+            borderRadius: 8,
+            backgroundColor: theme.cardBorder,
+            marginBottom: idx === lines - 1 ? 0 : 10,
+            opacity: 0.7,
+          }}
+        />
+      ))}
+    </HealthcareCard>
+  );
+};
+
+export const EmptyStateCard: React.FC<{
+  title: string;
+  description: string;
+  actionLabel?: string;
+  onAction?: () => void;
+}> = ({ title, description, actionLabel, onAction }) => {
+  const theme = useAppTheme();
+  return (
+    <HealthcareCard style={{ alignItems: 'center', paddingVertical: 22 }}>
+      <Text style={{ color: theme.text, fontWeight: '800', fontSize: 15 * theme.fontScale, textAlign: 'center' }}>{title}</Text>
+      <Text style={{ color: theme.textMuted, fontSize: 13 * theme.fontScale, textAlign: 'center', marginTop: 6 }}>{description}</Text>
+      {actionLabel && onAction && (
+        <View style={{ marginTop: 12, width: '100%' }}>
+          <ActionButton label={actionLabel} variant="outline" onPress={onAction} />
+        </View>
+      )}
+    </HealthcareCard>
+  );
+};
+
+export const ErrorBannerCard: React.FC<{
+  message: string;
+  code?: string;
+  onRetry?: () => void;
+}> = ({ message, code, onRetry }) => {
+  if (!message) return null;
+  const isQuota = code === 'DATABASE_QUOTA_EXCEEDED' || code === 'RATE_LIMIT_EXCEEDED';
+  return (
+    <View style={[styles.errCard, { backgroundColor: isQuota ? '#78350F' : '#7F1D1D' }]}>
+      <Text style={styles.errCardTitle}>{isQuota ? 'Temporary Capacity Notice' : 'Request Notice'}</Text>
+      <Text style={styles.errCardBody}>{message}</Text>
+      {onRetry && (
+        <Pressable onPress={onRetry} accessibilityRole="button" style={styles.syncChip}>
+          <Text style={styles.syncChipText}>Retry Safely</Text>
+        </Pressable>
+      )}
+    </View>
+  );
+};
+
 const styles = StyleSheet.create({
   card: {
     borderRadius: 18,
@@ -206,5 +273,21 @@ const styles = StyleSheet.create({
     color: '#0F766E',
     fontSize: 11,
     fontWeight: '800',
+  },
+  errCard: {
+    borderRadius: 14,
+    padding: 14,
+    marginBottom: 12,
+    gap: 6,
+  },
+  errCardTitle: {
+    color: '#FEF3C7',
+    fontWeight: '800',
+    fontSize: 13,
+  },
+  errCardBody: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    lineHeight: 17,
   },
 });

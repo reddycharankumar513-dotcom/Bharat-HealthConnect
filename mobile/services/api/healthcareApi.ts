@@ -131,4 +131,104 @@ export const healthcareApi = {
   adminStats: () => mobileApi.get('/admin/stats'),
   adminAuditLogs: (page = 1) => mobileApi.get(`/admin/audit-logs?page=${page}&limit=25`),
   adminIntegrations: () => mobileApi.get('/admin/integrations'),
+
+  // Category-Based Appointments
+  listCategories: () => mobileApi.get('/v1/categories', { skipAuth: true }),
+  listCategoryHospitals: (categoryId: string) => mobileApi.get(`/v1/categories/${categoryId}/hospitals`, { skipAuth: true }),
+  listCategoryDoctors: (categoryId: string) => mobileApi.get(`/v1/categories/${categoryId}/doctors`, { skipAuth: true }),
+  getDoctorAvailability: (doctorId: string, date?: string) =>
+    mobileApi.get(`/v1/doctors/${doctorId}/availability${date ? `?date=${encodeURIComponent(date)}` : ''}`, { skipAuth: true }),
+
+  // Notifications & Family Caregivers
+  listNotifications: (lang = 'en', unreadOnly = false) =>
+    mobileApi.get(`/notifications?lang=${lang}&unreadOnly=${unreadOnly}`),
+  markNotificationRead: (id: string) => mobileApi.patch(`/notifications/${id}/read`, {}),
+  markAllNotificationsRead: () => mobileApi.patch('/notifications/read-all', {}),
+  listFamilyAndCaregivers: () => mobileApi.get('/family'),
+  addFamilyMember: (payload: Record<string, unknown>) => mobileApi.post('/family/members', payload),
+  addCaregiverPermission: (payload: Record<string, unknown>) => mobileApi.post('/family/caregivers', payload),
+  revokeCaregiverPermission: (id: string) => mobileApi.patch(`/family/caregivers/${id}/revoke`, {}),
+
+  // Government Hierarchy Command Centres
+  govNationalOverview: () => mobileApi.get('/v1/government/national/overview'),
+  govStateOverview: (stateId = 'AP') => mobileApi.get(`/v1/government/states/${stateId}/overview`),
+  govDistrictOverview: (districtId = 'AP-GNT') => mobileApi.get(`/v1/government/districts/${districtId}/overview`),
+  govMandalOverview: (mandalId: string) => mobileApi.get(`/v1/government/mandals/${mandalId}/overview`),
+  govPublicHealthSignals: () => mobileApi.get('/v1/government/public-health/signals'),
+  govReviewSignal: (signalId: string, payload: Record<string, unknown>) =>
+    mobileApi.post(`/v1/government/public-health/signals/${signalId}/review`, payload),
+  govForecasting: () => mobileApi.get('/v1/government/forecasting'),
+  govIntegrationStatuses: () => mobileApi.get('/v1/monitoring/integrations'),
+
+  // Healthcare Accessibility GIS & Public Health Surveillance
+  gisFacilities: () => mobileApi.get('/v1/accessibility/facilities'),
+  gisCoverage: () => mobileApi.get('/v1/accessibility/coverage'),
+  gisUnderservedRegions: () => mobileApi.get('/v1/accessibility/underserved-regions'),
+  gisRecommendations: () => mobileApi.get('/v1/accessibility/recommendations'),
+  gisReviewRecommendation: (id: string, payload: Record<string, unknown>) =>
+    mobileApi.patch(`/v1/accessibility/recommendations/${id}/review`, payload),
+  surveillanceTrends: () => mobileApi.get('/v1/surveillance/trends'),
+  surveillanceSignals: () => mobileApi.get('/v1/surveillance/signals'),
+  surveillanceReportEvent: (payload: Record<string, unknown>) => mobileApi.post('/v1/surveillance/events', payload),
+  surveillanceReviewSignal: (id: string, payload: Record<string, unknown>) =>
+    mobileApi.post(`/v1/surveillance/signals/${id}/review`, payload),
+
+  // Rural PHC Alert System & ASHA/ANM Field Ops
+  nearbyPhcs: (lat = 16.4419, lng = 80.5582) =>
+    mobileApi.get(`/v1/rural/facilities/nearby?lat=${lat}&lng=${lng}`, { skipAuth: true }),
+  listRuralRequests: () => mobileApi.get('/v1/rural/requests'),
+  createRuralRequest: (payload: Record<string, unknown>) => mobileApi.post('/v1/rural/requests', payload),
+  acknowledgeRuralRequest: (requestId: string, payload: Record<string, unknown> = {}) =>
+    mobileApi.post(`/v1/rural/requests/${requestId}/acknowledge`, payload),
+  assignRuralWorker: (requestId: string, payload: Record<string, unknown>) =>
+    mobileApi.post(`/v1/rural/requests/${requestId}/assign`, payload),
+  escalateRuralRequest: (requestId: string, payload: Record<string, unknown>) =>
+    mobileApi.post(`/v1/rural/requests/${requestId}/escalate`, payload),
+  completeRuralRequest: (requestId: string, payload: Record<string, unknown> = {}) =>
+    mobileApi.post(`/v1/rural/requests/${requestId}/complete`, payload),
+  ashaWorkspace: () => mobileApi.get('/v1/rural/asha/workspace'),
+  recordAshaVisit: (payload: Record<string, unknown>) => mobileApi.post('/v1/rural/asha/visits', payload),
+  syncAshaBatch: (items: unknown[]) => mobileApi.post('/v1/rural/asha/sync', { items }),
+
+  // Maternal & Child Healthcare
+  listMaternalProfiles: () => mobileApi.get('/v1/maternal'),
+  maternalGovtSummary: () => mobileApi.get('/v1/maternal/govt-summary'),
+  registerMaternalProfile: (payload: Record<string, unknown>) => mobileApi.post('/v1/maternal/register', payload),
+  recordAntenatalVisit: (maternalId: string, payload: Record<string, unknown>) =>
+    mobileApi.post(`/v1/maternal/${maternalId}/visits`, payload),
+  registerChildProfile: (payload: Record<string, unknown>) => mobileApi.post('/v1/children/register', payload),
+  recordChildImmunization: (childId: string, payload: Record<string, unknown>) =>
+    mobileApi.post(`/v1/children/${childId}/immunizations`, payload),
+
+  // Mobile Medical Units & Village Camps
+  listMobileUnits: () => mobileApi.get('/v1/mobile-units'),
+  updateMobileUnitLocation: (unitId: string, payload: { latitude: number; longitude: number; dutyActive: boolean }) =>
+    mobileApi.post(`/v1/mobile-units/${unitId}/location`, payload),
+  listMedicalCamps: () => mobileApi.get('/v1/medical-camps'),
+  recordCampVisit: (campId: string, payload: Record<string, unknown>) =>
+    mobileApi.post(`/v1/medical-camps/${campId}/visits`, payload),
+
+  // Remote Specialist Consultation
+  listSpecialists: () => mobileApi.get('/v1/specialists'),
+  listSpecialistReferrals: () => mobileApi.get('/v1/specialist-referrals'),
+  createSpecialistReferral: (payload: Record<string, unknown>) => mobileApi.post('/v1/specialist-referrals', payload),
+  grantReferralConsent: (id: string, payload: Record<string, unknown>) =>
+    mobileApi.post(`/v1/specialist-referrals/${id}/consent`, payload),
+  acceptSpecialistReferral: (id: string, payload: Record<string, unknown> = {}) =>
+    mobileApi.post(`/v1/specialist-referrals/${id}/accept`, payload),
+  listRemoteConsultations: () => mobileApi.get('/v1/remote-consultations'),
+  completeRemoteConsultation: (id: string, payload: Record<string, unknown>) =>
+    mobileApi.post(`/v1/remote-consultations/${id}/complete`, payload),
+
+  // Alerts, Multilingual Feedback & 5-Tier Grievances
+  listGovAlerts: () => mobileApi.get('/v1/alerts'),
+  acknowledgeGovAlert: (alertId: string) => mobileApi.post(`/v1/alerts/${alertId}/acknowledge`, {}),
+  submitModuleFeedback: (payload: Record<string, unknown>) => mobileApi.post('/v1/feedback', payload),
+  feedbackAnalytics: () => mobileApi.get('/v1/feedback/analytics'),
+  listGrievances: () => mobileApi.get('/v1/grievances'),
+  submitGrievance: (payload: Record<string, unknown>) => mobileApi.post('/v1/grievances', payload),
+  escalateGrievance: (id: string, payload: Record<string, unknown>) =>
+    mobileApi.post(`/v1/grievances/${id}/escalate`, payload),
+  resolveGrievance: (id: string, payload: Record<string, unknown>) =>
+    mobileApi.post(`/v1/grievances/${id}/resolve`, payload),
 };

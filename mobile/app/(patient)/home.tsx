@@ -7,19 +7,23 @@ import { healthcareApi } from '@/services/api/healthcareApi';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useSyncStore } from '@/services/sync/syncEngine';
 import { ActionButton, BadgePill, HealthcareCard, OfflineStatusBanner, useAppTheme } from '@/components/ui/ThemePrimitives';
+import { ModuleFeedbackModal } from '@/components/common/ModuleFeedbackModal';
 import { schedulePrivacySafeReminder } from '@/services/notifications/notificationService';
 import { COLORS } from '@/utils/theme';
 
 const SERVICES_GRID = [
   { key: 'hospitals', label: 'Nearby Hospitals', tab: 'hospitals' },
   { key: 'doctors', label: 'Find a Doctor', route: '/(patient)/appointments' },
+  { key: 'ruralphc', label: 'Rural PHC Assist', route: '/(community-health)/rural-requests' },
+  { key: 'maternal', label: 'Maternal & Child', route: '/(community-health)/maternal-child' },
+  { key: 'camps', label: 'Village Camps', route: '/(mobile-medical-unit)/dashboard' },
   { key: 'medicines', label: 'Order Medicines', tab: 'medicines' },
   { key: 'labs', label: 'Diagnostic Labs', tab: 'labs' },
   { key: 'records', label: 'Medical Records', route: '/(patient)/records' },
   { key: 'vaccines', label: 'Vaccinations', tab: 'vaccines' },
   { key: 'bloodbank', label: 'Blood Bank', route: '/(hospital)/blood-bank' },
   { key: 'insurance', label: 'Insurance & PM-JAY', route: '/(hospital)/insurance' },
-  { key: 'telemed', label: 'Telemedicine', route: '/(hospital)/telemedicine' },
+  { key: 'telemed', label: 'Specialist Telemed', route: '/(specialist)' },
   { key: 'homecare', label: 'Home Healthcare', tab: 'homecare' },
   { key: 'rentals', label: 'Equipment Rental', tab: 'rentals' },
   { key: 'medvision', label: 'MedVision Upload', route: '/medvision' },
@@ -32,6 +36,7 @@ export default function PatientHomeScreen() {
   const { user } = useAuthStore();
   const { queue, processSyncQueue } = useSyncStore();
   const [search, setSearch] = useState('');
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
 
   const { data: apptsRes, isFetching, refetch } = useQuery({
     queryKey: ['patient-appointments'],
@@ -58,7 +63,9 @@ export default function PatientHomeScreen() {
             ABHA ID: {user?.abhaId || 'Synthetic Sandbox Account'} · {user?.city || 'Hyderabad'}
           </Text>
         </View>
-        <BadgePill label="PATIENT" />
+        <Pressable onPress={() => router.push('/notifications')} accessibilityRole="button">
+          <BadgePill label="Alerts & Inbox" color={COLORS.healthcareBlue} />
+        </Pressable>
       </View>
 
       <TextInput
@@ -126,7 +133,16 @@ export default function PatientHomeScreen() {
           variant="outline"
           onPress={() => schedulePrivacySafeReminder('MEDICINE', 2)}
         />
+        <View style={{ marginTop: 10 }}>
+          <ActionButton
+            label={t('submitFeedback')}
+            variant="secondary"
+            onPress={() => setFeedbackOpen(true)}
+          />
+        </View>
       </HealthcareCard>
+
+      <ModuleFeedbackModal visible={feedbackOpen} onClose={() => setFeedbackOpen(false)} moduleId="PATIENT_PORTAL" moduleLabel="Patient Healthcare Portal" />
     </ScrollView>
   );
 }

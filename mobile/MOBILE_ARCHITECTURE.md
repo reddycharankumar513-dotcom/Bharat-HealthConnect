@@ -2,7 +2,7 @@
 
 **Platform Targets:** Android (`com.bharathealthconnect.app`) & iOS (`com.bharathealthconnect.app`)  
 **Framework:** React Native `0.79.2` + Expo SDK `53` + TypeScript `5.8` + Expo Router `5.0`  
-**Backend Origin:** `https://bharat-healthconnect.vercel.app/api` · Firebase Project `gen-lang-client-0992758110` · Firestore DB `ai-studio-e558d172-4a1d-4adc-b601-616d44a2dcdb`
+**Backend Origin:** `https://bharat-healthconnect.vercel.app/api` · Firebase Project `healthconnect-2773d` · Firestore DB `default`
 
 ---
 
@@ -10,11 +10,12 @@
 
 ```mermaid
 flowchart TB
-  subgraph UI["Expo Router Workspaces (15 Roles / 28 Portals)"]
-    AUTH["Splash -> 5-Step Onboarding -> Auth + Biometric Lock"]
-    CLINIC["(patient), (doctor), (pharmacy) QR POS, (laboratory)"]
-    OPS["(hospital), (emergency) Public SOS, (admin) Governance"]
-    AI["/assistant (6-Lang Voice/Text) & /medvision (Quality Gate)"]
+  subgraph UI["Expo Router Workspaces (29 Roles / 37 Portals)"]
+    AUTH["Splash -> 5-Step Onboarding -> Auth + Biometric Lock + RBAC Deep-Link Guard"]
+    CLINIC["(patient) Categories, (doctor), (pharmacy) QR POS, (laboratory)"]
+    OPS["(hospital), (emergency) Public SOS, (admin), (government) Command/GIS/Surveillance"]
+    RURAL["(community-health) ASHA/PHC/Maternal, (specialist), (mobile-medical-unit)"]
+    AI["/assistant (6-Lang Voice/Text), /medvision (Quality Gate) & /notifications"]
   end
 
   subgraph State["Client State, Caching & Security"]

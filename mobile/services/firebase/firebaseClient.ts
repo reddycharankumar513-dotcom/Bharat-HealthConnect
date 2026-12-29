@@ -8,16 +8,17 @@ const extra = (Constants.expoConfig?.extra || {}) as Record<string, string>;
 
 const firebaseConfig = {
   apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY || '',
-  authDomain: process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN || 'gen-lang-client-0992758110.firebaseapp.com',
-  projectId: process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID || extra.firebaseProjectId || 'gen-lang-client-0992758110',
-  storageBucket: process.env.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET || 'gen-lang-client-0992758110.firebasestorage.app',
+  authDomain: process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN || extra.firebaseAuthDomain || '',
+  projectId: process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID || extra.firebaseProjectId || '',
+  storageBucket: process.env.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET || extra.firebaseStorageBucket || '',
+  messagingSenderId: process.env.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || '',
   appId: process.env.EXPO_PUBLIC_FIREBASE_APP_ID || '',
 };
 
 export const NAMED_FIRESTORE_DB_ID =
   process.env.EXPO_PUBLIC_FIREBASE_DATABASE_ID ||
   extra.firebaseDatabaseId ||
-  'ai-studio-e558d172-4a1d-4adc-b601-616d44a2dcdb';
+  'default';
 
 let appInstance: FirebaseApp | null = null;
 let authInstance: Auth | null = null;

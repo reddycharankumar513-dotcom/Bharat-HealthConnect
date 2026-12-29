@@ -20,7 +20,7 @@ const EnvSchema = z.object({
   FIREBASE_CLIENT_EMAIL: z.string().optional(),
   FIREBASE_PRIVATE_KEY: z.string().optional(),
   FIREBASE_SERVICE_ACCOUNT_JSON: z.string().optional(),
-  FIREBASE_DATABASE_ID: z.string().default('ai-studio-e558d172-4a1d-4adc-b601-616d44a2dcdb'),
+  FIREBASE_DATABASE_ID: z.string().default('default'),
   FIREBASE_STORAGE_BUCKET: z.string().optional(),
   FIREBASE_AUTH_DOMAIN: z.string().optional(),
   FIRESTORE_EMULATOR_HOST: z.string().optional(),

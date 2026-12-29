@@ -106,17 +106,22 @@ cd server && npm install && cd ..
 
 The backend uses **Google Cloud Firestore** directly via the Firebase Admin SDK — no PostgreSQL or `DATABASE_URL` is required.
 
-- For **Vercel / Production**: configure `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`, `FIREBASE_STORAGE_BUCKET`, `DATABASE_PROVIDER=FIREBASE_FIRESTORE`, and `VITE_FIREBASE_*` environment variables (see `.env.example`).
-- For **Local Development**: point to a Firebase project, run the Firebase Emulator Suite (`firebase emulators:start --only firestore,auth,storage`), or run directly with the automatic in-memory store fallback when unconfigured locally.
+- **Target Firebase Project:** `healthconnect-2773d` (`FIREBASE_DATABASE_ID=default`, configured via `.firebaserc`).
+- For **Vercel / Production**: configure `FIREBASE_PROJECT_ID`, `FIREBASE_DATABASE_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`, `FIREBASE_STORAGE_BUCKET`, `FIREBASE_AUTH_DOMAIN`, `DATABASE_PROVIDER=FIREBASE_FIRESTORE`, and `VITE_FIREBASE_*` environment variables (see `.env.example` and [`FIREBASE_CONFIGURATION_GUIDE.md`](FIREBASE_CONFIGURATION_GUIDE.md)).
+- For **Local Development**: point to `healthconnect-2773d`, run the Firebase Emulator Suite (`firebase emulators:start --only firestore,auth,storage`), or run directly with the automatic in-memory store fallback when unconfigured locally.
 
 ```bash
-# Modular idempotent Cloud Firestore / Emulator seeding commands:
-npm run seed:all        # Standard full dataset (~50 patients, 10 hospitals, 40 doctors, 150 appts, 15 pharmacies, 10 labs, 10 suppliers, 150 invoices, 200 notifs)
-npm run seed:demo       # Minimal fast demo dataset
-npm run seed:validate   # Validate 15 cross-collection FK & bed-allocation integrity checks + update dashboardSummaries
-npm run seed:status     # Inspect cached dashboardSummary counts
-npm run seed            # Legacy baseline seed + unique ID backfill
+# Modular idempotent Cloud Firestore / Emulator seeding & verification commands:
+npm run seed:all                   # Standard full dataset (~50 patients, 10 hospitals, 40 doctors, 150 appts, 15 pharmacies, 10 labs, 10 suppliers, 150 invoices, 200 notifs)
+npm run seed:demo                  # Minimal fast demo dataset
+npm run seed:validate              # Validate 15 cross-collection FK & bed-allocation integrity checks + update dashboardSummaries
+npm run seed:status                # Inspect cached dashboardSummary counts
+npm --prefix server run firebase:verify  # Bounded .count() inventory & Auth/Storage readiness check
+npm --prefix server run firebase:backup  # Paginated sanitized JSON backup export into server/backups/
 ```
+
+**Firebase Migration Deliverables:**  
+[FIREBASE_MIGRATION_AUDIT.md](FIREBASE_MIGRATION_AUDIT.md) | [FIREBASE_MIGRATION_PLAN.md](FIREBASE_MIGRATION_PLAN.md) | [FIREBASE_CONFIGURATION_GUIDE.md](FIREBASE_CONFIGURATION_GUIDE.md) | [DATABASE_MIGRATION_REPORT.md](DATABASE_MIGRATION_REPORT.md) | [AUTHENTICATION_MIGRATION_REPORT.md](AUTHENTICATION_MIGRATION_REPORT.md) | [STORAGE_MIGRATION_REPORT.md](STORAGE_MIGRATION_REPORT.md) | [FIRESTORE_OPTIMIZATION_REPORT.md](FIRESTORE_OPTIMIZATION_REPORT.md) | [FIREBASE_SECURITY_REPORT.md](FIREBASE_SECURITY_REPORT.md) | [FIREBASE_MIGRATION_TEST_RESULTS.md](FIREBASE_MIGRATION_TEST_RESULTS.md) | [FIREBASE_ROLLBACK_GUIDE.md](FIREBASE_ROLLBACK_GUIDE.md)
 
 ### 3. One-Command Setup, Tests, Coverage & Docker (Phase-2)
 

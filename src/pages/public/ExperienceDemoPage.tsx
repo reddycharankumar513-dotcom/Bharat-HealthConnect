@@ -468,7 +468,7 @@ export const ExperienceDemoPage: React.FC = () => {
             <h2 className="text-base font-bold text-[#071B33] dark:text-white">Full-Stack Architecture Layers</h2>
             <ul className="space-y-2 text-slate-600 dark:text-slate-300">
               <li><strong>Frontend:</strong> React 19, TypeScript, Tailwind CSS, Framer Motion, GSAP, Recharts &amp; lazy Three.js/R3F 3D canvases with reduced-motion fallbacks.</li>
-              <li><strong>Backend &amp; Persistence:</strong> Node.js / Express serverless API connected to Firebase Auth &amp; named Cloud Firestore database (`ai-studio-e558d172-4a1d-4adc-b601-616d44a2dcdb`).</li>
+              <li><strong>Backend &amp; Persistence:</strong> Node.js / Express serverless API connected to Firebase Auth &amp; Cloud Firestore database (`healthconnect-2773d` / `default`).</li>
               <li><strong>AI Gateway:</strong> Gemini primary + OpenAI/Anthropic/Groq fallbacks with strict PHI boundary enforcement (`allowPhiFallbackTransfer = false`).</li>
               <li><strong>Offline Billing Only:</strong> Verified offline cash/POS/TPA invoice ledger with zero Razorpay or card checkout gateway.</li>
             </ul>

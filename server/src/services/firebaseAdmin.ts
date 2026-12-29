@@ -9,7 +9,7 @@ import { getEnvConfig } from '../config/env.js';
  * Singleton Firebase Admin SDK initializer for Vercel Serverless & Express APIs.
  * Supports:
  *  - Split Vercel environment variables: FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, FIREBASE_PRIVATE_KEY (newline-normalized)
- *  - Named Firestore Database ID via FIREBASE_DATABASE_ID (e.g. ai-studio-e558d172-4a1d-4adc-b601-616d44a2dcdb)
+ *  - Named Firestore Database ID via FIREBASE_DATABASE_ID (default: default)
  *  - Or JSON credentials: FIREBASE_SERVICE_ACCOUNT_JSON
  *  - Or Local Firebase Emulator Suite: FIRESTORE_EMULATOR_HOST / FIREBASE_AUTH_EMULATOR_HOST
  *
@@ -103,7 +103,7 @@ export function ensureFirebaseAdminApp(): App | null {
 }
 
 export function getFirestoreDatabaseId(): string {
-  return process.env.FIREBASE_DATABASE_ID?.trim() || getEnvConfig().FIREBASE_DATABASE_ID || '(default)';
+  return process.env.FIREBASE_DATABASE_ID?.trim() || getEnvConfig().FIREBASE_DATABASE_ID || 'default';
 }
 
 export function getFirestoreDb(): Firestore | null {

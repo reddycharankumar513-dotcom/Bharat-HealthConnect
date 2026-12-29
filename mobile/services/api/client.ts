@@ -15,10 +15,11 @@ export const API_ORIGIN = (
 
 export const API_BASE_URL = `${API_ORIGIN}/api`;
 
-// In-memory cache & fallback for Jest / non-SecureStore test runtimes
+// In-memory cache & deduplication for GET requests and Jest fallback
 let memoryToken: string | null = null;
 let onUnauthorizedCallback: (() => void) | null = null;
 let isOfflineOverride = false;
+const inFlightGetRequests = new Map<string, Promise<any>>();
 
 export function setApiOfflineState(offline: boolean): void {
   isOfflineOverride = offline;
@@ -108,7 +109,7 @@ export function redactSensitiveError(msg: string): string {
     .replace(/(password|token|apiKey|secret)=([^\s&]+)/gi, '$1=[REDACTED]');
 }
 
-async function request<T = any>(
+async function executeFetchOnce<T = any>(
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
   body?: Record<string, unknown> | FormData,
@@ -160,6 +161,15 @@ async function request<T = any>(
       if (resp.status === 401 && onUnauthorizedCallback && !path.includes('/auth/login')) {
         onUnauthorizedCallback();
       }
+      if (resp.status === 503) {
+        const retry = parseInt(resp.headers.get('retry-after') || String(parsed?.retryAfterSeconds || 30), 10);
+        throw new ApiClientError(
+          parsed?.message || 'Service temporarily unavailable due to database quota or upstream load. Please retry safely.',
+          503,
+          parsed?.code || 'DATABASE_QUOTA_EXCEEDED',
+          retry
+        );
+      }
       if (resp.status === 429) {
         const retry = parseInt(resp.headers.get('retry-after') || String(parsed?.retryAfterSeconds || 60), 10);
         throw new ApiClientError(
@@ -192,6 +202,42 @@ async function request<T = any>(
     }
     throw new ApiClientError(redactSensitiveError(err?.message || 'Network unavailable'), 0, 'NETWORK_ERROR');
   }
+}
+
+async function request<T = any>(
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+  path: string,
+  body?: Record<string, unknown> | FormData,
+  opts: { timeoutMs?: number; skipAuth?: boolean; maxRetries?: number } = {}
+): Promise<T> {
+  if (method === 'GET') {
+    const dedupKey = `${opts.skipAuth ? 'pub' : 'auth'}:${path}`;
+    const existing = inFlightGetRequests.get(dedupKey);
+    if (existing) return existing;
+
+    const maxRetries = opts.maxRetries ?? 1;
+    const run = (async () => {
+      let attempt = 0;
+      while (true) {
+        try {
+          return await executeFetchOnce<T>(method, path, undefined, opts);
+        } catch (err: any) {
+          const transient = err instanceof ApiClientError && (err.status === 408 || err.status === 0);
+          if (!transient || attempt >= maxRetries) throw err;
+          attempt++;
+          await new Promise((r) => setTimeout(r, 350 * attempt));
+        }
+      }
+    })().finally(() => {
+      inFlightGetRequests.delete(dedupKey);
+    });
+
+    inFlightGetRequests.set(dedupKey, run);
+    return run;
+  }
+
+  // Never auto-retry non-GET clinical/dispensing/booking writes (prevents duplicate mutations)
+  return executeFetchOnce<T>(method, path, body, opts);
 }
 
 export const mobileApi = {

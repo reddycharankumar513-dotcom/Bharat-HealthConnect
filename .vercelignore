@@ -9,6 +9,11 @@ ml-service/models/*.pt
 ml-service/__pycache__
 ml-service/*.py
 uploads
+server/uploads
+server/backups
+project-screenshots
+*.zip
+Bharat_HealthConnect_Screenshot_Report.pdf
 .git
 .env
 .env.local

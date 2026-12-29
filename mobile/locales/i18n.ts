@@ -2,6 +2,26 @@ import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import { SupportedLanguage } from '@/types';
 
+export const LANGUAGE_STATUS_REGISTRY: Array<{
+  code: string;
+  label: string;
+  nativeLabel: string;
+  status: 'VERIFIED_ENABLED' | 'TRANSLATION_PENDING_VERIFICATION';
+}> = [
+  { code: 'en-IN', label: 'English', nativeLabel: 'English (India)', status: 'VERIFIED_ENABLED' },
+  { code: 'te-IN', label: 'Telugu', nativeLabel: 'తెలుగు', status: 'VERIFIED_ENABLED' },
+  { code: 'hi-IN', label: 'Hindi', nativeLabel: 'हिन्दी', status: 'VERIFIED_ENABLED' },
+  { code: 'ta-IN', label: 'Tamil', nativeLabel: 'தமிழ்', status: 'VERIFIED_ENABLED' },
+  { code: 'kn-IN', label: 'Kannada', nativeLabel: 'ಕನ್ನಡ', status: 'VERIFIED_ENABLED' },
+  { code: 'ml-IN', label: 'Malayalam', nativeLabel: 'മലയാളം', status: 'VERIFIED_ENABLED' },
+  { code: 'mr-IN', label: 'Marathi', nativeLabel: 'मराठी', status: 'TRANSLATION_PENDING_VERIFICATION' },
+  { code: 'bn-IN', label: 'Bengali', nativeLabel: 'বাংলা', status: 'TRANSLATION_PENDING_VERIFICATION' },
+  { code: 'gu-IN', label: 'Gujarati', nativeLabel: 'ગુજરાતી', status: 'TRANSLATION_PENDING_VERIFICATION' },
+  { code: 'pa-IN', label: 'Punjabi', nativeLabel: 'ਪੰਜਾਬੀ', status: 'TRANSLATION_PENDING_VERIFICATION' },
+  { code: 'or-IN', label: 'Odia', nativeLabel: 'ଓଡ଼ିଆ', status: 'TRANSLATION_PENDING_VERIFICATION' },
+  { code: 'ur-IN', label: 'Urdu', nativeLabel: 'اردو', status: 'TRANSLATION_PENDING_VERIFICATION' },
+];
+
 export const SUPPORTED_LANGUAGES: Array<{
   code: SupportedLanguage;
   label: string;
@@ -40,6 +60,11 @@ export const resources = {
       aiDisclaimer: 'Preliminary health guidance only — not a medical diagnosis or prescription.',
       drugNameNotice: 'Medicine names stay in standard English to prevent dispensing errors.',
       voiceUnavailableNotice: 'Device TTS voice unavailable for selected language; displaying clear text response.',
+      ruralPhcHelp: 'Request PHC Assistance',
+      maternalChild: 'Maternal & Child Care',
+      submitFeedback: 'Rate Module Service',
+      notifications: 'Notifications',
+      quotaErrorBanner: 'Service capacity temporarily limited. Saved locally; retry shortly.',
     },
   },
   'te-IN': {
@@ -64,6 +89,11 @@ export const resources = {
       aiDisclaimer: 'ఇది ప్రాథమిక ఆరోగ్య సమాచారం మాత్రమే — వైద్య నిర్ధారణ లేదా ప్రిస్క్రిప్షన్ కాదు.',
       drugNameNotice: 'మందుల పేర్లు సురక్షిత పంపిణీ కోసం ఆంగ్లంలో ఉంటాయి.',
       voiceUnavailableNotice: 'తెలుగు వాయిస్ ప్యాక్ పరికరంలో లేదు; స్పష్టమైన తెలుగు టెక్స్ట్ చూపబడుతోంది.',
+      ruralPhcHelp: 'PHC సహాయం కోరండి',
+      maternalChild: 'తల్లి & శిశు ఆరోగ్యం',
+      submitFeedback: 'సేవపై అభిప్రాయం తెలపండి',
+      notifications: 'నోటిఫికేషన్లు',
+      quotaErrorBanner: 'సర్వర్ సామర్థ్యం తాత్కాలికంగా పరిమితంగా ఉంది. స్థానికంగా సేవ్ చేయబడింది.',
     },
   },
   'hi-IN': {
@@ -88,6 +118,11 @@ export const resources = {
       aiDisclaimer: 'यह केवल प्रारंभिक स्वास्थ्य मार्गदर्शन है — चिकित्सीय निदान या नुस्खा नहीं।',
       drugNameNotice: 'सुरक्षित वितरण के लिए दवाओं के नाम अंग्रेजी में रखे गए हैं।',
       voiceUnavailableNotice: 'इस डिवाइस पर हिन्दी आवाज़ उपलब्ध नहीं है; स्पष्ट पाठ दिखाया जा रहा है।',
+      ruralPhcHelp: 'PHC सहायता अनुरोध करें',
+      maternalChild: 'मातृ एवं शिशु स्वास्थ्य',
+      submitFeedback: 'सेवा प्रतिक्रिया दें',
+      notifications: 'सूचनाएं',
+      quotaErrorBanner: 'सर्वर क्षमता अस्थायी रूप से सीमित है। स्थानीय रूप से सहेजा गया।',
     },
   },
   'ta-IN': {

@@ -81,7 +81,7 @@ export async function scheduleVillageMedicalCamp(user: AuthUser, body: Record<st
         notificationChannelsJson: JSON.stringify({
           inApp: 'DELIVERED',
           sms: process.env.SMS_GATEWAY_URL ? 'QUEUED' : 'NOT_CONFIGURED',
-          fcm: process.env.FIREBASE_VAPID_KEY ? 'AVAILABLE' : 'NOT_CONFIGURED',
+          fcm: (process.env.FIREBASE_VAPID_KEY || process.env.PUSH_VAPID_PUBLIC_KEY) ? 'AVAILABLE' : 'NOT_CONFIGURED',
           languages: ['en', 'hi', 'te'],
         }),
         status: 'SCHEDULED',

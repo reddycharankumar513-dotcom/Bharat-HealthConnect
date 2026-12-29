@@ -18,6 +18,11 @@ const DEMO_ROLES = [
   { label: 'Nurse (ICU)', email: 'nurse@aiims-hyd.in' },
   { label: 'Ambulance Ops', email: 'ambulance@bharathealth.in' },
   { label: 'Central Admin', email: 'admin@bharathealth.in' },
+  { label: 'National Gov Admin', email: 'national.admin@gov.bharathealth.in' },
+  { label: 'AP State Admin', email: 'ap.state.admin@gov.bharathealth.in' },
+  { label: 'Guntur DMHO', email: 'dmho.guntur@gov.bharathealth.in' },
+  { label: 'PHC Officer', email: 'mo.chinakakani@gov.bharathealth.in' },
+  { label: 'ASHA Worker', email: 'asha.chinakakani@gov.bharathealth.in' },
 ];
 
 export default function LoginScreen() {

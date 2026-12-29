@@ -35,7 +35,7 @@ const firebaseConfig = {
 
 const FIRESTORE_DATABASE_ID =
   (import.meta.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID as string | undefined)?.trim() ||
-  'ai-studio-e558d172-4a1d-4adc-b601-616d44a2dcdb';
+  'default';
 
 let app: FirebaseApp | null = null;
 let firestore: Firestore | null = null;

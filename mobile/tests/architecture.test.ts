@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROLE_TO_ROUTE_GROUP, WORKSPACES_28 } from '@/types';
-import { SUPPORTED_LANGUAGES, resources } from '@/locales/i18n';
+import { EXTENDED_GOV_RURAL_WORKSPACES, ROLE_TO_ROUTE_GROUP, WORKSPACES_28 } from '@/types';
+import { LANGUAGE_STATUS_REGISTRY, SUPPORTED_LANGUAGES, resources } from '@/locales/i18n';
 
 const MOBILE_ROOT = path.resolve(__dirname, '..');
 
@@ -14,23 +14,25 @@ function routeExistsInApp(routePath: string): boolean {
   return candidates.some((c) => fs.existsSync(c));
 }
 
-describe('Mobile Architecture, 28 Workspaces, 15 RBAC Roles & Security Parity', () => {
-  test('all 15 backend RBAC roles map to existing Expo Router screens', () => {
+describe('Mobile Architecture, 29 RBAC Roles, 37 Workspaces & Security Parity', () => {
+  test('all 29 backend RBAC roles map to existing Expo Router screens', () => {
     const roles = Object.keys(ROLE_TO_ROUTE_GROUP);
-    expect(roles.length).toBe(15);
-    for (const [role, route] of Object.entries(ROLE_TO_ROUTE_GROUP)) {
+    expect(roles.length).toBe(29);
+    for (const [, route] of Object.entries(ROLE_TO_ROUTE_GROUP)) {
       expect(routeExistsInApp(route)).toBe(true);
     }
   });
 
-  test('all 28 healthcare workspaces resolve to implemented TSX screens', () => {
+  test('all 28 core + 9 government/rural/specialist/MMU workspaces resolve to implemented TSX screens', () => {
     expect(WORKSPACES_28.length).toBe(28);
-    for (const ws of WORKSPACES_28) {
+    expect(EXTENDED_GOV_RURAL_WORKSPACES.length).toBe(9);
+    for (const ws of [...WORKSPACES_28, ...EXTENDED_GOV_RURAL_WORKSPACES]) {
       expect(routeExistsInApp(ws.route)).toBe(true);
     }
   });
 
-  test('all 6 Indian languages (en, te, hi, ta, kn, ml) have complete translations & drug-name safety notice', () => {
+  test('all 12 languages tracked with 6 verified enabled Indian languages & drug-name safety notice', () => {
+    expect(LANGUAGE_STATUS_REGISTRY.length).toBe(12);
     const expected = ['en-IN', 'te-IN', 'hi-IN', 'ta-IN', 'kn-IN', 'ml-IN'];
     expect(SUPPORTED_LANGUAGES.map((l) => l.code)).toEqual(expected);
     for (const lang of expected) {

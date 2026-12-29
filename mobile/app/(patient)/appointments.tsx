@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, ScrollView, TextInput, RefreshControl, Alert, StyleSheet } from 'react-native';
+import { View, Text, ScrollView, TextInput, RefreshControl, Alert, Pressable, StyleSheet } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { healthcareApi } from '@/services/api/healthcareApi';
 import { useSettingsStore } from '@/stores/useSettingsStore';
@@ -14,22 +14,35 @@ export default function PatientAppointmentsScreen() {
   const { enqueueAppointmentDraft } = useSyncStore();
   const isOffline = manualOffline || !networkConnected;
 
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string>('');
   const [search, setSearch] = useState('');
   const [slotDate, setSlotDate] = useState('2026-12-30');
   const [slotTime, setSlotTime] = useState('10:30 AM');
   const [symptoms, setSymptoms] = useState('');
   const [bookingDocId, setBookingDocId] = useState<string | null>(null);
 
+  const { data: catRes } = useQuery({
+    queryKey: ['medical-categories'],
+    queryFn: () => healthcareApi.listCategories(),
+  });
   const { data: docsRes, isFetching: fetchingDocs, refetch: refetchDocs } = useQuery({
-    queryKey: ['doctors-directory', search],
-    queryFn: () => healthcareApi.listDoctors(search),
+    queryKey: ['doctors-directory', selectedCategoryId, search],
+    queryFn: () =>
+      selectedCategoryId
+        ? healthcareApi.listCategoryDoctors(selectedCategoryId)
+        : healthcareApi.listDoctors(search),
   });
   const { data: apptsRes, isFetching: fetchingAppts, refetch: refetchAppts } = useQuery({
     queryKey: ['patient-appointments'],
     queryFn: () => healthcareApi.listAppointments(),
   });
 
-  const doctors = docsRes?.doctors || [];
+  const categories = catRes?.categories || [];
+  const doctors = (docsRes?.doctors || []).filter((d: any) =>
+    !search.trim()
+      ? true
+      : String(d.user?.fullName || d.name || d.specialty || '').toLowerCase().includes(search.toLowerCase())
+  );
   const appointments = apptsRes?.appointments || [];
 
   const handleBook = async (doc: any) => {
@@ -91,7 +104,41 @@ export default function PatientAppointmentsScreen() {
       }
     >
       <HealthcareCard>
-        <Text style={[styles.heading, { color: theme.text }]}>Book Doctor Consultation</Text>
+        <Text style={[styles.heading, { color: theme.text }]}>Category-Based Appointment Booking</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 10 }}>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <Pressable
+              onPress={() => setSelectedCategoryId('')}
+              style={[
+                styles.catChip,
+                {
+                  borderColor: !selectedCategoryId ? COLORS.medicalTeal : theme.cardBorder,
+                  backgroundColor: !selectedCategoryId ? `${COLORS.medicalTeal}22` : theme.surface,
+                },
+              ]}
+            >
+              <Text style={{ color: theme.text, fontWeight: '700', fontSize: 12 }}>All Specialties</Text>
+            </Pressable>
+            {categories.slice(0, 12).map((cat: any) => {
+              const active = selectedCategoryId === cat.id;
+              return (
+                <Pressable
+                  key={cat.id}
+                  onPress={() => setSelectedCategoryId(cat.id)}
+                  style={[
+                    styles.catChip,
+                    {
+                      borderColor: active ? COLORS.medicalTeal : theme.cardBorder,
+                      backgroundColor: active ? `${COLORS.medicalTeal}22` : theme.surface,
+                    },
+                  ]}
+                >
+                  <Text style={{ color: theme.text, fontWeight: '700', fontSize: 12 }}>{cat.nameEn || cat.name}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </ScrollView>
         <TextInput
           value={search}
           onChangeText={setSearch}
@@ -146,4 +193,5 @@ const styles = StyleSheet.create({
   heading: { fontSize: 16, fontWeight: '800', marginBottom: 10 },
   input: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14, marginBottom: 8 },
   histCard: { borderWidth: 1, borderRadius: 12, padding: 10, marginBottom: 8 },
+  catChip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, borderWidth: 1 },
 });

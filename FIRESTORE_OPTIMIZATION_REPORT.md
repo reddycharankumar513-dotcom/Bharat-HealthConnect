@@ -1,10 +1,22 @@
-# Bharat HealthConnect — Firestore Optimization & Quota Resilience Report
+# Bharat HealthConnect — Firestore Quota Optimization Report (`FIRESTORE_OPTIMIZATION_REPORT.md`)
 
-Implemented in [`server/src/db.ts`](file:///d:/Projects/health%20care/server/src/db.ts), [`server/src/services/governmentEventService.ts`](file:///d:/Projects/health%20care/server/src/services/governmentEventService.ts), and [`server/src/index.ts`](file:///d:/Projects/health%20care/server/src/index.ts).
+**Target Database:** `healthconnect-2773d` / `default` (`freeTier: true`)  
+**Date:** 2026-12-28
 
-## 1. Event-Driven Aggregation Strategy
-- **Eliminated Unbounded Dashboard Polling:** Dashboards subscribe to scoped SSE channels (`/api/v1/monitoring/stream`) and read pre-computed `nationalMetrics`, `stateMetrics`, `districtMetrics`, `mandalMetrics`, `facilityMetrics`, and `moduleHealthStatus`.
-- **Bounded Reads & Request Deduplication:** AsyncLocalStorage request-scoped read cache, in-flight query deduplication, cursor/limit bounds (`take`), and 30s TTL caching on static facility/category/metric/GIS/MMU/specialist/accessibility/surveillance-baseline catalogs (`STATIC_CATALOG_COLLECTIONS`).
-- **Root `/` & `/index` Timeout Prevention:** Added explicit fast-path `GET ['/', '/index']` in [`server/src/index.ts`](file:///d:/Projects/health%20care/server/src/index.ts) and skipped `ensureFirestoreSeeded()` on `/`, `/index`, and `/api/health`, eliminating serverless cold-start Firestore scan delays; added `React.lazy(...)` route code-splitting for the 5 advanced rural module dashboards (`12.88–20.83 kB` chunks).
-- **Explicit Quota Failure Handling:** Any `RESOURCE_EXHAUSTED` / HTTP 429 upstream error surfaces `FirestoreQuotaError` (`HTTP 503`, code `DATABASE_QUOTA_EXCEEDED`, `Retry-After: 60`) without silently replacing production patient data with an in-memory mock.
-- **Instrumentation:** Every response carries `X-Firestore-Reads`, `X-Firestore-Cache-Hits`, and `X-Firestore-Queries`, summarized at `/api/v1/monitoring/database`.
+---
+
+## 1. Safeguards Verified & Preserved in `server/src/db.ts` & Middleware
+
+- **Request-Scoped Cache & Deduplication:** Uses `AsyncLocalStorage` (`requestCacheAls`) to cache `docs`, `collections`, and deduplicate concurrent `inFlight` / `docInFlight` / `queryInFlight` reads within each request lifecycle.
+- **Static Catalog Caching:** Non-sensitive catalog collections (`medicalCategories`, `diagnosticTests`, `medicines`, `hospitals`, `states`, `districts`, `mandals`, `villages`) use bounded TTL caching to prevent repeated collection scans.
+- **Direct Lookups & Indexed Queries:** Queries prioritize `.doc(id)` lookups and indexed `.where()` constraints rather than full collection scans.
+- **Graceful Quota & Transient Failure Handling:** `withFirestoreBackoff` handles transient failures with bounded exponential backoff, and Firestore quota errors (`code === 8` / `RESOURCE_EXHAUSTED`) map cleanly to HTTP `503` (`DATABASE_QUOTA_EXCEEDED`) instead of leaking stack traces or silently swapping production to volatile memory.
+- **Telemetry Visibility:** `getGlobalDbMetrics()` and `getDbRequestMetrics()` report live `firestoreReads`, `firestoreWrites`, `cacheHits`, and `queriesExecuted` on `/api/health`.
+
+---
+
+## 2. Migration-Specific Optimizations Applied
+
+1. **Bounded Aggregation Verification (`server/src/scripts/migrateFirebase.ts`):** Uses Firestore `.count().get()` aggregation in parallel batches of 12 collections (consuming 1 index aggregation unit per collection rather than downloading all documents) to verify `91` collections (~`4,634` documents) with minimal quota impact.
+2. **Sanitized Paginated Backup Utility (`npm --prefix server run firebase:backup`):** Uses cursor-based pagination (`orderBy('__name__').limit(250).startAfter(lastDoc)`) instead of unbounded `.get()` reads.
+3. **Expanded Composite Indexes (`firestore.indexes.json`):** Added 10 composite indexes covering `ruralHealthcareRequests`, `healthcareAlerts`, `serviceFeedback`, `grievances`, `maternalProfiles`, `mobileMedicalUnits`, `medicalCamps`, `specialistReferrals`, `publicHealthEvents`, and `publicHealthSignals`.

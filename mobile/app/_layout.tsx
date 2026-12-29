@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { Stack } from 'expo-router';
+import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { View, Text, StyleSheet } from 'react-native';
@@ -10,6 +10,7 @@ import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useOfflineModelsStore } from '@/stores/useOfflineModelsStore';
 import { attachConnectivityListener, useSyncStore } from '@/services/sync/syncEngine';
 import { ActionButton, VoiceOrbVisual } from '@/components/ui/ThemePrimitives';
+import { canRoleAccessRouteGroup, ROLE_TO_ROUTE_GROUP } from '@/types';
 import { COLORS } from '@/utils/theme';
 import '@/locales/i18n';
 
@@ -20,8 +21,10 @@ const queryClient = new QueryClient({
 });
 
 function AppShell() {
+  const router = useRouter();
+  const segments = useSegments();
   const { isDark } = useSettingsStore();
-  const { isAuthenticated, biometricEnabled, biometricUnlocked, unlockWithBiometrics, logout } = useAuthStore();
+  const { user, isHydrated, isAuthenticated, biometricEnabled, biometricUnlocked, unlockWithBiometrics, logout } = useAuthStore();
 
   useEffect(() => {
     useSettingsStore.getState().hydrateSettings();
@@ -31,6 +34,16 @@ function AppShell() {
     const unsubNet = attachConnectivityListener();
     return () => unsubNet();
   }, []);
+
+  // Deep-link RBAC route guard: prevent unauthorized roles from entering restricted workspace groups
+  useEffect(() => {
+    if (!isHydrated || !segments.length) return;
+    const topGroup = String(segments[0] || '');
+    if (topGroup.startsWith('(') && !canRoleAccessRouteGroup(user?.role, topGroup)) {
+      const target = user?.role ? ROLE_TO_ROUTE_GROUP[user.role] || '/(auth)/login' : '/(auth)/login';
+      router.replace(target as any);
+    }
+  }, [isHydrated, segments, user?.role, router]);
 
   if (isAuthenticated && biometricEnabled && !biometricUnlocked) {
     return (
@@ -60,8 +73,13 @@ function AppShell() {
         <Stack.Screen name="(laboratory)" />
         <Stack.Screen name="(emergency)" />
         <Stack.Screen name="(admin)" />
+        <Stack.Screen name="(government)" />
+        <Stack.Screen name="(community-health)" />
+        <Stack.Screen name="(specialist)" />
+        <Stack.Screen name="(mobile-medical-unit)" />
         <Stack.Screen name="assistant/index" options={{ headerShown: true, title: 'AI Multi-Agent Assistant' }} />
         <Stack.Screen name="medvision/index" options={{ headerShown: true, title: 'MedVision AI Quality Gate' }} />
+        <Stack.Screen name="notifications/index" options={{ headerShown: true, title: 'Notifications' }} />
         <Stack.Screen name="settings/offline-models" options={{ headerShown: true, title: 'Offline AI & Model Manager' }} />
       </Stack>
     </>

@@ -27,6 +27,9 @@ dist-ssr
 .env*
 datasets/
 server/uploads/
+server/backups/
+Bharat_HealthConnect_Project_With_Git.zip
+Bharat_HealthConnect_Government_Proposal_Package.zip
 *service-account*.json
 *firebase-adminsdk*.json
 firebase-credentials*.json
