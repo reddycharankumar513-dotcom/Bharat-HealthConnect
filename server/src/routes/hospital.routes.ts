@@ -291,6 +291,10 @@ router.patch('/surgeries/:id/status', authenticateToken, requireRole(['HOSPITAL_
       res.status(404).json({ success: false, message: 'Surgery record not found.' });
       return;
     }
+    if (req.user?.role !== 'CENTRAL_ADMIN' && req.user?.hospitalId && existing.hospitalId !== req.user.hospitalId) {
+      res.status(403).json({ success: false, message: 'Forbidden: Surgery belongs to another hospital.' });
+      return;
+    }
 
     const updated = await db.$transaction(async (tx) => {
       const surg = await tx.surgerySchedule.update({
@@ -412,6 +416,15 @@ router.patch('/nurse-tasks/:id', authenticateToken, requireRole(['HOSPITAL_ADMIN
   try {
     const { id } = req.params;
     const { status, vitalsSnapshot } = req.body;
+    const existingTask = await db.nurseTask.findUnique({ where: { id }, select: { id: true, hospitalId: true } });
+    if (!existingTask) {
+      res.status(404).json({ success: false, message: 'Nursing task not found.' });
+      return;
+    }
+    if (req.user?.role !== 'CENTRAL_ADMIN' && req.user?.hospitalId && existingTask.hospitalId !== req.user.hospitalId) {
+      res.status(403).json({ success: false, message: 'Forbidden: Nursing task belongs to another hospital.' });
+      return;
+    }
     const task = await db.nurseTask.update({
       where: { id },
       data: {
@@ -503,6 +516,15 @@ router.patch('/complaints/:id', authenticateToken, requireRole(['HOSPITAL_ADMIN'
   try {
     const { id } = req.params;
     const { status, resolutionNotes } = req.body;
+    const existingComplaint = await db.hospitalComplaint.findUnique({ where: { id }, select: { id: true, hospitalId: true } });
+    if (!existingComplaint) {
+      res.status(404).json({ success: false, message: 'Complaint not found.' });
+      return;
+    }
+    if (req.user?.role !== 'CENTRAL_ADMIN' && req.user?.hospitalId && existingComplaint.hospitalId !== req.user.hospitalId) {
+      res.status(403).json({ success: false, message: 'Forbidden: Complaint belongs to another hospital.' });
+      return;
+    }
     const complaint = await db.hospitalComplaint.update({
       where: { id },
       data: {
@@ -551,6 +573,15 @@ router.post('/visitors', authenticateToken, requireRole(['HOSPITAL_ADMIN', 'HOSP
 
 router.patch('/visitors/:id/checkout', authenticateToken, requireRole(['HOSPITAL_ADMIN', 'HOSPITAL_RECEPTIONIST', 'HOSPITAL_STAFF']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
+    const existingVisitor = await db.visitorLog.findUnique({ where: { id: req.params.id }, select: { id: true, hospitalId: true } });
+    if (!existingVisitor) {
+      res.status(404).json({ success: false, message: 'Visitor pass not found.' });
+      return;
+    }
+    if (req.user?.role !== 'CENTRAL_ADMIN' && req.user?.hospitalId && existingVisitor.hospitalId !== req.user.hospitalId) {
+      res.status(403).json({ success: false, message: 'Forbidden: Visitor pass belongs to another hospital.' });
+      return;
+    }
     const visitor = await db.visitorLog.update({
       where: { id: req.params.id },
       data: { status: 'CHECKED_OUT', checkedOutAt: new Date() }

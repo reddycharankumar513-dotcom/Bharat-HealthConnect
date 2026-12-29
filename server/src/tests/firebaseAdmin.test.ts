@@ -243,4 +243,105 @@ test('Phase 4 Firebase Admin Configuration & Safety Regressions', async (t) => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
+
+  await t.test('11. Phase 2 security & route regressions: unshadowed /beds/*, JWT guard, SOS token gate, payment/billing RBAC', async () => {
+    restoreEnv(original);
+    process.env.NODE_ENV = 'test';
+    delete process.env.VERCEL;
+    delete process.env.JWT_SECRET;
+    delete process.env.RAZORPAY_WEBHOOK_SECRET;
+    delete process.env.FIRESTORE_EMULATOR_HOST;
+    delete process.env.FIREBASE_PROJECT_ID;
+    delete process.env.FIREBASE_CLIENT_EMAIL;
+    delete process.env.FIREBASE_PRIVATE_KEY;
+    delete process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+
+    const { getJwtSecret } = await import('../config/env.js');
+    const devSecret = getJwtSecret();
+    assert.ok(devSecret.length >= 64);
+    assert.notEqual(devSecret, 'bharat_healthconnect_secure_jwt_token_secret_2026_innovation');
+
+    process.env.NODE_ENV = 'production';
+    assert.throws(() => getJwtSecret(), /JWT_SECRET environment variable/);
+    process.env.NODE_ENV = 'test';
+
+    const { ensureFirestoreSeeded } = await import('../seedFirestore.js');
+    await ensureFirestoreSeeded();
+
+    const mod = await import('../index.js');
+    const app = (mod as any).default || mod;
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise<void>((resolve) => server.once('listening', resolve));
+    const port = (server.address() as any).port;
+    const base = `http://127.0.0.1:${port}`;
+    try {
+      const [admLogin, patLogin] = await Promise.all([
+        fetch(`${base}/api/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identifier: 'admin@bharathealth.in', password: 'Demo@1234' }),
+        }),
+        fetch(`${base}/api/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identifier: 'patient@bharathealth.in', password: 'Demo@1234' }),
+        }),
+      ]);
+      assert.equal(admLogin.status, 200);
+      assert.equal(patLogin.status, 200);
+      const admTok = ((await admLogin.json()) as any).token;
+      const patTok = ((await patLogin.json()) as any).token;
+
+      const [admRes, icuRes, txUnauth, autoBillPat, webhookNoSecret] = await Promise.all([
+        fetch(`${base}/api/beds/admissions?status=ADMITTED`, { headers: { Authorization: `Bearer ${admTok}` } }),
+        fetch(`${base}/api/beds/icu-dashboard`, { headers: { Authorization: `Bearer ${admTok}` } }),
+        fetch(`${base}/api/pharmacy/transactions`),
+        fetch(`${base}/api/billing/auto-generate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${patTok}` },
+          body: JSON.stringify({ source: 'APPOINTMENT', sourceId: 'x', patientId: 'y' }),
+        }),
+        fetch(`${base}/api/payments/webhook`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ event: 'payment.captured' }),
+        }),
+      ]);
+
+      assert.equal(admRes.status, 200);
+      assert.equal(icuRes.status, 200);
+      assert.equal(txUnauth.status, 401);
+      assert.equal(autoBillPat.status, 403);
+      assert.equal(webhookNoSecret.status, 503);
+
+      const sosCreate = await fetch(`${base}/api/emergency/sos`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          callerName: 'Phase 2 Security Test',
+          callerPhone: '+91 90000 22222',
+          emergencyType: 'CARDIAC',
+          lat: 17.42,
+          lng: 78.41,
+          idempotencyKey: `p2-sec-${Date.now()}`,
+        }),
+      });
+      assert.equal(sosCreate.status, 201);
+      const sosJson: any = await sosCreate.json();
+      const sosRef = sosJson.request.sosRef;
+      const sosToken = sosJson.request.trackingToken;
+      assert.ok(sosRef && sosToken);
+
+      const trackNoTok = await fetch(`${base}/api/emergency/track/${sosRef}`);
+      assert.equal(trackNoTok.status, 401);
+
+      const trackWithTok = await fetch(`${base}/api/emergency/track/${sosRef}`, {
+        headers: { 'X-SOS-Token': sosToken },
+      });
+      assert.equal(trackWithTok.status, 200);
+    } finally {
+      server.closeAllConnections?.();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
 });

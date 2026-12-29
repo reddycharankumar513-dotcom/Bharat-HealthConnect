@@ -53,9 +53,10 @@ async function parseResponse<T>(res: Response): Promise<ApiResponse<T>> {
 const inFlightGets = new Map<string, Promise<ApiResponse<any>>>();
 
 export const api = {
-  get: async <T = any>(endpoint: string): Promise<ApiResponse<T>> => {
+  get: async <T = any>(endpoint: string, extraHeaders?: Record<string, string>): Promise<ApiResponse<T>> => {
     const token = localStorage.getItem('bhc_auth_token') || '';
-    const cacheKey = `${token.slice(-12)}:${endpoint}`;
+    const extraKey = extraHeaders ? JSON.stringify(extraHeaders) : '';
+    const cacheKey = `${token.slice(-12)}:${endpoint}:${extraKey}`;
     const existing = inFlightGets.get(cacheKey);
     if (existing) {
       return existing as Promise<ApiResponse<T>>;
@@ -66,7 +67,7 @@ export const api = {
       try {
         const res = await fetch(`${BASE_URL}${endpoint}`, {
           method: 'GET',
-          headers: getHeaders(),
+          headers: { ...(getHeaders() as Record<string, string>), ...(extraHeaders || {}) },
           signal: controller.signal,
         });
         return await parseResponse<T>(res);
@@ -89,12 +90,12 @@ export const api = {
     return reqPromise;
   },
 
-  post: async <T = any>(endpoint: string, body: any): Promise<ApiResponse<T>> => {
+  post: async <T = any>(endpoint: string, body: any, extraHeaders?: Record<string, string>): Promise<ApiResponse<T>> => {
     try {
       const isFormData = body instanceof FormData;
       const res = await fetch(`${BASE_URL}${endpoint}`, {
         method: 'POST',
-        headers: getHeaders(isFormData),
+        headers: { ...(getHeaders(isFormData) as Record<string, string>), ...(extraHeaders || {}) },
         body: isFormData ? body : JSON.stringify(body),
       });
       return await parseResponse<T>(res);

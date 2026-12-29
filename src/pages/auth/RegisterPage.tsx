@@ -55,6 +55,22 @@ export const RegisterPage: React.FC = () => {
     e.preventDefault();
     setError('');
 
+    if (!fullName.trim() || fullName.trim().length < 2) {
+      setError('Please enter your full name (at least 2 characters).');
+      return;
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setError('Please enter a valid email address.');
+      return;
+    }
+
+    const digitsOnly = phone.replace(/\D/g, '');
+    if (digitsOnly.length < 10 || digitsOnly.length > 15) {
+      setError('Please enter a valid 10-to-15 digit phone number.');
+      return;
+    }
+
     if (password.length < 8) {
       setError('Password must be at least 8 characters long.');
       return;
@@ -355,7 +371,8 @@ export const RegisterPage: React.FC = () => {
                   <input
                     type="password"
                     required
-                    placeholder="Min 6 characters"
+                    minLength={8}
+                    placeholder="Min 8 characters"
                     value={password}
                     onChange={e => setPassword(e.target.value)}
                     className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-teal-500"

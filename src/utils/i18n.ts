@@ -546,7 +546,7 @@ export function speakClinicalText(
   }
   try {
     window.speechSynthesis.cancel();
-    const cleanText = text.replace(/[*_`#>\[\]]/g, ' ').replace(/\s+/g, ' ').trim();
+    const cleanText = text.replace(/[*_`#>[\]]/g, ' ').replace(/\s+/g, ' ').trim();
     const status = getSpeechVoiceStatus(lang);
     const voices = window.speechSynthesis.getVoices?.() || [];
     const targetPrefix = status.langTag.split('-')[0].toLowerCase();

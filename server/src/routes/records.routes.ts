@@ -645,9 +645,7 @@ router.get('/verify/:token', authenticateToken, async (req: AuthenticatedRequest
 
       let hasConsent = false;
       if (isClinicalStaff && !isIssuingDoctor) {
-        const c = await db.consentRecord.findFirst({
-          where: { patientId: rx.patient.userId, doctorId: req.user!.id, status: 'ACTIVE' },
-        });
+        const c = await findActiveConsentBetween(rx.patient.userId, req.user!.id);
         hasConsent = Boolean(c);
       }
 
@@ -712,9 +710,7 @@ router.get('/verify/:token', authenticateToken, async (req: AuthenticatedRequest
 
       let hasConsent = false;
       if (isClinicalStaff) {
-        const c = await db.consentRecord.findFirst({
-          where: { patientId: report.patient.userId, doctorId: req.user!.id, status: 'ACTIVE' },
-        });
+        const c = await findActiveConsentBetween(report.patient.userId, req.user!.id);
         hasConsent = Boolean(c);
       }
 

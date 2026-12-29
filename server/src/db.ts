@@ -286,6 +286,20 @@ export function buildCentralErrorResponse(
     };
   }
 
+  if (err?.name === 'MulterError') {
+    const isTooLarge = code === 'LIMIT_FILE_SIZE';
+    return {
+      status: isTooLarge ? 413 : 400,
+      body: {
+        success: false,
+        code: code || 'UPLOAD_ERROR',
+        message: isTooLarge
+          ? 'Uploaded file exceeds the maximum allowed size limit.'
+          : 'Invalid file upload request.',
+      },
+    };
+  }
+
   const status = Number(err?.status || err?.statusCode || defaultStatus);
   const safeMessage =
     process.env.NODE_ENV === 'production' && status >= 500

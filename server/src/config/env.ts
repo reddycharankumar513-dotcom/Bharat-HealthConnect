@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import crypto from 'crypto';
 
 /**
  * Zod-validated backend environment configuration.
@@ -12,7 +13,7 @@ const EnvSchema = z.object({
   CLIENT_URL: z.string().optional(),
   ALLOWED_ORIGINS: z.string().optional(),
 
-  JWT_SECRET: z.string().min(16).default('bharat_healthconnect_secure_jwt_token_secret_2026_innovation'),
+  JWT_SECRET: z.string().min(16).optional(),
   JWT_EXPIRES_IN: z.string().default('7d'),
 
   DATABASE_PROVIDER: z.string().default('FIREBASE_FIRESTORE'),
@@ -105,4 +106,25 @@ export function maskSecret(secret?: string | null): string {
 
 export function getServerMapsApiKey(): string | undefined {
   return process.env.GOOGLE_MAPS_SERVER_API_KEY?.trim() || process.env.GOOGLE_MAPS_API_KEY?.trim() || undefined;
+}
+
+let ephemeralDevJwtSecret: string | null = null;
+
+/**
+ * Resolves JWT signing/verification secret without any hardcoded production fallback.
+ * Production deployments fail fast when JWT_SECRET is missing; dev/test generates a per-process ephemeral key.
+ */
+export function getJwtSecret(): string {
+  const configured = process.env.JWT_SECRET?.trim();
+  if (configured && configured.length >= 16) {
+    return configured;
+  }
+  const isProd = process.env.VERCEL === '1' || process.env.NODE_ENV === 'production';
+  if (isProd) {
+    throw new Error('JWT_SECRET environment variable (>= 16 chars) is required in production.');
+  }
+  if (!ephemeralDevJwtSecret) {
+    ephemeralDevJwtSecret = crypto.randomBytes(32).toString('hex');
+  }
+  return ephemeralDevJwtSecret;
 }

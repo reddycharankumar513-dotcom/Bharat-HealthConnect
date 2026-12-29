@@ -880,7 +880,7 @@ router.delete('/conversations/:id', authenticateToken, async (req: Authenticated
 // Orchestrator unified chat endpoint (+ /orchestrator/query compatibility alias)
 const handleOrchestratorChat = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const { conversationId, message, language, inputMode, reportId, rawReportText, imageId, idempotencyKey } = req.body;
+    const { conversationId, message, language, inputMode, reportId, rawReportText, imageId, idempotencyKey, consentHistoryUsed } = req.body;
     if (!message || !String(message).trim()) {
       res.status(400).json({ success: false, message: 'Message content is required.' });
       return;
@@ -896,6 +896,7 @@ const handleOrchestratorChat = async (req: AuthenticatedRequest, res: Response):
       rawReportText,
       imageId,
       idempotencyKey,
+      consentHistoryUsed: consentHistoryUsed !== undefined ? Boolean(consentHistoryUsed) : undefined,
     });
 
     res.json({ success: true, reply: result.message?.content, ...result });

@@ -61,6 +61,9 @@ export const HospitalDetailPage: React.FC = () => {
 
         <div className="relative z-10 space-y-3 max-w-3xl">
           <div className="flex flex-wrap items-center gap-2">
+            <span className="px-3 py-1 rounded-full text-xs font-bold bg-amber-400/20 text-amber-200 border border-amber-400/30">
+              Demo Directory Profile
+            </span>
             <span className="px-3 py-1 rounded-full text-xs font-bold bg-white text-slate-900 shadow">
               {hospital.type} Institution
             </span>

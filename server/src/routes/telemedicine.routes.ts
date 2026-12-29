@@ -93,6 +93,22 @@ router.post('/sessions/:id/chat', authenticateToken, async (req: AuthenticatedRe
       return;
     }
 
+    if (req.user!.role !== 'CENTRAL_ADMIN') {
+      const [pat, doc] = await Promise.all([
+        req.user!.role === 'PATIENT' ? db.patientProfile.findUnique({ where: { userId: req.user!.id }, select: { id: true } }) : Promise.resolve(null),
+        req.user!.role === 'DOCTOR' ? db.doctorProfile.findUnique({ where: { userId: req.user!.id }, select: { id: true } }) : Promise.resolve(null),
+      ]);
+      const isParticipant =
+        existing.patientId === req.user!.id ||
+        existing.doctorId === req.user!.id ||
+        (pat && existing.patientId === pat.id) ||
+        (doc && existing.doctorId === doc.id);
+      if (!isParticipant) {
+        res.status(403).json({ success: false, message: 'Forbidden: You are not a participant in this telemedicine session.' });
+        return;
+      }
+    }
+
     const history = JSON.parse(existing.chatTranscriptJson || '[]');
     history.push({
       sender: req.user!.fullName,

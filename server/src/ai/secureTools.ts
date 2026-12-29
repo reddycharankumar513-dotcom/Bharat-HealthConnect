@@ -131,12 +131,15 @@ export const SecureTools = {
         return { success: true, dataSource: 'LIVE_PLATFORM_DATA', consentVerified: true, data: records };
       }
 
-      // Doctor sees ONLY consented patient records
+      // Doctor sees ONLY active/approved non-expired consented patient records
       const consents = await db.consentRecord.findMany({
-        where: { doctorId: ctx.user.id, status: 'ACTIVE' },
-        select: { patientId: true },
+        where: { doctorId: ctx.user.id, status: { in: ['ACTIVE', 'APPROVED'] } },
+        select: { patientId: true, expiresAt: true },
       });
-      const patientUsers = consents.map((c) => c.patientId);
+      const now = new Date();
+      const patientUsers = consents
+        .filter((c) => !c.expiresAt || new Date(c.expiresAt) > now)
+        .map((c) => c.patientId);
       const profiles = await db.patientProfile.findMany({ where: { userId: { in: patientUsers } }, select: { id: true } });
       const records = await db.medicalRecord.findMany({
         where: { patientId: { in: profiles.map((p) => p.id) } },

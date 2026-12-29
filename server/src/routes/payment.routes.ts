@@ -5,14 +5,35 @@ import { authenticateToken, requireRole, AuthenticatedRequest } from '../middlew
 
 const router = Router();
 
-// Environment variables with fallback demo sandbox keys
-const RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID || 'rzp_test_BHC_2026_demo';
-const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET || 'rzp_secret_BHC_2026_demo_key';
-const RAZORPAY_WEBHOOK_SECRET = process.env.RAZORPAY_WEBHOOK_SECRET || 'rzp_webhook_secret_2026';
+const RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID?.trim() || '';
+const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET?.trim() || '';
+const RAZORPAY_WEBHOOK_SECRET = process.env.RAZORPAY_WEBHOOK_SECRET?.trim() || '';
+const IS_PRODUCTION_ENV = process.env.VERCEL === '1' || process.env.NODE_ENV === 'production';
 const IS_LIVE_RAZORPAY =
-  Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET) &&
+  Boolean(RAZORPAY_KEY_ID && RAZORPAY_KEY_SECRET) &&
   !RAZORPAY_KEY_ID.startsWith('rzp_test_BHC_') &&
-  process.env.RAZORPAY_DEMO_MODE !== 'true';
+  process.env.RAZORPAY_DEMO_MODE !== 'true' &&
+  process.env.OFFLINE_BILLING_ONLY === 'false';
+
+const PAYMENT_STAFF_ROLES = [
+  'CENTRAL_ADMIN',
+  'HOSPITAL_ADMIN',
+  'HOSPITAL_STAFF',
+  'HOSPITAL_RECEPTIONIST',
+  'PHARMACIST',
+  'PHARMACY_ADMIN',
+  'LAB_ADMIN',
+];
+
+async function canAccessPatientBillingRecord(req: AuthenticatedRequest, patientId: string): Promise<boolean> {
+  if (!req.user) return false;
+  if (PAYMENT_STAFF_ROLES.includes(req.user.role)) return true;
+  if (req.user.role === 'PATIENT') {
+    const profile = await db.patientProfile.findUnique({ where: { userId: req.user.id }, select: { id: true } });
+    return Boolean(profile && profile.id === patientId);
+  }
+  return false;
+}
 
 // Offline Authorized Billing & Receipt Policy Configuration
 router.get('/config', authenticateToken, (_req: AuthenticatedRequest, res: Response) => {
@@ -176,6 +197,11 @@ router.post('/create-order', authenticateToken, async (req: AuthenticatedRequest
       return;
     }
 
+    if (!(await canAccessPatientBillingRecord(req, invoice.patientId))) {
+      res.status(403).json({ success: false, message: 'Forbidden: You cannot initiate payment orders for another patient.' });
+      return;
+    }
+
     if (invoice.status === 'PAID') {
       res.status(400).json({ success: false, message: 'Invoice is already settled in full.' });
       return;
@@ -307,13 +333,26 @@ router.post('/verify', authenticateToken, async (req: AuthenticatedRequest, res:
   }
 
   try {
-    // 1. Verify HMAC SHA-256 signature (strict verification; demo mock signatures only when not in live mode)
-    const hmac = crypto.createHmac('sha256', RAZORPAY_KEY_SECRET);
-    hmac.update(`${razorpayOrderId}|${razorpayPaymentId}`);
-    const expectedSignature = hmac.digest('hex');
+    const preCheckInvoice = await db.invoice.findUnique({ where: { id: invoiceId }, select: { id: true, patientId: true } });
+    if (!preCheckInvoice) {
+      res.status(404).json({ success: false, message: 'Invoice record not found.' });
+      return;
+    }
+    if (!(await canAccessPatientBillingRecord(req, preCheckInvoice.patientId))) {
+      res.status(403).json({ success: false, message: 'Forbidden: You are not authorized to verify payment for this invoice.' });
+      return;
+    }
 
-    const isValidHmac = expectedSignature === razorpaySignature;
+    // 1. Verify HMAC SHA-256 signature (strict verification; sandbox signature permitted only outside production)
+    let isValidHmac = false;
+    if (RAZORPAY_KEY_SECRET) {
+      const hmac = crypto.createHmac('sha256', RAZORPAY_KEY_SECRET);
+      hmac.update(`${razorpayOrderId}|${razorpayPaymentId}`);
+      const expectedSignature = hmac.digest('hex');
+      isValidHmac = expectedSignature === razorpaySignature;
+    }
     const isDemoSandboxSignature =
+      !IS_PRODUCTION_ENV &&
       !IS_LIVE_RAZORPAY &&
       typeof razorpaySignature === 'string' &&
       razorpaySignature.startsWith('sig_mock_verified');
@@ -460,115 +499,30 @@ router.post('/verify', authenticateToken, async (req: AuthenticatedRequest, res:
 });
 
 // ==========================================
-// 4. RECORD OFFLINE / CASH PAYMENT (STAFF / CASHIER)
-// ==========================================
-router.post('/record-offline', authenticateToken, requireRole(['CENTRAL_ADMIN', 'HOSPITAL_ADMIN', 'HOSPITAL_STAFF', 'HOSPITAL_RECEPTIONIST']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  const { invoiceId, amount, paymentMethod, notes } = req.body;
-
-  if (!invoiceId || !amount) {
-    res.status(400).json({ success: false, message: 'Invoice ID and payment amount are required.' });
-    return;
-  }
-
-  try {
-    const settlement = await db.$transaction(async (tx) => {
-      const invoice = await tx.invoice.findUnique({ where: { id: invoiceId } });
-      if (!invoice) throw new Error('Invoice not found.');
-      if (invoice.status === 'PAID') throw new Error('Invoice is already settled in full.');
-
-      const payAmt = Number(amount);
-      if (payAmt <= 0) throw new Error('Amount must be positive.');
-
-      const newPaid = invoice.paidAmount + payAmt;
-      const newBalance = Math.max(0, invoice.totalAmount - newPaid - invoice.discountAmount - invoice.insuranceCovered);
-      const newStatus = newBalance === 0 ? 'PAID' : 'PARTIALLY_PAID';
-
-      const paymentCount = await tx.payment.count();
-      const paymentReference = `PAY-CASH-${new Date().getFullYear()}-${String(paymentCount + 1).padStart(4, '0')}`;
-
-      const payment = await tx.payment.create({
-        data: {
-          paymentReference,
-          invoiceId: invoice.id,
-          patientId: invoice.patientId,
-          hospitalId: invoice.hospitalId,
-          amount: payAmt,
-          paymentMethod: paymentMethod || 'CASH',
-          paymentGateway: 'CASH',
-          status: 'SUCCESS',
-          recordedBy: req.user?.fullName || 'Hospital Cashier',
-          paidAt: new Date()
-        }
-      });
-
-      await tx.paymentTransaction.create({
-        data: {
-          paymentId: payment.id,
-          transactionType: 'CHARGE',
-          amount: payAmt,
-          gatewayStatus: 'settled_offline',
-          gatewayPayload: JSON.stringify({ cashier: req.user?.fullName, notes })
-        }
-      });
-
-      const updatedInvoice = await tx.invoice.update({
-        where: { id: invoice.id },
-        data: {
-          paidAmount: newPaid,
-          outstandingBalance: newBalance,
-          status: newStatus
-        }
-      });
-
-      // Post to ledger
-      const ledgerCount = await tx.financialLedger.count();
-      await tx.financialLedger.create({
-        data: {
-          ledgerRef: `LED-${new Date().getFullYear()}-${String(ledgerCount + 1).padStart(4, '0')}`,
-          hospitalId: invoice.hospitalId,
-          entryType: 'CREDIT',
-          category: invoice.category,
-          amount: payAmt,
-          source: paymentMethod || 'CASH',
-          referenceId: invoice.id,
-          description: `Offline cashier collection for Invoice ${invoice.invoiceNumber}`
-        }
-      });
-
-      return { invoice: updatedInvoice, payment };
-    });
-
-    res.json({
-      success: true,
-      message: `Offline payment of ₹${amount} recorded successfully.`,
-      settlement
-    });
-  } catch (error: any) {
-    console.error('Failed to record offline payment:', error);
-    res.status(400).json({ success: false, message: error.message || 'Offline payment failed.' });
-  }
-});
-
-// ==========================================
-// 5. RAZORPAY WEBHOOK HANDLER
+// 4. RAZORPAY WEBHOOK HANDLER
 // ==========================================
 router.post('/webhook', async (req, res): Promise<void> => {
-  const signature = req.headers['x-razorpay-signature'] as string;
+  const signature = req.headers['x-razorpay-signature'] as string | undefined;
   const rawBody = JSON.stringify(req.body);
 
   try {
-    // Validate webhook signature if configured
-    if (signature && process.env.RAZORPAY_WEBHOOK_SECRET) {
-      const expectedSig = crypto
-        .createHmac('sha256', process.env.RAZORPAY_WEBHOOK_SECRET)
-        .update(rawBody)
-        .digest('hex');
+    if (!RAZORPAY_WEBHOOK_SECRET) {
+      res.status(503).json({ success: false, message: 'Payment webhook secret is not configured on the server.' });
+      return;
+    }
+    if (!signature) {
+      res.status(400).json({ success: false, message: 'Missing x-razorpay-signature header.' });
+      return;
+    }
+    const expectedSig = crypto
+      .createHmac('sha256', RAZORPAY_WEBHOOK_SECRET)
+      .update(rawBody)
+      .digest('hex');
 
-      if (expectedSig !== signature) {
-        console.warn('⚠️ Webhook signature mismatch.');
-        res.status(400).json({ success: false, message: 'Invalid webhook signature.' });
-        return;
-      }
+    if (expectedSig !== signature) {
+      console.warn('⚠️ Webhook signature mismatch.');
+      res.status(400).json({ success: false, message: 'Invalid webhook signature.' });
+      return;
     }
 
     const event = req.body;
@@ -660,6 +614,11 @@ router.get('/:id/receipt', authenticateToken, async (req: AuthenticatedRequest, 
 
     if (!payment) {
       res.status(404).json({ success: false, message: 'Payment record not found.' });
+      return;
+    }
+
+    if (!(await canAccessPatientBillingRecord(req, payment.patientId))) {
+      res.status(403).json({ success: false, message: 'Forbidden: You are not authorized to view this payment receipt.' });
       return;
     }
 

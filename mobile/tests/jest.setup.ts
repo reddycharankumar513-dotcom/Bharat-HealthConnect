@@ -67,9 +67,49 @@ jest.mock('expo-notifications', () => ({
 
 jest.mock('expo-file-system', () => ({
   documentDirectory: 'file:///mock-docs/',
+  cacheDirectory: 'file:///mock-cache/',
   makeDirectoryAsync: jest.fn(async () => {}),
   writeAsStringAsync: jest.fn(async () => {}),
   deleteAsync: jest.fn(async () => {}),
+  downloadAsync: jest.fn(async (_url: string, target: string) => ({ status: 200, uri: target })),
+}));
+
+jest.mock('expo-crypto', () => {
+  const nodeCrypto = require('node:crypto');
+  return {
+    getRandomBytes: jest.fn((len: number) => new Uint8Array(nodeCrypto.randomBytes(len))),
+  };
+});
+
+jest.mock('expo-sharing', () => ({
+  isAvailableAsync: jest.fn(async () => true),
+  shareAsync: jest.fn(async () => {}),
+}));
+
+jest.mock('expo-speech-recognition', () => ({
+  ExpoSpeechRecognitionModule: {
+    requestPermissionsAsync: jest.fn(async () => ({ granted: true })),
+    start: jest.fn(),
+    stop: jest.fn(),
+    abort: jest.fn(),
+    isRecognitionAvailable: jest.fn(() => true),
+  },
+  useSpeechRecognitionEvent: jest.fn(),
+}));
+
+jest.mock('@react-native-google-signin/google-signin', () => ({
+  GoogleSignin: {
+    configure: jest.fn(),
+    hasPlayServices: jest.fn(async () => true),
+    signIn: jest.fn(async () => ({ data: { idToken: null } })),
+    signOut: jest.fn(async () => {}),
+  },
+  isErrorWithCode: jest.fn(() => false),
+  statusCodes: {
+    SIGN_IN_CANCELLED: 'SIGN_IN_CANCELLED',
+    IN_PROGRESS: 'IN_PROGRESS',
+    PLAY_SERVICES_NOT_AVAILABLE: 'PLAY_SERVICES_NOT_AVAILABLE',
+  },
 }));
 
 jest.mock('firebase/app', () => ({

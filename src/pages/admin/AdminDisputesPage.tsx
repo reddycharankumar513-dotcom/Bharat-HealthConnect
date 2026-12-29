@@ -31,14 +31,19 @@ export const AdminDisputesPage: React.FC = () => {
 
   return (
     <div className="space-y-6 pb-12 max-w-5xl mx-auto">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
-          <AlertCircle className="w-6 h-6 text-purple-600" />
-          Multi-Stakeholder Dispute Mediation & Grievance Cell
-        </h1>
-        <p className="text-xs text-slate-500 mt-1">
-          Arbitration for inter-stakeholder disputes between patients, pharmacies, hospitals, and diagnostic labs
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
+            <AlertCircle className="w-6 h-6 text-purple-600" />
+            Multi-Stakeholder Dispute Mediation &amp; Grievance Cell
+          </h1>
+          <p className="text-xs text-slate-500 mt-1">
+            Arbitration for inter-stakeholder disputes between patients, pharmacies, hospitals, and diagnostic labs
+          </p>
+        </div>
+        <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+          Demo Local Sandbox Data
+        </span>
       </div>
 
       <div className="space-y-4">

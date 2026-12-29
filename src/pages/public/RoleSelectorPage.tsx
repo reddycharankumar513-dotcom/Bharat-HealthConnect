@@ -240,7 +240,7 @@ export const RoleSelectorPage: React.FC = () => {
           Experience Bharat HealthConnect
         </h1>
         <p className="text-sm text-slate-600 leading-relaxed">
-          Select any of the 15 authorized healthcare workspaces below to preview role-tailored dashboards, live clinical workflows, and data interactions.
+          Select any of the 28 authorized healthcare workspaces below to preview role-tailored dashboards, live clinical workflows, and data interactions.
         </p>
         <div className="pt-2">
           <Link

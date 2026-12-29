@@ -142,6 +142,9 @@ export const EmergencyPage: React.FC = () => {
         severity: 'CRITICAL',
       });
       if (res.success && res.request?.sosRef) {
+        if (res.request.trackingToken) {
+          sessionStorage.setItem(`bhc_sos_token_${res.request.sosRef}`, String(res.request.trackingToken));
+        }
         showToast(res.message || 'Emergency alerts sent to verified providers!', 'success');
         navigate(`/emergency/track/${res.request.sosRef}`);
       } else {

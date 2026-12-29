@@ -4,7 +4,7 @@ import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
 import { db, sendRouteError } from '../db.js';
-import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
+import { authenticateToken, requireRole, AuthenticatedRequest, findActiveConsentBetween } from '../middleware/auth.js';
 import { readPrivateMedicalFileBuffer, savePrivateMedicalFile } from '../services/privateStorage.js';
 import {
   findIdempotencyRecordInTx,
@@ -209,10 +209,13 @@ router.get('/bookings', authenticateToken, async (req: AuthenticatedRequest, res
       }
     } else if (req.user!.role === 'DOCTOR') {
       const activeConsents = await db.consentRecord.findMany({
-        where: { doctorId: req.user!.id, status: 'ACTIVE' },
-        select: { patientId: true }
+        where: { doctorId: req.user!.id, status: { in: ['ACTIVE', 'APPROVED'] } },
+        select: { patientId: true, expiresAt: true }
       });
-      const consentedUserIds = activeConsents.map((c) => c.patientId);
+      const now = new Date();
+      const consentedUserIds = activeConsents
+        .filter((c) => !c.expiresAt || new Date(c.expiresAt) > now)
+        .map((c) => c.patientId);
       where.patient = { userId: { in: consentedUserIds } };
     }
 
@@ -768,14 +771,8 @@ router.get('/reports/download/:id', authenticateToken, async (req: Authenticated
 
     let isAuthorizedDoctor = false;
     if (req.user!.role === 'DOCTOR') {
-      const consent = await db.consentRecord.findFirst({
-        where: {
-          patientId: report.patient.user.id,
-          doctorId: req.user!.id,
-          status: 'ACTIVE'
-        }
-      });
-      isAuthorizedDoctor = !!consent;
+      const consent = await findActiveConsentBetween(report.patient.user.id, req.user!.id);
+      isAuthorizedDoctor = Boolean(consent);
     }
 
     if (!isOwner && !isLabStaff && !isAuthorizedDoctor) {
@@ -1117,9 +1114,7 @@ async function resolveAuthorizedLabReport(idOrNumber: string, req: Authenticated
   let isAuthorizedDoctor = false;
   if (req.user!.role === 'DOCTOR') {
     const isReferring = report.doctor?.userId === req.user!.id;
-    const consent = await db.consentRecord.findFirst({
-      where: { patientId: report.patient.user.id, doctorId: req.user!.id, status: 'ACTIVE' },
-    });
+    const consent = await findActiveConsentBetween(report.patient.user.id, req.user!.id);
     isAuthorizedDoctor = isReferring || Boolean(consent);
   }
 

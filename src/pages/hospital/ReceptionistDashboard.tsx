@@ -7,6 +7,8 @@ import { Ticket, Users, BedDouble, CreditCard, Clock, Megaphone, UserPlus, Arrow
 
 export const ReceptionistDashboard: React.FC = () => {
   const { authUser, showToast } = useApp();
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [bedStats, setBedStats] = useState<any>(null);
   const [tokens, setTokens] = useState<any[]>([]);
   const [appointments, setAppointments] = useState<any[]>([]);
@@ -14,14 +16,25 @@ export const ReceptionistDashboard: React.FC = () => {
   const [walkIn, setWalkIn] = useState({ patientName: '', patientPhone: '', department: 'Cardiology', queueType: 'OPD', priority: 'NORMAL' });
 
   const loadDesk = async () => {
-    const [bRes, qRes, aRes] = await Promise.all([
-      api.get('/beds/analytics'),
-      api.get('/queues?status=WAITING'),
-      api.get('/v1/appointments'),
-    ]);
-    if (bRes.success) setBedStats(bRes.analytics);
-    if (qRes.success) setTokens(qRes.tokens || []);
-    if (aRes.success) setAppointments(aRes.appointments || []);
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const [bRes, qRes, aRes] = await Promise.all([
+        api.get('/beds/analytics'),
+        api.get('/queues?status=WAITING'),
+        api.get('/v1/appointments'),
+      ]);
+      if (bRes.success) setBedStats(bRes.analytics);
+      if (qRes.success) setTokens(qRes.tokens || []);
+      if (aRes.success) setAppointments(aRes.appointments || []);
+      if (!bRes.success && !qRes.success && !aRes.success) {
+        setLoadError(bRes.message || qRes.message || aRes.message || 'Failed to load OPD reception desk.');
+      }
+    } catch (err: any) {
+      setLoadError(err?.message || 'Failed to load OPD reception desk.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleConfirmOrCheckIn = async (aptId: string, nextStatus: 'Confirmed' | 'Checked In') => {
@@ -132,6 +145,18 @@ export const ReceptionistDashboard: React.FC = () => {
           </Link>
         </div>
       </div>
+
+      {loading && (
+        <div className="p-3 rounded-2xl bg-white border border-slate-200 text-xs text-slate-500 animate-pulse">
+          Loading reception desk tokens and bed availability...
+        </div>
+      )}
+      {loadError && (
+        <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center justify-between">
+          <span>{loadError}</span>
+          <button type="button" onClick={loadDesk} className="px-3 py-1 rounded-lg bg-rose-600 text-white font-bold">Retry</button>
+        </div>
+      )}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard title="Waiting Tokens" value={tokens.length} subtitle="Active desk queue" icon={<Clock className="w-5 h-5 text-sky-600" />} iconBgColor="bg-sky-50" />

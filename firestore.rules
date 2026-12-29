@@ -156,15 +156,16 @@ service cloud.firestore {
 
     match /doctors/{doctorId} {
       allow read: if true;
-      allow write: if userRole() in ['CENTRAL_ADMIN', 'HOSPITAL_ADMIN', 'DOCTOR'];
+      allow write: if userRole() in ['CENTRAL_ADMIN', 'HOSPITAL_ADMIN'] ||
+        (userRole() == 'DOCTOR' && resource.data.userId == request.auth.uid);
     }
 
     match /patients/{patientUid} {
       allow read: if isAuthenticated() && (
         request.auth.uid == patientUid ||
-        userRole() in ['DOCTOR', 'NURSE'] // Consent verified server-side; CENTRAL_ADMIN blocked from unrestricted PHI
+        resource.data.userId == request.auth.uid
       );
-      allow write: if isAuthenticated() && request.auth.uid == patientUid;
+      allow write: if isAuthenticated() && (request.auth.uid == patientUid || resource.data.userId == request.auth.uid);
     }
 
     match /appointments/{aptId} {
@@ -187,30 +188,31 @@ service cloud.firestore {
     match /medicalImages/{imageId} {
       allow read: if isAuthenticated() && (
         resource.data.patientUid == request.auth.uid ||
-        userRole() in ['DOCTOR', 'HOSPITAL_ADMIN']
+        (resource.data.consentGranted == true && resource.data.consentedDoctorUid == request.auth.uid && userRole() == 'DOCTOR')
       );
       allow write: if false;
     }
 
     match /pharmacies/{pharmacyId} {
       allow read: if true;
-      allow write: if userRole() in ['PHARMACY_ADMIN', 'CENTRAL_ADMIN'];
+      allow write: if userRole() == 'CENTRAL_ADMIN' || (userRole() == 'PHARMACY_ADMIN' && request.auth.token.pharmacyId == pharmacyId);
     }
 
     match /pharmacyInventory/{itemId} {
       allow read: if true;
-      allow write: if userRole() in ['PHARMACY_ADMIN', 'PHARMACIST'];
+      allow write: if userRole() in ['PHARMACY_ADMIN', 'PHARMACIST'] && request.auth.token.pharmacyId == resource.data.pharmacyId;
     }
 
     match /diagnosticLabs/{labId} {
       allow read: if true;
-      allow write: if userRole() in ['LAB_ADMIN', 'CENTRAL_ADMIN'];
+      allow write: if userRole() == 'CENTRAL_ADMIN' || (userRole() == 'LAB_ADMIN' && request.auth.token.laboratoryId == labId);
     }
 
     match /labReports/{reportId} {
       allow read: if isAuthenticated() && (
         resource.data.patientUid == request.auth.uid ||
-        userRole() in ['DOCTOR', 'LAB_ADMIN', 'LAB_STAFF']
+        (userRole() in ['LAB_ADMIN', 'LAB_STAFF'] && request.auth.token.laboratoryId == resource.data.laboratoryId) ||
+        (userRole() == 'DOCTOR' && resource.data.consentedDoctorUid == request.auth.uid)
       );
       allow write: if false;
     }

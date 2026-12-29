@@ -365,7 +365,7 @@ export const LoginPage: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
               <span className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
                 <ShieldCheck className="w-3.5 h-3.5 text-teal-600" />
-                One-Click Sandbox Roles (15 Synthetic Accounts)
+                One-Click Sandbox Roles ({demoAccounts.length} Synthetic Accounts)
               </span>
               <span className="text-[11px] font-mono bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-full">
                 Password: Demo@1234 • Synthetic Data Only

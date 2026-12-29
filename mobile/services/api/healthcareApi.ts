@@ -1,4 +1,10 @@
-import { mobileApi } from './client';
+import {
+  clearSecureSosToken,
+  downloadAuthenticatedPdf,
+  getSecureSosToken,
+  mobileApi,
+  saveSecureSosToken,
+} from './client';
 import { signInMobileWithFirebaseEmail, isMobileFirebaseConfigured } from '../firebase/firebaseClient';
 
 export const healthcareApi = {
@@ -72,12 +78,24 @@ export const healthcareApi = {
   publishLabResults: (bookingId: string, payload: { entries: any[]; pathologistName?: string; summaryNotes?: string }) =>
     mobileApi.post(`/v1/labs/bookings/${bookingId}/results`, payload),
   listMyReports: () => mobileApi.get('/lab/reports/my-reports'),
+  downloadPrescriptionPdf: (rxId: string, referenceNumber?: string) =>
+    downloadAuthenticatedPdf(`/v1/prescriptions/${rxId}/pdf`, `${referenceNumber || rxId}.pdf`),
+  downloadLabReportPdf: (reportId: string, reportNumber?: string) =>
+    downloadAuthenticatedPdf(`/v1/labs/reports/${reportId}/pdf`, `${reportNumber || reportId}.pdf`),
+  verifyRecordQr: (token: string) => mobileApi.get(`/v1/records/verify/${encodeURIComponent(token)}`),
 
   // PHR, Consent & R3 HL7 FHIR R4
   getUnifiedPatientRecords: (patientId: string) => mobileApi.get(`/v1/patients/${patientId}/records`),
   getMyPhr: () => mobileApi.get('/v1/records/phr'),
   getConsents: () => mobileApi.get('/v1/records/consent'),
-  grantConsent: (doctorUserId: string, scope = 'ALL_RECORDS') => mobileApi.post('/v1/records/consent', { doctorUserId, scope }),
+  grantConsent: (doctorUserId: string, scope = 'ALL_RECORDS', categories?: string[], durationDays = 90) =>
+    mobileApi.post('/v1/records/consent', { doctorUserId, scope, categories, durationDays }),
+  requestPatientConsent: (payload: { patientId: string; purpose: string; categories: string[]; durationDays?: number }) =>
+    mobileApi.post('/v1/records/consent/request', payload),
+  respondToConsentRequest: (
+    consentId: string,
+    payload: { decision: 'APPROVED' | 'REJECTED'; categories?: string[]; durationDays?: number }
+  ) => mobileApi.patch(`/v1/records/consent/${consentId}/respond`, payload),
   revokeConsent: (consentId: string) => mobileApi.patch(`/v1/records/consent/${consentId}/revoke`, {}),
   exportFhirBundle: (patientId: string) => mobileApi.get(`/v1/fhir/patient/${patientId}`),
   importFhirBundle: (fhirBundle: Record<string, unknown>) => mobileApi.post('/v1/fhir/import', { fhirBundle }),
@@ -89,24 +107,52 @@ export const healthcareApi = {
   aiChat: (payload: { message: string; language?: string; inputMode?: string; consentHistoryUsed?: boolean }) =>
     mobileApi.post('/ai/orchestrator/chat', payload),
   analyzeReport: (payload: { reportText?: string; entries?: any[] }) => mobileApi.post('/ai/report-analyzer', payload),
+  extractReportFile: (formData: FormData) => mobileApi.post('/ai/report-analyzer/extract-file', formData),
+  getAiConsents: () => mobileApi.get('/ai/consents'),
+  updateAiConsent: (scope: string, granted: boolean) => mobileApi.put('/ai/consents', { scope, granted }),
   getTrainedModels: () => mobileApi.get('/ai/trained-models'),
   uploadVisionImage: (formData: FormData) => mobileApi.post('/ai/vision/upload', formData),
   listVisionImages: () => mobileApi.get('/ai/vision/images'),
   reviewVisionImage: (id: string, payload: Record<string, unknown>) => mobileApi.put(`/ai/vision/${id}/review`, payload),
 
-  // Emergency SOS (Public & Operator)
-  triggerSos: (payload: {
-    latitude?: number;
-    longitude?: number;
-    accuracyMeters?: number;
-    manualLocation?: string;
+  // Emergency SOS (Public & Operator — aligned with backend trackingToken & X-SOS-Token)
+  async triggerSos(payload: {
+    lat?: number;
+    lng?: number;
+    gpsAccuracyM?: number;
+    locationSource?: 'GPS' | 'MANUAL' | 'FALLBACK_CITY';
+    pickupAddress?: string;
     emergencyType: string;
-    patientName?: string;
-    contactPhone?: string;
-    isForSelf?: boolean;
-  }) => mobileApi.post('/emergency/sos', payload, { skipAuth: true }),
-  cancelSos: (sosRef: string) => mobileApi.post(`/emergency/sos/${sosRef}/cancel`, {}, { skipAuth: true }),
-  trackSos: (sosRef: string) => mobileApi.get(`/emergency/track/${sosRef}`, { skipAuth: true }),
+    callerName?: string;
+    callerPhone?: string;
+    forSelf?: boolean;
+    notes?: string;
+    idempotencyKey?: string;
+  }) {
+    const res: any = await mobileApi.post('/emergency/sos', payload, { skipAuth: true });
+    const sosRef = res?.request?.sosRef || res?.request?.id;
+    const tok = res?.request?.trackingToken;
+    if (sosRef && tok) {
+      await saveSecureSosToken(String(sosRef), String(tok));
+    }
+    return res;
+  },
+  async cancelSos(sosRef: string, reason?: string) {
+    const tok = await getSecureSosToken(sosRef);
+    const res = await mobileApi.post(
+      `/emergency/sos/${encodeURIComponent(sosRef)}/cancel`,
+      reason ? { reason } : {},
+      { headers: tok ? { 'X-SOS-Token': tok } : undefined }
+    );
+    await clearSecureSosToken(sosRef);
+    return res;
+  },
+  async trackSos(sosRef: string) {
+    const tok = await getSecureSosToken(sosRef);
+    return mobileApi.get(`/emergency/track/${encodeURIComponent(sosRef)}`, {
+      headers: tok ? { 'X-SOS-Token': tok } : undefined,
+    });
+  },
   nearbyEmergency: (lat: number, lng: number) => mobileApi.get(`/emergency/nearby?lat=${lat}&lng=${lng}`, { skipAuth: true }),
   listAmbulances: () => mobileApi.get('/emergency/ambulances'),
   respondDispatch: (attemptId: string, decision: 'ACCEPT' | 'DECLINE') =>
@@ -144,6 +190,12 @@ export const healthcareApi = {
     mobileApi.get(`/notifications?lang=${lang}&unreadOnly=${unreadOnly}`),
   markNotificationRead: (id: string) => mobileApi.patch(`/notifications/${id}/read`, {}),
   markAllNotificationsRead: () => mobileApi.patch('/notifications/read-all', {}),
+  getNotificationPreferences: () => mobileApi.get('/notifications/preferences'),
+  updateNotificationPreferences: (payload: { inAppEnabled?: boolean; pushEnabled?: boolean; smsEnabled?: boolean }) =>
+    mobileApi.put('/notifications/preferences', payload),
+  registerPushDeviceToken: (token: string, platform: 'android' | 'ios' | 'web' = 'android') =>
+    mobileApi.post('/notifications/device-token', { token, platform }),
+  unregisterPushDeviceToken: () => mobileApi.del('/notifications/device-token'),
   listFamilyAndCaregivers: () => mobileApi.get('/family'),
   addFamilyMember: (payload: Record<string, unknown>) => mobileApi.post('/family/members', payload),
   addCaregiverPermission: (payload: Record<string, unknown>) => mobileApi.post('/family/caregivers', payload),

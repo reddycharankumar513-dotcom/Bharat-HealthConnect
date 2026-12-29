@@ -1,19 +1,34 @@
 import { initializeApp, getApps, FirebaseApp } from 'firebase/app';
-import { getAuth, Auth, signInWithEmailAndPassword, sendPasswordResetEmail, signOut } from 'firebase/auth';
+import {
+  getAuth,
+  Auth,
+  GoogleAuthProvider,
+  signInWithCredential,
+  signInWithEmailAndPassword,
+  sendPasswordResetEmail,
+  signOut,
+} from 'firebase/auth';
 import { initializeFirestore, getFirestore, Firestore } from 'firebase/firestore';
 import { getStorage, FirebaseStorage } from 'firebase/storage';
+import { GoogleSignin, isErrorWithCode, statusCodes } from '@react-native-google-signin/google-signin';
 import Constants from 'expo-constants';
 
 const extra = (Constants.expoConfig?.extra || {}) as Record<string, string>;
 
 const firebaseConfig = {
-  apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY || '',
+  apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY || extra.firebaseApiKey || '',
   authDomain: process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN || extra.firebaseAuthDomain || '',
   projectId: process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID || extra.firebaseProjectId || '',
   storageBucket: process.env.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET || extra.firebaseStorageBucket || '',
   messagingSenderId: process.env.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || '',
-  appId: process.env.EXPO_PUBLIC_FIREBASE_APP_ID || '',
+  appId: process.env.EXPO_PUBLIC_FIREBASE_APP_ID || extra.firebaseAppId || '',
 };
+
+const GOOGLE_WEB_CLIENT_ID = (
+  process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ||
+  extra.googleWebClientId ||
+  ''
+).trim();
 
 const RAW_DB_ID = (
   process.env.EXPO_PUBLIC_FIREBASE_DATABASE_ID ||
@@ -28,9 +43,14 @@ let appInstance: FirebaseApp | null = null;
 let authInstance: Auth | null = null;
 let dbInstance: Firestore | null = null;
 let storageInstance: FirebaseStorage | null = null;
+let googleConfigured = false;
 
 export function isMobileFirebaseConfigured(): boolean {
   return Boolean(firebaseConfig.apiKey && firebaseConfig.projectId);
+}
+
+export function isGoogleSignInConfigured(): boolean {
+  return Boolean(isMobileFirebaseConfigured() && GOOGLE_WEB_CLIENT_ID);
 }
 
 export function getMobileFirebaseApp(): FirebaseApp | null {
@@ -91,6 +111,50 @@ export async function signInMobileWithFirebaseEmail(email: string, password: str
   return cred.user.getIdToken();
 }
 
+export async function signInMobileWithGoogle(): Promise<string> {
+  const auth = getMobileAuth();
+  if (!auth) {
+    throw new Error('Firebase web configuration (EXPO_PUBLIC_FIREBASE_API_KEY / PROJECT_ID) is not configured.');
+  }
+  if (!GOOGLE_WEB_CLIENT_ID) {
+    throw new Error('Google Sign-In requires EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID from Firebase Android/Web OAuth settings.');
+  }
+
+  if (!googleConfigured) {
+    GoogleSignin.configure({
+      webClientId: GOOGLE_WEB_CLIENT_ID,
+      offlineAccess: false,
+      scopes: ['profile', 'email'],
+    });
+    googleConfigured = true;
+  }
+
+  try {
+    await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+    const response = await GoogleSignin.signIn();
+    const idToken = response?.data?.idToken;
+    if (!idToken) {
+      throw new Error('Google Sign-In did not return an ID token. Verify Android SHA-1 and Web Client ID in Firebase Console.');
+    }
+    const credential = GoogleAuthProvider.credential(idToken);
+    const firebaseCred = await signInWithCredential(auth, credential);
+    return await firebaseCred.user.getIdToken(true);
+  } catch (err: any) {
+    if (isErrorWithCode(err)) {
+      if (err.code === statusCodes.SIGN_IN_CANCELLED) {
+        throw new Error('Google Sign-In was cancelled.');
+      }
+      if (err.code === statusCodes.IN_PROGRESS) {
+        throw new Error('Google Sign-In is already in progress.');
+      }
+      if (err.code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
+        throw new Error('Google Play Services is unavailable or needs updating on this Android device.');
+      }
+    }
+    throw new Error(err?.message || 'Google Sign-In failed.');
+  }
+}
+
 export async function sendMobileFirebasePasswordReset(email: string): Promise<boolean> {
   const auth = getMobileAuth();
   if (!auth) return false;
@@ -103,4 +167,5 @@ export async function signOutMobileFirebase(): Promise<void> {
   if (auth) {
     await signOut(auth).catch(() => {});
   }
+  await GoogleSignin.signOut().catch(() => {});
 }

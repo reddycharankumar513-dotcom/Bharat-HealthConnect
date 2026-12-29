@@ -7,12 +7,14 @@ import { ActionButton, HealthcareCard, useAppTheme } from '@/components/ui/Theme
 import { COLORS } from '@/utils/theme';
 
 const STEPS = [
-  { id: 1, title: 'Choose Preferred Language', desc: 'Select English, Telugu, Hindi, Tamil, Kannada, or Malayalam for voice & UI.' },
+  { id: 1, title: 'Choose Preferred Language', desc: 'Select English, Telugu, or Hindi for voice triage & healthcare screens.' },
   { id: 2, title: 'Discover Connected Healthcare', desc: 'Find verified hospitals, specialist doctors, licensed pharmacies & NABL diagnostic labs across India.' },
-  { id: 3, title: 'ABHA Locker & HL7 FHIR R4', desc: 'Control doctor record consent with 1 tap and export/import valid HL7 FHIR R4 health bundles.' },
+  { id: 3, title: 'ABHA Locker & HL7 FHIR R4', desc: 'Control doctor record consent with 1 tap and download your encrypted prescriptions & lab reports.' },
   { id: 4, title: 'Grounded Multi-Agent AI', desc: 'WHO/ICMR-cited preliminary guidance, lab unit explanations, and deterministic 112/108 emergency escalation.' },
-  { id: 5, title: 'Emergency SOS & Offline Readiness', desc: 'Trigger 1-tap GPS SOS without login, or configure offline medical & speech model packs.' },
+  { id: 5, title: 'Emergency SOS & Offline Readiness', desc: 'Trigger 1-tap GPS SOS without login, and opt into encrypted local health records.' },
 ];
+
+const V1_ONBOARDING_LANGUAGES = SUPPORTED_LANGUAGES.filter((l) => ['en-IN', 'te-IN', 'hi-IN'].includes(l.code));
 
 export default function OnboardingScreen() {
   const router = useRouter();
@@ -58,7 +60,7 @@ export default function OnboardingScreen() {
 
         {stepIndex === 0 && (
           <View style={styles.langGrid}>
-            {SUPPORTED_LANGUAGES.map((lang) => {
+            {V1_ONBOARDING_LANGUAGES.map((lang) => {
               const selected = language === lang.code;
               return (
                 <Pressable

@@ -1,4 +1,8 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { ExpoConfig, ConfigContext } from 'expo/config';
+
+const hasGoogleServicesAndroid = fs.existsSync(path.resolve(__dirname, 'google-services.json'));
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
@@ -76,6 +80,14 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         color: '#0D9488',
       },
     ],
+    [
+      'expo-speech-recognition',
+      {
+        microphonePermission: 'Allow Bharat HealthConnect to listen to symptoms in English, Hindi, or Telugu.',
+        speechRecognitionPermission: 'Allow Android Speech Recognition for multilingual voice triage.',
+      },
+    ],
+    ...(hasGoogleServicesAndroid ? ['@react-native-google-signin/google-signin'] : []),
   ],
   extra: {
     apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL || 'https://bharat-healthconnect.vercel.app',
@@ -83,6 +95,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     firebaseDatabaseId: process.env.EXPO_PUBLIC_FIREBASE_DATABASE_ID || '(default)',
     firebaseAuthDomain: process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN || 'healthconnect-8d343.firebaseapp.com',
     firebaseStorageBucket: process.env.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET || 'healthconnect-8d343.firebasestorage.app',
+    firebaseApiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY || '',
+    firebaseAppId: process.env.EXPO_PUBLIC_FIREBASE_APP_ID || '',
+    googleWebClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || '',
+    googleAndroidClientId: process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID || '',
     eas: {
       projectId: process.env.EXPO_PUBLIC_EAS_PROJECT_ID || 'bharat-healthconnect-mobile-placeholder',
     },

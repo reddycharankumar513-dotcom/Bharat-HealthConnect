@@ -1,6 +1,6 @@
 import React from 'react';
-import { Redirect } from 'expo-router';
+import { AccountProfileView } from '@/components/profile/AccountProfileView';
 
-export default function DoctorProfileAlias() {
-  return <Redirect href="/(patient)/profile" />;
+export default function DoctorProfileScreen() {
+  return <AccountProfileView />;
 }

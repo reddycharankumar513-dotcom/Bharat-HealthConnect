@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { db } from '../db.js';
 import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
+import { getJwtSecret } from '../config/env.js';
 import { createRateLimiter } from '../middleware/rateLimiter.js';
 import { getFirebaseStatus } from '../services/firebaseEmergency.js';
 import {
@@ -20,7 +21,15 @@ import {
 } from '../services/emergencyDispatch.js';
 
 const router = Router();
-const JWT_SECRET = process.env.JWT_SECRET || 'bharat_healthconnect_secure_jwt_token_secret_2026_innovation';
+const EMERGENCY_ACCESS_ROLES = new Set([
+  'CENTRAL_ADMIN',
+  'HOSPITAL_ADMIN',
+  'HOSPITAL_STAFF',
+  'HOSPITAL_RECEPTIONIST',
+  'AMBULANCE_OPERATOR',
+  'DOCTOR',
+  'NURSE',
+]);
 
 // Generous emergency abuse protection rate-limiter that still serves 112/108 instructions on burst limit
 const emergencySosLimiter = createRateLimiter({
@@ -29,16 +38,44 @@ const emergencySosLimiter = createRateLimiter({
   message: 'High SOS request rate detected. Please call 112 or 108 immediately for urgent dispatch.',
 });
 
-function extractOptionalUserId(req: Request): string | null {
+function extractOptionalActor(req: Request): { id: string; role?: string } | null {
   try {
     const authHeader = req.headers['authorization'];
     const token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.split(' ')[1] : null;
     if (!token) return null;
-    const decoded = jwt.verify(token, JWT_SECRET) as { id?: string };
-    return decoded?.id || null;
+    const decoded = jwt.verify(token, getJwtSecret()) as { id?: string; role?: string };
+    return decoded?.id ? { id: decoded.id, role: decoded.role } : null;
   } catch {
     return null;
   }
+}
+
+function getSosTokenFromRequest(req: Request): string {
+  const hdr = req.headers['x-sos-token'];
+  const qTok = req.query.token;
+  const bTok = req.body?.trackingToken;
+  return String((Array.isArray(hdr) ? hdr[0] : hdr) || qTok || bTok || '').trim();
+}
+
+async function isAuthorizedForSos(
+  req: Request,
+  requestRecord: { userId?: string | null; trackingToken?: string | null }
+): Promise<{ ok: boolean; actorId: string | null }> {
+  const providedTok = getSosTokenFromRequest(req);
+  const actor = extractOptionalActor(req);
+  if (providedTok && requestRecord.trackingToken && providedTok === requestRecord.trackingToken) {
+    return { ok: true, actorId: actor?.id || null };
+  }
+  if (actor) {
+    if (requestRecord.userId && actor.id === requestRecord.userId) {
+      return { ok: true, actorId: actor.id };
+    }
+    const dbUser = await db.user.findUnique({ where: { id: actor.id }, select: { role: true } });
+    if (dbUser?.role && EMERGENCY_ACCESS_ROLES.has(dbUser.role)) {
+      return { ok: true, actorId: actor.id };
+    }
+  }
+  return { ok: false, actorId: actor?.id || null };
 }
 
 // GET /api/emergency/nearby - Public nearby clinically verified ER hospitals + available online ambulances
@@ -81,7 +118,7 @@ router.get('/nearby', async (req: Request, res: Response): Promise<void> => {
 // POST /api/emergency/sos - ZERO login or payment gate SOS activation & provider alerting
 router.post('/sos', emergencySosLimiter, async (req: Request, res: Response): Promise<void> => {
   try {
-    const optionalUserId = extractOptionalUserId(req);
+    const optionalUserId = extractOptionalActor(req)?.id || null;
     const {
       callerName,
       callerPhone,
@@ -149,11 +186,23 @@ router.post('/sos', emergencySosLimiter, async (req: Request, res: Response): Pr
   }
 });
 
-// POST /api/emergency/sos/:sosRef/cancel - Accidental cancellation without obstructive barriers
+// POST /api/emergency/sos/:sosRef/cancel - Accidental cancellation protected by tracking token or authorized caller
 router.post('/sos/:sosRef/cancel', async (req: Request, res: Response): Promise<void> => {
   try {
-    const actorId = extractOptionalUserId(req);
-    const updated = await cancelEmergencyRequest(req.params.sosRef, actorId, req.body?.reason);
+    const existing = await db.emergencyRequest.findFirst({
+      where: { OR: [{ sosRef: req.params.sosRef }, { id: req.params.sosRef }] },
+      select: { id: true, sosRef: true, userId: true, trackingToken: true },
+    });
+    if (!existing) {
+      res.status(404).json({ success: false, message: 'Emergency SOS request not found.' });
+      return;
+    }
+    const authz = await isAuthorizedForSos(req, existing);
+    if (!authz.ok) {
+      res.status(401).json({ success: false, message: 'Valid SOS tracking token or authorization required to cancel.' });
+      return;
+    }
+    const updated = await cancelEmergencyRequest(req.params.sosRef, authz.actorId, req.body?.reason);
     res.json({ success: true, request: updated, message: 'Emergency SOS cancelled and resources released.' });
   } catch (err: any) {
     if (err?.message === 'SOS_REQUEST_NOT_FOUND') {
@@ -164,7 +213,7 @@ router.post('/sos/:sosRef/cancel', async (req: Request, res: Response): Promise<
   }
 });
 
-// GET /api/emergency/track/:sosRef - Real-time emergency status & active ambulance telemetry
+// GET /api/emergency/track/:sosRef - Real-time emergency status & active ambulance telemetry (token/auth gated)
 router.get('/track/:sosRef', async (req: Request, res: Response): Promise<void> => {
   try {
     const request = await db.emergencyRequest.findFirst({
@@ -185,6 +234,15 @@ router.get('/track/:sosRef', async (req: Request, res: Response): Promise<void> 
 
     if (!request) {
       res.status(404).json({ success: false, message: 'SOS tracking reference not found.' });
+      return;
+    }
+
+    const authz = await isAuthorizedForSos(req, request);
+    if (!authz.ok) {
+      res.status(401).json({
+        success: false,
+        message: 'Authorization or valid SOS tracking token is required to view live emergency telemetry.',
+      });
       return;
     }
 

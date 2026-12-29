@@ -166,6 +166,17 @@ router.post('/claims', authenticateToken, async (req: AuthenticatedRequest, res:
       return;
     }
 
+    if (req.user?.role === 'PATIENT') {
+      const patient = await db.patientProfile.findUnique({ where: { userId: req.user.id }, select: { id: true } });
+      if (!patient || invoice.patientId !== patient.id || policy.patientId !== patient.id) {
+        res.status(403).json({ success: false, message: 'Forbidden: Claims may only be filed for your own policy and invoice.' });
+        return;
+      }
+    } else if (!['CENTRAL_ADMIN', 'HOSPITAL_ADMIN', 'HOSPITAL_STAFF', 'INSURANCE_ADMIN'].includes(req.user!.role)) {
+      res.status(403).json({ success: false, message: 'Forbidden: Role not permitted to file insurance claims.' });
+      return;
+    }
+
     const amount = Number(claimAmount);
     if (amount > policy.remainingAmount) {
       res.status(400).json({

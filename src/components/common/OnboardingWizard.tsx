@@ -141,11 +141,11 @@ const STEPS: Record<Language, Array<{ title: string; subtitle: string; body: str
 };
 
 const STEP_ICONS = [
-  <Globe className="w-6 h-6 text-teal-600" />,
-  <Calendar className="w-6 h-6 text-sky-600" />,
-  <FileCheck2 className="w-6 h-6 text-emerald-600" />,
-  <Bot className="w-6 h-6 text-indigo-600" />,
-  <Siren className="w-6 h-6 text-rose-600" />,
+  <Globe key="globe" className="w-6 h-6 text-teal-600" />,
+  <Calendar key="calendar" className="w-6 h-6 text-sky-600" />,
+  <FileCheck2 key="filecheck" className="w-6 h-6 text-emerald-600" />,
+  <Bot key="bot" className="w-6 h-6 text-indigo-600" />,
+  <Siren key="siren" className="w-6 h-6 text-rose-600" />,
 ];
 
 export const OnboardingWizard: React.FC = () => {

@@ -104,6 +104,17 @@ router.get('/:id', authenticateToken, async (req: AuthenticatedRequest, res: Res
       return;
     }
 
+    if (req.user?.role === 'PATIENT') {
+      const patient = await db.patientProfile.findUnique({ where: { userId: req.user.id }, select: { id: true } });
+      if (!patient || patient.id !== invoice.patientId) {
+        res.status(403).json({ success: false, message: 'Forbidden: You can only download your own invoices.' });
+        return;
+      }
+    } else if (!['CENTRAL_ADMIN', 'HOSPITAL_ADMIN', 'HOSPITAL_STAFF', 'HOSPITAL_RECEPTIONIST', 'PHARMACIST', 'PHARMACY_ADMIN', 'LAB_ADMIN', 'INSURANCE_ADMIN'].includes(req.user!.role)) {
+      res.status(403).json({ success: false, message: 'Forbidden: Role not permitted to view billing invoices.' });
+      return;
+    }
+
     // Role check: If patient, must be owner
     if (req.user?.role === 'PATIENT') {
       const patient = await db.patientProfile.findUnique({ where: { userId: req.user.id } });
@@ -239,7 +250,11 @@ router.post('/', authenticateToken, requireRole(['CENTRAL_ADMIN', 'HOSPITAL_ADMI
 // ==========================================
 // 4. AUTO-GENERATE INVOICE FROM WORKFLOW
 // ==========================================
-router.post('/auto-generate', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post(
+  '/auto-generate',
+  authenticateToken,
+  requireRole(['CENTRAL_ADMIN', 'HOSPITAL_ADMIN', 'HOSPITAL_STAFF', 'HOSPITAL_RECEPTIONIST', 'PHARMACIST', 'PHARMACY_ADMIN', 'LAB_ADMIN', 'LAB_STAFF', 'DOCTOR']),
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { source, sourceId, patientId, hospitalId } = req.body; // source: 'APPOINTMENT' | 'ADMISSION' | 'PHARMACY' | 'LAB'
 
@@ -400,6 +415,17 @@ router.get('/:id/pdf', authenticateToken, async (req: AuthenticatedRequest, res:
 
     if (!invoice) {
       res.status(404).json({ success: false, message: 'Invoice not found.' });
+      return;
+    }
+
+    if (req.user?.role === 'PATIENT') {
+      const patient = await db.patientProfile.findUnique({ where: { userId: req.user.id }, select: { id: true } });
+      if (!patient || patient.id !== invoice.patientId) {
+        res.status(403).json({ success: false, message: 'Forbidden: You can only download your own invoices.' });
+        return;
+      }
+    } else if (!['CENTRAL_ADMIN', 'HOSPITAL_ADMIN', 'HOSPITAL_STAFF', 'HOSPITAL_RECEPTIONIST', 'PHARMACIST', 'PHARMACY_ADMIN', 'LAB_ADMIN', 'INSURANCE_ADMIN'].includes(req.user!.role)) {
+      res.status(403).json({ success: false, message: 'Forbidden: Role not permitted to view billing invoices.' });
       return;
     }
 

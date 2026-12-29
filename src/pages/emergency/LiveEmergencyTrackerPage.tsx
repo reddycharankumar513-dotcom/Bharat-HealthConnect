@@ -52,7 +52,11 @@ export const LiveEmergencyTrackerPage: React.FC = () => {
           setErrorMsg(res.message || 'Shared tracking link unavailable.');
         }
       } else if (sosRef) {
-        const res: any = await api.get(`/emergency/track/${sosRef}`);
+        const storedTok = sessionStorage.getItem(`bhc_sos_token_${sosRef}`);
+        const res: any = await api.get(
+          `/emergency/track/${sosRef}`,
+          storedTok ? { 'X-SOS-Token': storedTok } : undefined
+        );
         if (res.success && res.request) {
           setData(res.request);
           setErrorMsg(null);
@@ -103,9 +107,12 @@ export const LiveEmergencyTrackerPage: React.FC = () => {
     if (!data?.sosRef) return;
     setCancelling(true);
     try {
-      const res: any = await api.post(`/emergency/sos/${data.sosRef}/cancel`, {
-        reason: 'Cancelled from live tracker by caller',
-      });
+      const storedTok = sessionStorage.getItem(`bhc_sos_token_${data.sosRef}`);
+      const res: any = await api.post(
+        `/emergency/sos/${data.sosRef}/cancel`,
+        { reason: 'Cancelled from live tracker by caller' },
+        storedTok ? { 'X-SOS-Token': storedTok } : undefined
+      );
       if (res.success) {
         showToast('Emergency SOS cancelled cleanly.', 'info');
         loadTracker();

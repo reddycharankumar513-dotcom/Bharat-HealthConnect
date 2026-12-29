@@ -410,6 +410,11 @@ grievancesRouter.get('/:grievanceId', authenticateToken, async (req: Authenticat
       res.status(404).json({ success: false, message: 'Grievance not found.' });
       return;
     }
+    const isOwner = Boolean(grievance.submittedByUserId && grievance.submittedByUserId === req.user!.id);
+    if (!isOwner && !GOV_ALERT_ROLES.includes(req.user!.role)) {
+      res.status(403).json({ success: false, message: 'Forbidden: You are not authorized to view this grievance.' });
+      return;
+    }
     const [escalations, actions] = await Promise.all([
       db.grievanceEscalation.findMany({ where: { grievanceId: grievance.id }, take: 20 }),
       db.correctiveAction.findMany({ where: { grievanceId: grievance.id }, take: 20 }),
@@ -425,6 +430,11 @@ grievancesRouter.post('/:grievanceId/assign', authenticateToken, requireRole(GOV
     const existing = await db.grievance.findUnique({ where: { id: req.params.grievanceId } });
     if (!existing) {
       res.status(404).json({ success: false, message: 'Grievance not found.' });
+      return;
+    }
+    const isOwner = Boolean(existing.submittedByUserId && existing.submittedByUserId === req.user!.id);
+    if (!isOwner && !GOV_ALERT_ROLES.includes(req.user!.role)) {
+      res.status(403).json({ success: false, message: 'Forbidden: Only the submitter or an authorized officer may reopen this grievance.' });
       return;
     }
     const updated = await db.grievance.update({
@@ -446,6 +456,11 @@ grievancesRouter.post('/:grievanceId/escalate', authenticateToken, requireRole(G
     const existing = await db.grievance.findUnique({ where: { id: req.params.grievanceId } });
     if (!existing) {
       res.status(404).json({ success: false, message: 'Grievance not found.' });
+      return;
+    }
+    const isOwner = Boolean(existing.submittedByUserId && existing.submittedByUserId === req.user!.id);
+    if (!isOwner && !GOV_ALERT_ROLES.includes(req.user!.role)) {
+      res.status(403).json({ success: false, message: 'Forbidden: Only the submitter or an authorized officer may reopen this grievance.' });
       return;
     }
     const idx = TIER_ORDER.indexOf(String(existing.currentTier || 'DEPARTMENT'));
@@ -482,6 +497,11 @@ grievancesRouter.post('/:grievanceId/resolve', authenticateToken, requireRole(GO
     const existing = await db.grievance.findUnique({ where: { id: req.params.grievanceId } });
     if (!existing) {
       res.status(404).json({ success: false, message: 'Grievance not found.' });
+      return;
+    }
+    const isOwner = Boolean(existing.submittedByUserId && existing.submittedByUserId === req.user!.id);
+    if (!isOwner && !GOV_ALERT_ROLES.includes(req.user!.role)) {
+      res.status(403).json({ success: false, message: 'Forbidden: Only the submitter or an authorized officer may reopen this grievance.' });
       return;
     }
     const nowIso = new Date().toISOString();
@@ -533,6 +553,11 @@ grievancesRouter.post('/:grievanceId/reopen', authenticateToken, async (req: Aut
     const existing = await db.grievance.findUnique({ where: { id: req.params.grievanceId } });
     if (!existing) {
       res.status(404).json({ success: false, message: 'Grievance not found.' });
+      return;
+    }
+    const isOwner = Boolean(existing.submittedByUserId && existing.submittedByUserId === req.user!.id);
+    if (!isOwner && !GOV_ALERT_ROLES.includes(req.user!.role)) {
+      res.status(403).json({ success: false, message: 'Forbidden: Only the submitter or an authorized officer may reopen this grievance.' });
       return;
     }
     const updated = await db.grievance.update({

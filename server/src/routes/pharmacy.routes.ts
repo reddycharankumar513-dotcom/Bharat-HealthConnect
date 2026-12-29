@@ -281,7 +281,11 @@ router.post('/sale', authenticateToken, requireRole(['PHARMACIST', 'PHARMACY_ADM
 });
 
 // GET /api/pharmacy/transactions - Searchable transaction history ledger
-router.get('/transactions', async (req, res): Promise<void> => {
+router.get(
+  '/transactions',
+  authenticateToken,
+  requireRole(['PHARMACIST', 'PHARMACY_ADMIN', 'HOSPITAL_ADMIN', 'CENTRAL_ADMIN']),
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const { searchTerm, source } = req.query;
 
   try {
@@ -331,7 +335,9 @@ router.post('/purchase-orders', authenticateToken, requireRole(['PHARMACIST', 'P
       return;
     }
 
-    const pharmacy = await db.pharmacy.findFirst();
+    const pharmacy = req.user?.pharmacyId
+      ? await db.pharmacy.findUnique({ where: { id: req.user.pharmacyId } })
+      : await db.pharmacy.findFirst();
     if (!pharmacy) {
       res.status(400).json({ success: false, message: 'No registered pharmacy found.' });
       return;
@@ -383,6 +389,11 @@ router.put('/purchase-orders/:id/receive', authenticateToken, requireRole(['PHAR
 
     if (!po) {
       res.status(404).json({ success: false, message: 'Purchase order not found.' });
+      return;
+    }
+
+    if (req.user?.role !== 'CENTRAL_ADMIN' && req.user?.pharmacyId && po.pharmacyId !== req.user.pharmacyId) {
+      res.status(403).json({ success: false, message: 'Forbidden: Purchase order belongs to a different pharmacy.' });
       return;
     }
 

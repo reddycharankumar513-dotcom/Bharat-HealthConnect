@@ -189,9 +189,9 @@ export const GoogleMapPlaceholder: React.FC<GoogleMapPlaceholderProps> = ({
             <div className="bg-slate-800/90 backdrop-blur-md border border-slate-700/80 rounded-xl px-3 py-1.5 text-slate-200 text-xs flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
               <span>
-                {import.meta.env.VITE_GOOGLE_MAPS_API_KEY
+                {import.meta.env.VITE_GOOGLE_MAPS_API_KEY && import.meta.env.VITE_GOOGLE_MAPS_EMBED_ENABLED === 'true'
                   ? `Google Maps Live (${filteredHospitals.length} facilities)`
-                  : `Simulated City Map — Set VITE_GOOGLE_MAPS_API_KEY for live Google Maps (${filteredHospitals.length} facilities)`}
+                  : `Interactive Facility Map (${filteredHospitals.length} facilities • Open in Google Maps available)`}
               </span>
             </div>
             <div className="text-[11px] text-slate-400 bg-slate-800/70 px-2.5 py-1 rounded-lg">
@@ -199,7 +199,9 @@ export const GoogleMapPlaceholder: React.FC<GoogleMapPlaceholderProps> = ({
             </div>
           </div>
 
-          {import.meta.env.VITE_GOOGLE_MAPS_API_KEY && (selected || nearbyItems[0]) && (
+          {import.meta.env.VITE_GOOGLE_MAPS_API_KEY &&
+            import.meta.env.VITE_GOOGLE_MAPS_EMBED_ENABLED === 'true' &&
+            (selected || nearbyItems[0]) && (
             <iframe
               title="Google Maps Facility View"
               className="relative z-10 w-full h-72 rounded-xl border border-slate-700 my-3"

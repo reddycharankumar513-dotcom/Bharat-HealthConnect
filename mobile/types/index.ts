@@ -96,6 +96,29 @@ const ROUTE_GROUP_ALLOWED_ROLES: Record<string, SystemRole[]> = {
   '(mobile-medical-unit)': ['PATIENT', 'DOCTOR', 'NURSE', 'PHARMACIST', 'LAB_STAFF', 'HOSPITAL_STAFF', 'PHC_MEDICAL_OFFICER', 'CHC_MEDICAL_OFFICER', 'ASHA_WORKER', 'ANM_WORKER', 'DISTRICT_HEALTH_ADMIN', 'STATE_HEALTH_ADMIN', 'CENTRAL_ADMIN'],
 };
 
+export function isWebOnlyRole(role: SystemRole | undefined | null): boolean {
+  if (!role) return false;
+  return new Set<SystemRole>([
+    'CENTRAL_ADMIN',
+    'HOSPITAL_ADMIN',
+    'HOSPITAL_RECEPTIONIST',
+    'NURSE',
+    'HOSPITAL_STAFF',
+    'SUPPLIER',
+    'BLOOD_BANK_ADMIN',
+    'INSURANCE_ADMIN',
+    'NATIONAL_HEALTH_ADMIN',
+    'STATE_HEALTH_ADMIN',
+    'DISTRICT_MHO',
+    'DISTRICT_HEALTH_ADMIN',
+    'MANDAL_HEALTH_OFFICER',
+    'PUBLIC_HEALTH_OFFICER',
+    'GOVT_PHARMACY_ADMIN',
+    'GOVT_GRIEVANCE_OFFICER',
+    'GOVT_HEALTHCARE_AUDITOR',
+  ]).has(role);
+}
+
 export function canRoleAccessRouteGroup(role: SystemRole | undefined | null, groupSegment: string): boolean {
   if (!groupSegment.startsWith('(')) return true;
   if (!role) return groupSegment === '(auth)' || groupSegment === '(emergency)';

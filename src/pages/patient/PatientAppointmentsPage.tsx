@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { t } from '../../utils/i18n';
 import { ClinicalVoiceBar } from '../../components/common/ClinicalVoiceBar';
@@ -274,12 +275,12 @@ export const PatientAppointmentsPage: React.FC = () => {
                   )}
 
                   {apt.status === 'Completed' && (
-                    <button
-                      onClick={() => showToast(`Consultation Summary downloaded for ${apt.doctorName}`, 'info')}
+                    <Link
+                      to="/patient/records"
                       className="px-3.5 py-1.5 bg-teal-50 hover:bg-teal-100 text-teal-800 text-xs font-semibold rounded-xl border border-teal-200 transition-colors"
                     >
-                      Download Summary PDF
-                    </button>
+                      View Clinical Summary &amp; PDF
+                    </Link>
                   )}
                 </div>
               </div>

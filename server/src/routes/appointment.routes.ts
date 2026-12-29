@@ -1,6 +1,6 @@
 import { Router, Response } from 'express';
 import { db, sendRouteError } from '../db.js';
-import { authenticateToken, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
+import { authenticateToken, requireRole, AuthenticatedRequest, findActiveConsentBetween } from '../middleware/auth.js';
 import {
   computeDoctorAvailability,
   isPastDate,
@@ -1377,9 +1377,7 @@ async function resolveAuthorizedPrescription(idOrNumber: string, req: Authentica
 
   let hasConsent = false;
   if (!isPatientOwner && !isPrescribingDoc && !isPharmacy && !isAdmin && req.user!.role === 'DOCTOR') {
-    const consent = await db.consentRecord.findFirst({
-      where: { patientId: rx.patient.userId, doctorId: req.user!.id, status: 'ACTIVE' },
-    });
+    const consent = await findActiveConsentBetween(rx.patient.userId, req.user!.id);
     hasConsent = Boolean(consent);
   }
 

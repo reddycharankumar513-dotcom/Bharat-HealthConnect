@@ -272,6 +272,22 @@ export const AppointmentBookingModal: React.FC<AppointmentBookingModalProps> = (
       showToast('Please select an available date and time slot.', 'warning');
       return;
     }
+    if (!appointmentToReschedule) {
+      if (!patientName.trim() || patientName.trim().length < 2) {
+        showToast('Please enter the patient full name.', 'warning');
+        return;
+      }
+      const phoneDigits = patientPhone.replace(/\D/g, '');
+      if (phoneDigits.length < 10 || phoneDigits.length > 15) {
+        showToast('Please enter a valid 10-to-15 digit patient phone number.', 'warning');
+        return;
+      }
+      const parsedAge = Number(patientAge);
+      if (!Number.isFinite(parsedAge) || parsedAge < 1 || parsedAge > 115) {
+        showToast('Patient age must be between 1 and 115 years.', 'warning');
+        return;
+      }
+    }
 
     setSubmitting(true);
     try {

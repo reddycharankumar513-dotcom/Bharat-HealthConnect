@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { healthcareApi } from '@/services/api/healthcareApi';
 import { ActionButton, BadgePill, HealthcareCard, useAppTheme } from '@/components/ui/ThemePrimitives';
+import { WebOnlyNoticeCard } from '@/components/common/WebOnlyNoticeCard';
 import { COLORS } from '@/utils/theme';
 
 const HOSPITAL_TILES = [
@@ -35,6 +36,10 @@ export default function HospitalAdminDashboardScreen() {
       contentContainerStyle={{ padding: 16 }}
       refreshControl={<RefreshControl refreshing={isFetching} onRefresh={() => refetch()} />}
     >
+      <WebOnlyNoticeCard
+        title="Hospital Administration Is Web-Only in Mobile v1"
+        description="IPD/ICU bed matrices, OT scheduling, finance, HR rosters, and billing consoles operate on the web dashboard."
+      />
       <HealthcareCard>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
           <Text style={{ fontWeight: '900', fontSize: 18, color: theme.text }}>Hospital Operations Hub</Text>

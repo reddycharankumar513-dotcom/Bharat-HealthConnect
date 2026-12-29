@@ -134,6 +134,7 @@ router.post(
 router.post(
   '/hr/leaves',
   authenticateToken,
+  requireRole(['HOSPITAL_ADMIN', 'HOSPITAL_STAFF', 'HOSPITAL_RECEPTIONIST', 'NURSE', 'DOCTOR', 'CENTRAL_ADMIN']),
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     try {
       const { staffId, leaveType, startDate, endDate, reason } = req.body || {};
@@ -376,7 +377,11 @@ router.get('/vision', authenticateToken, async (req: AuthenticatedRequest, res: 
   }
 });
 
-router.post('/vision/analyze', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post(
+  '/vision/analyze',
+  authenticateToken,
+  requireRole(['DOCTOR', 'LAB_ADMIN', 'LAB_STAFF', 'LAB_TECH', 'HOSPITAL_ADMIN', 'CENTRAL_ADMIN', 'PATIENT']),
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { modality, fileName, imageBase64, notes } = req.body || {};
     const mod = String(modality || 'SKIN').toUpperCase();

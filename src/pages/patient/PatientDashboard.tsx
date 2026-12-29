@@ -645,6 +645,7 @@ export const PatientDashboard: React.FC = () => {
               <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
                 <FileText className="w-4 h-4 text-teal-600" />
                 Recent Diagnostic Reports
+                <span className="px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[9px] font-bold uppercase">Demo Sample</span>
               </h3>
               <Link to="/patient/records" className="text-xs font-semibold text-teal-600 hover:underline">
                 All
@@ -662,13 +663,13 @@ export const PatientDashboard: React.FC = () => {
                   <p className="text-[11px] text-slate-500 line-clamp-2">{rec.summary}</p>
                   <div className="pt-1 flex items-center justify-between">
                     <span className="text-[10px] text-slate-400">{rec.fileSize}</span>
-                    <button
-                      onClick={() => showToast(`Mock download generated: ${rec.title}.pdf`, 'info')}
+                    <Link
+                      to="/patient/records"
                       className="text-xs font-semibold text-teal-600 hover:text-teal-700 flex items-center gap-1"
                     >
                       <Download className="w-3 h-3" />
-                      <span>Download PDF</span>
-                    </button>
+                      <span>Open PHR &amp; Download</span>
+                    </Link>
                   </div>
                 </div>
               ))}

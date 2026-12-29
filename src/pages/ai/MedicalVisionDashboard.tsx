@@ -85,14 +85,25 @@ export const MedicalVisionDashboard: React.FC = () => {
     }
   };
 
-  const handleDoctorReview = async (id: string) => {
+  const handleDoctorReview = async (id: string, decision: 'CLINICIAN_REVIEWED' | 'REPEAT_SCAN_REQUESTED' = 'CLINICIAN_REVIEWED') => {
+    const defaultNote =
+      decision === 'REPEAT_SCAN_REQUESTED'
+        ? 'Repeat imaging / re-capture requested by clinician due to review criteria.'
+        : 'Clinically reviewed & correlated with physical exam.';
     const res: any = await api.patch(`/operations/vision/${id}/review`, {
-      doctorReviewNotes: reviewNotes[id] || 'Clinically reviewed & correlated with physical exam.',
-      status: 'CLINICIAN_REVIEWED',
+      doctorReviewNotes: reviewNotes[id] || defaultNote,
+      status: decision,
     });
     if (res.success) {
-      showToast('Clinician review recorded cleanly.', 'success');
+      showToast(
+        decision === 'REPEAT_SCAN_REQUESTED'
+          ? 'Repeat scan request saved to clinical record.'
+          : 'Clinician review recorded cleanly.',
+        decision === 'REPEAT_SCAN_REQUESTED' ? 'info' : 'success'
+      );
       loadVision();
+    } else {
+      showToast(res.message || 'Failed to save clinician review.', 'error');
     }
   };
 
@@ -282,14 +293,14 @@ export const MedicalVisionDashboard: React.FC = () => {
                 <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-800">
                   <button
                     type="button"
-                    onClick={() => handleDoctorReview(selectedScan.id)}
+                    onClick={() => handleDoctorReview(selectedScan.id, 'CLINICIAN_REVIEWED')}
                     className="px-3 py-1.5 rounded-lg bg-[#00D084] text-[#03090C] font-bold text-[11px]"
                   >
                     Approve Clinical Quality
                   </button>
                   <button
                     type="button"
-                    onClick={() => showToast(`Requested repeat imaging / re-check for ${selectedScan.fileName}.`, 'info')}
+                    onClick={() => handleDoctorReview(selectedScan.id, 'REPEAT_SCAN_REQUESTED')}
                     className="px-3 py-1.5 rounded-lg bg-rose-600 text-white font-bold text-[11px]"
                   >
                     Reject / Repeat Scan

@@ -128,6 +128,18 @@ router.get('/refunds', authenticateToken, async (req: AuthenticatedRequest, res:
     const { status } = req.query;
     const where: any = {};
 
+    if (req.user?.role === 'PATIENT') {
+      const patient = await db.patientProfile.findUnique({ where: { userId: req.user.id }, select: { id: true } });
+      if (!patient) {
+        res.json({ success: true, refunds: [] });
+        return;
+      }
+      where.invoice = { patientId: patient.id };
+    } else if (!['CENTRAL_ADMIN', 'HOSPITAL_ADMIN', 'HOSPITAL_STAFF', 'HOSPITAL_RECEPTIONIST'].includes(req.user!.role)) {
+      res.status(403).json({ success: false, message: 'Forbidden: Role not permitted to list refunds.' });
+      return;
+    }
+
     if (status && status !== 'ALL') where.status = status as string;
 
     const refunds = await db.refund.findMany({
@@ -167,6 +179,17 @@ router.post('/refunds', authenticateToken, async (req: AuthenticatedRequest, res
 
     if (!payment) {
       res.status(404).json({ success: false, message: 'Payment not found.' });
+      return;
+    }
+
+    if (req.user?.role === 'PATIENT') {
+      const patient = await db.patientProfile.findUnique({ where: { userId: req.user.id }, select: { id: true } });
+      if (!patient || patient.id !== payment.patientId) {
+        res.status(403).json({ success: false, message: 'Forbidden: You can only request refunds for your own payments.' });
+        return;
+      }
+    } else if (!['CENTRAL_ADMIN', 'HOSPITAL_ADMIN', 'HOSPITAL_STAFF', 'HOSPITAL_RECEPTIONIST'].includes(req.user!.role)) {
+      res.status(403).json({ success: false, message: 'Forbidden: Role not permitted to initiate refunds.' });
       return;
     }
 

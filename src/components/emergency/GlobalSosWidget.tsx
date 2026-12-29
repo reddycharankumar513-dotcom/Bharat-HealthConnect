@@ -45,22 +45,6 @@ export const GlobalSosWidget: React.FC = () => {
     return () => window.removeEventListener('bharat-open-sos', handler);
   }, []);
 
-  useEffect(() => {
-    if (!open) return;
-    idempotencyRef.current = `sos-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    if (authUser) {
-      setCallerName((prev) => prev || authUser.fullName || '');
-      setCallerPhone((prev) => prev || authUser.phone || '');
-    }
-    detectLocation();
-  }, [open, authUser]);
-
-  useEffect(() => {
-    return () => {
-      if (countdownTimerRef.current) window.clearInterval(countdownTimerRef.current);
-    };
-  }, []);
-
   const detectLocation = () => {
     if (!navigator.geolocation) {
       setGps((prev) => ({ ...prev, status: 'UNAVAILABLE' }));
@@ -82,6 +66,22 @@ export const GlobalSosWidget: React.FC = () => {
       { enableHighAccuracy: true, timeout: 6000, maximumAge: 15000 }
     );
   };
+
+  useEffect(() => {
+    if (!open) return;
+    idempotencyRef.current = `sos-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    if (authUser) {
+      setCallerName((prev) => prev || authUser.fullName || '');
+      setCallerPhone((prev) => prev || authUser.phone || '');
+    }
+    detectLocation();
+  }, [open, authUser]);
+
+  useEffect(() => {
+    return () => {
+      if (countdownTimerRef.current) window.clearInterval(countdownTimerRef.current);
+    };
+  }, []);
 
   const executeSosDispatch = async (skipGrace = false) => {
     if (countdownTimerRef.current) {
@@ -114,6 +114,9 @@ export const GlobalSosWidget: React.FC = () => {
       };
       const res: any = await api.post('/emergency/sos', payload);
       if (res.success && res.request?.sosRef) {
+        if (res.request.trackingToken) {
+          sessionStorage.setItem(`bhc_sos_token_${res.request.sosRef}`, String(res.request.trackingToken));
+        }
         setOpen(false);
         showToast(res.message || 'Emergency alerts sent to verified providers!', 'success');
         navigate(`/emergency/track/${res.request.sosRef}`);

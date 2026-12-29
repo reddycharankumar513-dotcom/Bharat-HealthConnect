@@ -12,7 +12,8 @@ import {
   setUnauthorizedHandler,
 } from '@/services/api/client';
 import { healthcareApi } from '@/services/api/healthcareApi';
-import { signOutMobileFirebase } from '@/services/firebase/firebaseClient';
+import { signInMobileWithGoogle, signOutMobileFirebase } from '@/services/firebase/firebaseClient';
+import { syncPushDeviceTokenWithBackend } from '@/services/notifications/notificationService';
 import { purgeSensitiveOfflineRecords } from '@/database/sqlite';
 
 interface AuthState {
@@ -24,6 +25,7 @@ interface AuthState {
   biometricUnlocked: boolean;
   hydrateSession: () => Promise<void>;
   login: (identifier: string, password: string) => Promise<{ ok: boolean; redirectRoute?: string; error?: string }>;
+  loginWithGoogle: () => Promise<{ ok: boolean; redirectRoute?: string; error?: string }>;
   setSessionDirect: (token: string, user: MobileAuthUser, permissions?: string[]) => Promise<string>;
   unlockWithBiometrics: () => Promise<boolean>;
   toggleBiometricLock: (enabled: boolean) => Promise<void>;
@@ -78,11 +80,27 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const res: any = await healthcareApi.login(identifier, password, true);
       if (res?.success && res?.token && res?.user) {
         const route = await get().setSessionDirect(res.token, res.user, res.permissions || []);
+        syncPushDeviceTokenWithBackend().catch(() => {});
         return { ok: true, redirectRoute: route };
       }
       return { ok: false, error: res?.message || 'Invalid credentials.' };
     } catch (err: any) {
       return { ok: false, error: err?.message || 'Login failed.' };
+    }
+  },
+
+  loginWithGoogle: async () => {
+    try {
+      const idToken = await signInMobileWithGoogle();
+      const res: any = await healthcareApi.firebaseSession(idToken);
+      if (res?.success && res?.token && res?.user) {
+        const route = await get().setSessionDirect(res.token, res.user, res.permissions || []);
+        syncPushDeviceTokenWithBackend().catch(() => {});
+        return { ok: true, redirectRoute: route };
+      }
+      return { ok: false, error: res?.message || 'Firebase session exchange failed.' };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'Google Sign-In failed.' };
     }
   },
 
@@ -126,7 +144,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   logout: async () => {
     try {
-      await healthcareApi.logout().catch(() => {});
+      await Promise.allSettled([
+        healthcareApi.unregisterPushDeviceToken(),
+        healthcareApi.logout(),
+      ]);
     } finally {
       await Promise.all([
         clearSecureSession(),

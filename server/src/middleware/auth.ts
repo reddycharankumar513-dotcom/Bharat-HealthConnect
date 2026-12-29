@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { db, isFirestoreQuotaError, sendRouteError } from '../db.js';
 import { getPermissionsForRole, hasPermission } from '../config/rbac.js';
+import { getJwtSecret } from '../config/env.js';
 import { getFirebaseAuth } from '../services/firebaseAdmin.js';
 
 const SENSITIVE_AUDIT_KEYS = new Set(['password', 'passwordHash', 'token', 'accessToken', 'idToken', 'secret', 'clinicalNotes', 'details']);
@@ -79,8 +80,6 @@ export async function findActiveConsentBetween(patientUserId: string, doctorUser
   return null;
 }
 
-const JWT_SECRET = process.env.JWT_SECRET || 'bharat_healthconnect_secure_jwt_token_secret_2026_innovation';
-
 export interface AuthUser {
   id: string;
   email: string;
@@ -144,7 +143,7 @@ export const authenticateToken = async (
 
     // 2. Fall back to revocable backend session JWT
     if (!resolvedUserId) {
-      const decoded = jwt.verify(token, JWT_SECRET) as { id: string; sid?: string };
+      const decoded = jwt.verify(token, getJwtSecret()) as { id: string; sid?: string };
       resolvedUserId = decoded.id;
       resolvedSessionId = decoded.sid;
     }
@@ -226,13 +225,13 @@ export const authenticateToken = async (
       roleSet.has('DOCTOR')
         ? db.doctorProfile.findUnique({ where: { userId: user.id }, select: { hospitalId: true } })
         : Promise.resolve(null),
-      ['HOSPITAL_ADMIN', 'RECEPTIONIST', 'NURSE', 'HOSPITAL_STAFF'].some((r) => roleSet.has(r))
+      ['HOSPITAL_ADMIN', 'HOSPITAL_RECEPTIONIST', 'RECEPTIONIST', 'NURSE', 'HOSPITAL_STAFF'].some((r) => roleSet.has(r))
         ? db.hospitalStaff.findUnique({ where: { userId: user.id }, select: { hospitalId: true } })
         : Promise.resolve(null),
       ['PHARMACIST', 'PHARMACY_ADMIN'].some((r) => roleSet.has(r))
         ? db.pharmacistProfile.findUnique({ where: { userId: user.id }, select: { pharmacyId: true } })
         : Promise.resolve(null),
-      ['LAB_ADMIN', 'LAB_TECH'].some((r) => roleSet.has(r))
+      ['LAB_ADMIN', 'LAB_STAFF', 'LAB_TECH'].some((r) => roleSet.has(r))
         ? db.laboratoryStaff.findUnique({ where: { userId: user.id }, select: { laboratoryId: true } })
         : Promise.resolve(null),
       roleSet.has('SUPPLIER')

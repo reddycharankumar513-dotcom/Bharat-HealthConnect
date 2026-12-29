@@ -1,39 +1,81 @@
-# 📱 Bharat HealthConnect Mobile (Android & iOS)
+# Bharat HealthConnect Mobile (Android-First v1)
 
 > **One Nation. One Connected Healthcare Ecosystem.**
 
-Native cross-platform mobile application built with **React Native, Expo SDK 53, TypeScript, Expo Router, Zustand, TanStack Query, Expo SQLite, Expo SecureStore, Camera, Location, Speech & Audio**, connected directly to the shared Bharat HealthConnect backend (`https://bharat-healthconnect.vercel.app`) and Firebase infrastructure (`healthconnect-2773d` / `default`).
+Native Android/iOS mobile application built with **React Native, Expo SDK 53 (`0.79.6`), TypeScript, Expo Router, Zustand, TanStack Query, Expo SQLite (`@noble/ciphers` AES-256-GCM encryption at rest), Expo SecureStore, Expo Speech & Speech Recognition, Camera, Location, and Notifications**, connected to the shared Express + Firebase backend (`https://bharat-healthconnect.vercel.app` or local/staging `EXPO_PUBLIC_API_BASE_URL`).
 
 ---
 
-## Key Features
-- **Public 24×7 Emergency SOS (`/(emergency)/sos`):** Accessible without login or payments; GPS capture + manual address fallback, `112` & `108` native phone dialers, and offline WHO/ICMR first-aid protocol.
-- **All 29 RBAC Roles & 37 Workspaces:** Full native portals across Patient, Doctor, Pharmacist (Camera QR Scanner & Atomic FEFO Dispensing), Lab & Technician Bench, Hospital Admin, Reception, Nursing, IPD/Beds/ICU, OT, HR, Supplier, Ambulance Operator, Control Room, Blood Bank, Insurance, Telemedicine, Offline Billing, Support & Super Admin, **plus** National/State/District/Mandal Government Command Centres, Healthcare Accessibility GIS, Public Health Surveillance, ASHA/ANM Village Console, PHC Medical Officer Desk, Maternal & Child Healthcare (RMNCH+A), Mobile Medical Units (MMU), Remote Specialist Consultation, Category-Based Appointment Scheduling, Family/Caregiver Locker, Module Feedback & 5-Tier Grievances, and Notification Centre.
-- **Complete Phase-2 Clinical & FHIR R4 Parity:** R1 booking -> e-Rx -> dispense -> lab results -> PHR locker; R3 HL7 FHIR R4 Bundle Export/Import & HAPI `$validate`; R4 ABHA consent enforcement & audit trail.
-- **Grounded Multilingual AI (`en-IN`, `te-IN`, `hi-IN`, `ta-IN`, `kn-IN`, `ml-IN`):** Multi-agent chat, deterministic `112/108` emergency bypass, document upload, speech playback speed control, and non-silent voice availability notices.
-- **Offline Architecture & Model Download Manager:** Encrypted opt-in SQLite PHR cache (48h TTL + logout wipe), idempotent offline draft queue, and downloadable offline model pack manager.
-- **MedVision AI Quality Gate:** Camera/gallery upload with resolution quality checks routing strictly to clinician review (zero unvalidated automated diagnosis or fabricated Grad-CAM).
+## Mobile v1 Scope
+
+- **Primary Modules:**
+  - **Patient (`/(patient)/*`):** Home overview, category -> hospital -> doctor -> live DB availability booking & rescheduling, Pharmacy Cash/POS medicine ordering & order tracking, nearby hospitals, diagnostic test booking, Digital Health Records (Prescriptions + Lab Reports with PDF download/share), ABHA Consent Requests (Approve / Reject / Revoke), encrypted offline PHR cache (48h TTL + logout key purge), DPDP Privacy & Account Deletion controls.
+  - **Doctor (`/(doctor)/*`):** OPD queue & live availability toggle, multi-medicine e-Prescription & lab referral writer, PDF prescription export, consent-gated patient chart reader (`HTTP 403` enforced -> inline ABHA Consent Request flow).
+  - **Public Emergency SOS (`/(emergency)/sos`):** Accessible without login or payments; `112` & `108` direct phone dialers, GPS capture / manual landmark fallback, backend-aligned dispatch + `X-SOS-Token` cancellation/tracking, nearby ER hospitals, and offline WHO/ICMR first-aid protocol.
+  - **Multilingual AI & Voice (`/assistant`):** Native Android speech recognition (`expo-speech-recognition`) + `expo-speech` TTS across **English (`en-IN`)**, **Hindi (`hi-IN`)**, and **Telugu (`te-IN`)**, lab report file/text explanation, pinned non-diagnosis disclaimer, and deterministic `108` / `112` red-flag bypass.
+- **Lightweight Workflow Demo Screens:**
+  - **Pharmacist (`/(pharmacy)/dashboard`, `/(pharmacy)/scanner`):** Search by `BHC-RX-...` ID, camera QR batch & prescription verification (`BHC-VRF-...`), FEFO atomic dispensing (`409` double-dispense guard).
+  - **Lab Technician / Admin (`/(laboratory)/dashboard`, `/(laboratory)/bench`):** Specimen collection status updates, structured analyte entry with reference ranges/flags, original PDF attachment, and generated PDF download/share.
+- **Web-Only Modules:** Hospital Administration (`IPD`, `OT`, `HR`, `Finance`, `Maintenance`, `Blood Bank`, `Insurance`) and Government Command Centres remain Web Only on the desktop portal (`https://bharat-healthconnect.vercel.app`).
 
 ---
 
-## Quick Verification Commands
+## Environment Setup
+
+Copy `mobile/.env.example` to `mobile/.env` and configure:
+
+```bash
+EXPO_PUBLIC_APP_NAME=Bharat HealthConnect
+EXPO_PUBLIC_API_BASE_URL=https://bharat-healthconnect.vercel.app
+EXPO_PUBLIC_FIREBASE_PROJECT_ID=healthconnect-8d343
+EXPO_PUBLIC_FIREBASE_DATABASE_ID=(default)
+EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=healthconnect-8d343.firebaseapp.com
+EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET=healthconnect-8d343.firebasestorage.app
+EXPO_PUBLIC_FIREBASE_API_KEY=<your-firebase-web-api-key>
+EXPO_PUBLIC_FIREBASE_APP_ID=<your-firebase-android-or-web-app-id>
+EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID=<your-firebase-web-oauth-client-id>
+```
+
+### Enabling Android Google Sign-In
+1. In Firebase Console (`healthconnect-8d343`), register an Android app with package `com.bharathealthconnect.app`.
+2. Add your keystore **SHA-1** fingerprint (debug or release upload key) in Firebase Project Settings.
+3. Copy the **Web Client ID** (Auto-created under Authentication -> Sign-in method -> Google -> Web SDK configuration) into `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`.
+4. Optionally place `google-services.json` inside `mobile/` if building with the Firebase Google Services Gradle plugin.
+
+---
+
+## Verification & Testing Commands
+
 ```bash
 cd mobile
-npm run typecheck         # tsc --noEmit
-npm test                  # Jest + React Native Testing Library (4 suites, 16/16 passing)
+npm run typecheck           # TypeScript check (tsc --noEmit)
+npm run lint                # Expo ESLint check
+npm test                    # Jest & React Native Testing Library
+npx expo-doctor             # Expo SDK 53 dependency & config check
 npx expo export --platform android --output-dir _check
 ```
 
-## Documentation Index
-- [`../MOBILE_PROJECT_AUDIT.md`](../MOBILE_PROJECT_AUDIT.md)
-- [`MOBILE_ARCHITECTURE.md`](MOBILE_ARCHITECTURE.md)
-- [`MOBILE_FEATURES.md`](MOBILE_FEATURES.md)
-- [`MOBILE_ROLE_MATRIX.md`](MOBILE_ROLE_MATRIX.md)
-- [`RURAL_AND_PUBLIC_HEALTH_MODULES.md`](RURAL_AND_PUBLIC_HEALTH_MODULES.md)
-- [`MOBILE_API_INTEGRATION.md`](MOBILE_API_INTEGRATION.md)
-- [`MOBILE_OFFLINE_GUIDE.md`](MOBILE_OFFLINE_GUIDE.md)
-- [`MOBILE_SECURITY_AUDIT.md`](MOBILE_SECURITY_AUDIT.md)
-- [`MOBILE_TEST_REPORT.md`](MOBILE_TEST_REPORT.md)
-- [`MOBILE_IMPLEMENTATION_STATUS.md`](MOBILE_IMPLEMENTATION_STATUS.md)
-- [`MOBILE_REQUIREMENT_TRACEABILITY.md`](MOBILE_REQUIREMENT_TRACEABILITY.md)
-- [`DEPLOYMENT_GUIDE.md`](DEPLOYMENT_GUIDE.md)
+---
+
+## Building the Android APK
+
+### Option A: Local Android Gradle Release APK (Zero Cloud Queue Required)
+Requires **Java 17+** and **Android SDK** (`ANDROID_HOME`):
+
+```bash
+cd mobile
+npx expo prebuild --platform android   # Only needed if native dependencies change
+cd android
+./gradlew assembleRelease
+```
+
+The signed APK is output to:
+`mobile/android/app/build/outputs/apk/release/app-release.apk`
+
+### Option B: EAS Cloud Build (Preview APK)
+Requires an authenticated Expo EAS project ID (`EXPO_PUBLIC_EAS_PROJECT_ID`):
+
+```bash
+cd mobile
+eas build --platform android --profile preview
+```

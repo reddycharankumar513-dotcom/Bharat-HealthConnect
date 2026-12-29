@@ -147,6 +147,13 @@ export async function acceptOrScheduleReferral(params: {
   const history = JSON.parse(ref.auditHistoryJson || '[]');
 
   if (params.action === 'CONSENT') {
+    if (params.user.role === 'PATIENT') {
+      if (ref.patientUserId && ref.patientUserId !== params.user.id) {
+        throw Object.assign(new Error('Forbidden: Patients can only consent for their own referrals.'), { statusCode: 403 });
+      }
+    } else if (!['CENTRAL_ADMIN', 'PHC_MEDICAL_OFFICER', 'CHC_MEDICAL_OFFICER', 'DOCTOR', 'ASHA_WORKER', 'ANM_WORKER'].includes(params.user.role)) {
+      throw Object.assign(new Error('Forbidden: Role not permitted to record referral consent.'), { statusCode: 403 });
+    }
     history.push({ status: 'SUBMITTED', at: nowIso, by: params.user.id, note: 'Patient consent recorded for clinical record sharing.' });
     const updated = await db.specialistReferral.update({
       where: { id: ref.id },

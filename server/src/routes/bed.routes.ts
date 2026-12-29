@@ -347,46 +347,6 @@ router.get('/', authenticateToken, async (req: AuthenticatedRequest, res: Respon
   }
 });
 
-router.get('/:id', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  try {
-    const { id } = req.params;
-    const bed = await db.bed.findUnique({
-      where: { id },
-      include: {
-        hospital: { select: { id: true, name: true, city: true, phone: true } },
-        ward: true,
-        room: true,
-        equipment: true,
-        cleaningTasks: { orderBy: { createdAt: 'desc' }, take: 5 },
-        maintenanceRequests: { orderBy: { createdAt: 'desc' }, take: 5 },
-        bedAllocations: {
-          orderBy: { allocatedAt: 'desc' },
-          take: 5,
-          include: {
-            admission: {
-              include: {
-                patient: { include: { user: { select: { fullName: true, phone: true } } } }
-              }
-            }
-          }
-        },
-        fromTransfers: { orderBy: { transferDate: 'desc' }, take: 3 },
-        toTransfers: { orderBy: { transferDate: 'desc' }, take: 3 }
-      }
-    });
-
-    if (!bed) {
-      res.status(404).json({ success: false, message: 'Bed not found.' });
-      return;
-    }
-
-    res.json({ success: true, bed });
-  } catch (error) {
-    console.error('Failed to get bed details:', error);
-    res.status(500).json({ success: false, message: 'Failed to fetch bed details.' });
-  }
-});
-
 router.post('/', authenticateToken, requireRole(['CENTRAL_ADMIN', 'HOSPITAL_ADMIN']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { hospitalId, wardId, roomId, bedNumber, bedCategory, bedType, dailyTariff, facilities, notes } = req.body;
@@ -669,7 +629,7 @@ router.get('/admissions', authenticateToken, async (req: AuthenticatedRequest, r
   }
 });
 
-router.post('/admissions/request', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/admissions/request', authenticateToken, requireRole(['CENTRAL_ADMIN', 'HOSPITAL_ADMIN', 'DOCTOR', 'NURSE', 'HOSPITAL_STAFF', 'HOSPITAL_RECEPTIONIST']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const {
       patientId,
@@ -1134,7 +1094,7 @@ router.get('/cleaning', authenticateToken, async (req: AuthenticatedRequest, res
   }
 });
 
-router.post('/cleaning', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/cleaning', authenticateToken, requireRole(['CENTRAL_ADMIN', 'HOSPITAL_ADMIN', 'HOSPITAL_STAFF', 'NURSE']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { hospitalId, bedId, assignedStaffName, notes } = req.body;
 
@@ -1168,7 +1128,7 @@ router.post('/cleaning', authenticateToken, async (req: AuthenticatedRequest, re
 
 // Advance cleaning task workflow: PENDING -> ASSIGNED -> IN_PROGRESS -> COMPLETED -> VERIFIED
 // Bed transitions to AVAILABLE *ONLY* upon VERIFIED!
-router.patch('/cleaning/:id/status', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.patch('/cleaning/:id/status', authenticateToken, requireRole(['CENTRAL_ADMIN', 'HOSPITAL_ADMIN', 'HOSPITAL_STAFF', 'NURSE']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const { status, assignedStaffName, notes } = req.body;
@@ -1271,7 +1231,7 @@ router.get('/maintenance', authenticateToken, async (req: AuthenticatedRequest, 
   }
 });
 
-router.post('/maintenance', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/maintenance', authenticateToken, requireRole(['CENTRAL_ADMIN', 'HOSPITAL_ADMIN', 'HOSPITAL_STAFF', 'NURSE']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { hospitalId, bedId, issueDescription, priority, assignedTechnician } = req.body;
 
@@ -1462,7 +1422,7 @@ router.get('/reservations', authenticateToken, async (req: AuthenticatedRequest,
   }
 });
 
-router.post('/reservations', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/reservations', authenticateToken, requireRole(['CENTRAL_ADMIN', 'HOSPITAL_ADMIN', 'HOSPITAL_STAFF', 'HOSPITAL_RECEPTIONIST', 'DOCTOR']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { hospitalId, patientId, bedId, reservedUntil, notes } = req.body;
 
@@ -1517,7 +1477,7 @@ router.get('/waiting-list', authenticateToken, async (req: AuthenticatedRequest,
   }
 });
 
-router.post('/waiting-list', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/waiting-list', authenticateToken, requireRole(['CENTRAL_ADMIN', 'HOSPITAL_ADMIN', 'HOSPITAL_STAFF', 'HOSPITAL_RECEPTIONIST', 'DOCTOR', 'NURSE']), async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { hospitalId, patientId, requestedWardType, bedCategory, priority, isolationRequired, oxygenRequired, ventilatorRequired, notes } = req.body;
 
@@ -1572,6 +1532,17 @@ router.get('/billing/:admissionId', authenticateToken, async (req: Authenticated
       return;
     }
 
+    if (req.user?.role === 'PATIENT') {
+      const patient = await db.patientProfile.findUnique({ where: { userId: req.user.id }, select: { id: true } });
+      if (!patient || invoice.admission?.patientId !== patient.id) {
+        res.status(403).json({ success: false, message: 'Forbidden: You can only view your own inpatient invoice.' });
+        return;
+      }
+    } else if (!['CENTRAL_ADMIN', 'HOSPITAL_ADMIN', 'HOSPITAL_STAFF', 'HOSPITAL_RECEPTIONIST', 'DOCTOR', 'NURSE'].includes(req.user!.role)) {
+      res.status(403).json({ success: false, message: 'Forbidden: Role not permitted to view inpatient billing.' });
+      return;
+    }
+
     res.json({ success: true, invoice });
   } catch (error) {
     console.error('Failed to get invoice:', error);
@@ -1589,9 +1560,23 @@ router.post('/billing/:admissionId/payment', authenticateToken, async (req: Auth
       return;
     }
 
-    const invoice = await db.inpatientInvoice.findUnique({ where: { admissionId } });
+    const invoice = await db.inpatientInvoice.findUnique({
+      where: { admissionId },
+      include: { admission: { select: { patientId: true } } },
+    });
     if (!invoice) {
       res.status(404).json({ success: false, message: 'Invoice not found.' });
+      return;
+    }
+
+    if (req.user?.role === 'PATIENT') {
+      const patient = await db.patientProfile.findUnique({ where: { userId: req.user.id }, select: { id: true } });
+      if (!patient || invoice.admission?.patientId !== patient.id) {
+        res.status(403).json({ success: false, message: 'Forbidden: You can only settle your own inpatient invoice.' });
+        return;
+      }
+    } else if (!['CENTRAL_ADMIN', 'HOSPITAL_ADMIN', 'HOSPITAL_STAFF', 'HOSPITAL_RECEPTIONIST'].includes(req.user!.role)) {
+      res.status(403).json({ success: false, message: 'Forbidden: Role not permitted to record inpatient billing payment.' });
       return;
     }
 
@@ -1629,6 +1614,47 @@ router.post('/billing/:admissionId/payment', authenticateToken, async (req: Auth
   } catch (error) {
     console.error('Failed to record payment:', error);
     res.status(500).json({ success: false, message: 'Failed to record payment.' });
+  }
+});
+
+// Parameterized bed lookup placed AFTER all static GET sub-routes so /admissions, /icu-dashboard, /cleaning, etc. are never shadowed
+router.get('/:id', authenticateToken, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const bed = await db.bed.findUnique({
+      where: { id },
+      include: {
+        hospital: { select: { id: true, name: true, city: true, phone: true } },
+        ward: true,
+        room: true,
+        equipment: true,
+        cleaningTasks: { orderBy: { createdAt: 'desc' }, take: 5 },
+        maintenanceRequests: { orderBy: { createdAt: 'desc' }, take: 5 },
+        bedAllocations: {
+          orderBy: { allocatedAt: 'desc' },
+          take: 5,
+          include: {
+            admission: {
+              include: {
+                patient: { include: { user: { select: { fullName: true, phone: true } } } }
+              }
+            }
+          }
+        },
+        fromTransfers: { orderBy: { transferDate: 'desc' }, take: 3 },
+        toTransfers: { orderBy: { transferDate: 'desc' }, take: 3 }
+      }
+    });
+
+    if (!bed) {
+      res.status(404).json({ success: false, message: 'Bed not found.' });
+      return;
+    }
+
+    res.json({ success: true, bed });
+  } catch (error) {
+    console.error('Failed to get bed details:', error);
+    res.status(500).json({ success: false, message: 'Failed to fetch bed details.' });
   }
 });
 

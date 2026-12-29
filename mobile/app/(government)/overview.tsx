@@ -5,6 +5,7 @@ import { useRouter } from 'expo-router';
 import { healthcareApi } from '@/services/api/healthcareApi';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { ActionButton, BadgePill, ErrorBannerCard, HealthcareCard, SkeletonCard, useAppTheme } from '@/components/ui/ThemePrimitives';
+import { WebOnlyNoticeCard } from '@/components/common/WebOnlyNoticeCard';
 import { COLORS } from '@/utils/theme';
 
 export default function GovernmentOverviewScreen() {
@@ -49,6 +50,10 @@ export default function GovernmentOverviewScreen() {
         />
       }
     >
+      <WebOnlyNoticeCard
+        title="Government Command Centre Is Web-Only in Mobile v1"
+        description="District/State command analytics, GIS vulnerability maps, and surveillance exports are maintained on the web portal."
+      />
       <HealthcareCard>
         <View style={styles.headerRow}>
           <View style={{ flex: 1 }}>

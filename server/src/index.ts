@@ -73,14 +73,28 @@ app.use((req, res, next) => {
   next();
 });
 
+const isProductionEnv = process.env.VERCEL === '1' || process.env.NODE_ENV === 'production';
+const productionVercelOrigin = 'https://bharat-healthconnect.vercel.app';
+const currentVercelUrlOrigin = process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL.trim()}` : null;
+
 app.use(cors({
   origin: (origin, cb) => {
     const isLocalOrigin = Boolean(origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin));
-    const isVercelProjectOrigin = Boolean(origin && /^https:\/\/bharat-healthconnect([a-z0-9-]+)?\.vercel\.app$/i.test(origin));
-    if (!origin || allowedOrigins.includes('*') || allowedOrigins.includes(origin) || isLocalOrigin || isVercelProjectOrigin) {
+    const isAllowedVercel = Boolean(
+      origin && (origin === productionVercelOrigin || (currentVercelUrlOrigin && origin === currentVercelUrlOrigin))
+    );
+    if (
+      !origin ||
+      allowedOrigins.includes('*') ||
+      allowedOrigins.includes(origin) ||
+      isAllowedVercel ||
+      (!isProductionEnv && isLocalOrigin)
+    ) {
       cb(null, true);
     } else {
-      cb(new Error('CORS policy rejected untrusted origin.'));
+      const corsErr: any = new Error('CORS policy rejected untrusted origin.');
+      corsErr.status = 403;
+      cb(corsErr);
     }
   },
   credentials: true
@@ -277,10 +291,6 @@ app.use((err: any, _req: express.Request, res: express.Response, _next: express.
     res.setHeader('Retry-After', String(retryAfter));
   }
   res.status(status).json(body);
-});
-
-process.on('unhandledRejection', (reason: any) => {
-  console.error('[Server] Unhandled Promise Rejection:', reason?.message || reason);
 });
 
 // Start Server (only if executed directly outside serverless & test harnesses)

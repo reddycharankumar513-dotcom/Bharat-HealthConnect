@@ -8,11 +8,28 @@ import { Pill, ShoppingCart, History, AlertTriangle, CheckCircle2 } from 'lucide
 export const PharmacyAdminDashboard: React.FC = () => {
   const { authUser } = useApp();
   const [medicines, setMedicines] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const loadInventory = async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const res = await api.get('/pharmacy/inventory');
+      if (res.success && Array.isArray(res.medicines)) {
+        setMedicines(res.medicines);
+      } else {
+        setLoadError(res.message || 'Unable to load pharmacy inventory.');
+      }
+    } catch (err: any) {
+      setLoadError(err?.message || 'Failed to load pharmacy inventory.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    api.get('/pharmacy/inventory').then(res => {
-      if (res.success && res.medicines) setMedicines(res.medicines);
-    });
+    loadInventory();
   }, []);
 
   const totalBatches = medicines.reduce((sum, m) => sum + (m.batches?.length || 0), 0);
@@ -39,6 +56,31 @@ export const PharmacyAdminDashboard: React.FC = () => {
           </Link>
         </div>
       </div>
+
+      {loading && (
+        <div className="p-4 rounded-2xl bg-white border border-slate-200 text-xs font-semibold text-slate-500 animate-pulse">
+          Loading pharmacy inventory and batch metrics...
+        </div>
+      )}
+
+      {loadError && (
+        <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center justify-between gap-3">
+          <span><strong>Error:</strong> {loadError}</span>
+          <button
+            type="button"
+            onClick={loadInventory}
+            className="px-3 py-1.5 rounded-lg bg-rose-600 text-white font-bold text-[11px]"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {!loading && !loadError && medicines.length === 0 && (
+        <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-slate-600 text-xs">
+          No medicines found in this pharmacy inventory yet. Use Inventory &amp; QR Console to add stock.
+        </div>
+      )}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard title="Catalog SKUs" value={medicines.length} subtitle="Registered medicines" icon={<Pill className="w-5 h-5 text-emerald-600" />} iconBgColor="bg-emerald-50" />

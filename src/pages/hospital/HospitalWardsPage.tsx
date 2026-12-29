@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../../services/api';
 import { TiltCard3D } from '../../components/common/TiltCard3D';
+import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { 
   Building2, 
   DoorClosed, 
@@ -159,9 +160,9 @@ export const HospitalWardsPage: React.FC = () => {
     }
   };
 
-  const handleDeleteWard = async (wardId: string) => {
-    if (!confirm('Are you sure you want to delete this ward? This action will check for active admissions first.')) return;
+  const [pendingDeleteWardId, setPendingDeleteWardId] = useState<string | null>(null);
 
+  const handleDeleteWard = async (wardId: string) => {
     try {
       const res = await api.delete(`/beds/wards/${wardId}`);
       if (res.success) {
@@ -269,7 +270,8 @@ export const HospitalWardsPage: React.FC = () => {
                         <span>Add Room</span>
                       </button>
                       <button
-                        onClick={() => handleDeleteWard(ward.id)}
+                        type="button"
+                        onClick={() => setPendingDeleteWardId(ward.id)}
                         className="p-1.5 hover:bg-rose-50 text-slate-400 hover:text-rose-600 rounded-lg"
                         title="Delete Ward"
                       >
@@ -520,6 +522,21 @@ export const HospitalWardsPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={Boolean(pendingDeleteWardId)}
+        onClose={() => setPendingDeleteWardId(null)}
+        onConfirm={() => {
+          if (pendingDeleteWardId) {
+            handleDeleteWard(pendingDeleteWardId);
+            setPendingDeleteWardId(null);
+          }
+        }}
+        title="Delete Hospital Ward"
+        message="Are you sure you want to delete this ward? Active admissions will be checked before removal."
+        confirmText="Delete Ward"
+        isDestructive
+      />
     </div>
   );
 };

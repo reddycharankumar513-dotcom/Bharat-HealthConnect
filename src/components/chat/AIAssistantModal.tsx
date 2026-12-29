@@ -87,6 +87,9 @@ export const AIAssistantModal: React.FC = () => {
           message: text,
           inputMode,
           language,
+          consentHistoryUsed: consentHistory,
+          symptomDuration: duration,
+          severity,
         });
         if (res.success && res.message) {
           if (res.redFlagTriggered) setEmergencyLocked(true);

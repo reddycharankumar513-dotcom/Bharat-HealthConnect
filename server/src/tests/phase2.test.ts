@@ -1222,6 +1222,32 @@ test('Phase-2 Requirements R1, R2, R3, R4 Comprehensive Suite', async (t) => {
       const notifJson: any = await notifRes.json();
       assert.ok(Array.isArray(notifJson.notifications));
 
+      // Mobile push token registration & logout cleanup (zero-PHI preferences)
+      const regPushRes = await fetch(`${baseUrl}/api/notifications/device-token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${patSession.token}` },
+        body: JSON.stringify({ token: 'ExponentPushToken[test-android-device-001]', platform: 'android' }),
+      });
+      assert.equal(regPushRes.status, 200);
+      const regPushJson: any = await regPushRes.json();
+      assert.equal(regPushJson.registered, true);
+      assert.equal(regPushJson.pushEnabled, true);
+
+      const prefGetRes = await fetch(`${baseUrl}/api/notifications/preferences`, {
+        headers: { Authorization: `Bearer ${patSession.token}` },
+      });
+      assert.equal(prefGetRes.status, 200);
+      const prefGetJson: any = await prefGetRes.json();
+      assert.equal(prefGetJson.preferences?.pushEnabled, true);
+
+      const delPushRes = await fetch(`${baseUrl}/api/notifications/device-token`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${patSession.token}` },
+      });
+      assert.equal(delPushRes.status, 200);
+      const delPushJson: any = await delPushRes.json();
+      assert.equal(delPushJson.unregistered, true);
+
       const statsRes = await fetch(`${baseUrl}/api/admin/stats`, {
         headers: { Authorization: `Bearer ${adminSession.token}` },
       });

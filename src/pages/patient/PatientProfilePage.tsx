@@ -28,8 +28,28 @@ export const PatientProfilePage: React.FC = () => {
   const [newDependentAge, setNewDependentAge] = useState(10);
   const [showAddDependent, setShowAddDependent] = useState(false);
 
+  const [validationError, setValidationError] = useState<string | null>(null);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setValidationError(null);
+    if (!formData.name.trim() || formData.name.trim().length < 2) {
+      setValidationError('Full legal name is required.');
+      return;
+    }
+    const phoneDigits = String(formData.phone || '').replace(/\D/g, '');
+    if (phoneDigits.length < 10 || phoneDigits.length > 15) {
+      setValidationError('Please enter a valid 10-to-15 digit phone number.');
+      return;
+    }
+    if (formData.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) {
+      setValidationError('Please enter a valid email address.');
+      return;
+    }
+    if (formData.dob && new Date(formData.dob) > new Date()) {
+      setValidationError('Date of birth cannot be in the future.');
+      return;
+    }
     updatePatientProfile(formData);
   };
 
@@ -78,7 +98,17 @@ export const PatientProfilePage: React.FC = () => {
             </p>
           </div>
         </div>
+        <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+          Demo Local Profile (Browser Storage)
+        </span>
       </div>
+
+      {validationError && (
+        <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>{validationError}</span>
+        </div>
+      )}
 
       <form onSubmit={handleSubmit} className="space-y-6">
         {/* Personal & Contact Details */}

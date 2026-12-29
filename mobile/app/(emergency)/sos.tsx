@@ -2,23 +2,33 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, TextInput, StyleSheet, ScrollView, Linking, Alert } from 'react-native';
 import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
+import { useQuery } from '@tanstack/react-query';
 import { healthcareApi } from '@/services/api/healthcareApi';
 import { useSettingsStore } from '@/stores/useSettingsStore';
+import { useAuthStore } from '@/stores/useAuthStore';
 import { BUNDLED_WHO_ICMR_FIRST_AID } from '@/database/sqlite';
-import { ActionButton, BadgePill, HealthcareCard, useAppTheme } from '@/components/ui/ThemePrimitives';
+import { ActionButton, BadgePill, ErrorBannerCard, HealthcareCard, SkeletonCard, useAppTheme } from '@/components/ui/ThemePrimitives';
 import { COLORS } from '@/utils/theme';
 
-const EMERGENCY_TYPES = ['Cardiac / Chest Pain', 'Road Accident / Trauma', 'Breathing Difficulty', 'Stroke Symptoms', 'Obstetric / Maternal', 'Other'];
+const EMERGENCY_TYPES = [
+  { label: 'Cardiac / Chest Pain', code: 'CARDIAC' },
+  { label: 'Road Accident / Trauma', code: 'TRAUMA_ACCIDENT' },
+  { label: 'Breathing Difficulty', code: 'RESPIRATORY' },
+  { label: 'Stroke Symptoms', code: 'STROKE' },
+  { label: 'Obstetric / Maternal', code: 'OBSTETRIC' },
+  { label: 'Other Emergency', code: 'GENERAL_EMERGENCY' },
+];
 
 export default function EmergencySosScreen() {
   const router = useRouter();
   const theme = useAppTheme();
+  const { user } = useAuthStore();
   const { manualOffline, networkConnected } = useSettingsStore();
   const isOffline = manualOffline || !networkConnected;
 
   const [coords, setCoords] = useState<{ lat: number; lng: number; acc?: number } | null>(null);
   const [manualAddress, setManualAddress] = useState('');
-  const [emergencyType, setEmergencyType] = useState(EMERGENCY_TYPES[0]);
+  const [emergencyType, setEmergencyType] = useState(EMERGENCY_TYPES[0].code);
   const [contactPhone, setContactPhone] = useState('');
   const [loading, setLoading] = useState(false);
   const [activeSosRef, setActiveSosRef] = useState<string | null>(null);
@@ -53,24 +63,37 @@ export default function EmergencySosScreen() {
     return () => clearTimeout(t);
   }, [cancelCountdown]);
 
+  const { data: nearbyRes, isFetching: fetchingNearby, error: nearbyErr, refetch: refetchNearby } = useQuery({
+    queryKey: ['nearby-er', coords?.lat || 17.4156, coords?.lng || 78.4347],
+    queryFn: () => healthcareApi.nearbyEmergency(coords?.lat || 17.4156, coords?.lng || 78.4347),
+    enabled: !isOffline,
+  });
+
   const handleTriggerSos = async () => {
     if (isOffline) {
       Alert.alert(
         'Offline Mode — Calling Recommended',
-        'Live ambulance dispatch requires internet connectivity. Use the native 112 / 108 phone dialer buttons below; GPS coordinates are shown for voice relay.'
+        'Live ambulance dispatch requires internet connectivity. Use the native 112 / 108 phone dialer buttons above; GPS coordinates are shown for voice relay.'
       );
+      return;
+    }
+    if (!coords && !manualAddress.trim()) {
+      Alert.alert('Location Required', 'Wait for GPS lock or enter a street landmark before activating SOS.');
       return;
     }
     setLoading(true);
     try {
       const res: any = await healthcareApi.triggerSos({
-        latitude: coords?.lat,
-        longitude: coords?.lng,
-        accuracyMeters: coords?.acc,
-        manualLocation: manualAddress.trim() || undefined,
+        callerName: user?.fullName || 'Emergency Mobile Caller',
+        callerPhone: contactPhone.trim() || user?.phone || undefined,
+        forSelf: true,
+        pickupAddress: manualAddress.trim() || (coords ? `GPS ${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}` : 'Unknown'),
+        lat: coords?.lat,
+        lng: coords?.lng,
+        gpsAccuracyM: coords?.acc,
+        locationSource: coords ? 'GPS' : 'MANUAL',
         emergencyType,
-        contactPhone: contactPhone.trim() || undefined,
-        isForSelf: true,
+        idempotencyKey: `mob-sos-${Date.now()}`,
       });
       if (res?.success && res?.request) {
         setActiveSosRef(res.request.sosRef || res.request.id);
@@ -89,26 +112,32 @@ export default function EmergencySosScreen() {
   const handleCancelSos = async () => {
     if (!activeSosRef) return;
     try {
-      await healthcareApi.cancelSos(activeSosRef);
+      await healthcareApi.cancelSos(activeSosRef, 'Cancelled by caller via mobile');
       setActiveSosRef(null);
       setSosState(null);
       setCancelCountdown(0);
-      Alert.alert('Cancelled', 'Emergency SOS request cancelled.');
+      Alert.alert('Cancelled', 'Emergency SOS request cancelled cleanly.');
     } catch (err: any) {
-      Alert.alert('Cancel Error', err?.message || 'Unable to cancel.');
+      Alert.alert('Cancel Error', err?.message || 'Unable to cancel SOS.');
     }
   };
 
   const handleRefreshStatus = async () => {
     if (!activeSosRef) return;
-    const tracked: any = await healthcareApi.trackSos(activeSosRef).catch(() => null);
-    if (tracked) setSosState(tracked);
+    try {
+      const tracked: any = await healthcareApi.trackSos(activeSosRef);
+      if (tracked) setSosState(tracked);
+    } catch (err: any) {
+      Alert.alert('Tracking Notice', err?.message || 'Unable to refresh live status.');
+    }
   };
+
+  const nearbyHospitals = nearbyRes?.hospitals || [];
 
   return (
     <ScrollView contentContainerStyle={[styles.container, { backgroundColor: theme.bg }]}>
       <View style={styles.headerRow}>
-        <Text style={[styles.title, { color: COLORS.emergencyRed }]}>Emergency SOS & Dispatch</Text>
+        <Text style={[styles.title, { color: COLORS.emergencyRed }]}>Emergency SOS &amp; Dispatch</Text>
         <BadgePill label={isOffline ? 'OFFLINE SAFETY MODE' : '24x7 PUBLIC ACCESS'} color={COLORS.emergencyRed} />
       </View>
 
@@ -125,11 +154,11 @@ export default function EmergencySosScreen() {
       </HealthcareCard>
 
       <HealthcareCard>
-        <Text style={{ fontWeight: '800', color: theme.text, marginBottom: 6 }}>Location & Patient Emergency Context</Text>
+        <Text style={{ fontWeight: '800', color: theme.text, marginBottom: 6 }}>Location &amp; Patient Emergency Context</Text>
         <Text style={{ color: theme.textMuted, fontSize: 12, marginBottom: 8 }}>
           {coords
             ? `GPS Locked: ${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)} (±${Math.round(coords.acc || 25)}m)`
-            : 'GPS acquiring or unavailable — enter manual address below'}
+            : 'GPS acquiring or unavailable — enter manual landmark below'}
         </Text>
         <ActionButton label="Refresh GPS Coordinates" variant="outline" onPress={captureGps} />
         <TextInput
@@ -143,7 +172,7 @@ export default function EmergencySosScreen() {
           value={contactPhone}
           onChangeText={setContactPhone}
           keyboardType="phone-pad"
-          placeholder="Caller Phone (Optional for callback)"
+          placeholder="Caller Phone (Optional for EMS callback)"
           placeholderTextColor="#94A3B8"
           style={[styles.input, { color: theme.text, borderColor: theme.cardBorder }]}
         />
@@ -151,10 +180,10 @@ export default function EmergencySosScreen() {
         <View style={styles.chipWrap}>
           {EMERGENCY_TYPES.map((et) => (
             <ActionButton
-              key={et}
-              label={et}
-              variant={emergencyType === et ? 'secondary' : 'outline'}
-              onPress={() => setEmergencyType(et)}
+              key={et.code}
+              label={et.label}
+              variant={emergencyType === et.code ? 'secondary' : 'outline'}
+              onPress={() => setEmergencyType(et.code)}
             />
           ))}
         </View>
@@ -171,10 +200,10 @@ export default function EmergencySosScreen() {
         ) : (
           <View style={{ gap: 10, marginTop: 14 }}>
             <Text style={{ color: COLORS.emergencyRed, fontWeight: '800' }}>
-              SOS Reference: {activeSosRef} · Status: {sosState?.request?.status || 'PROVIDERS_ALERTED'}
+              SOS Reference: {activeSosRef} · State: {sosState?.request?.state || sosState?.request?.status || 'PROVIDERS_ALERTED'}
             </Text>
             <Text style={{ color: theme.textMuted, fontSize: 12 }}>
-              Providers alerted (simulated demo EMS until live operator acceptance). Note: An ambulance is only confirmed dispatched once accepted by the operator.
+              Alerted verified nearby ambulances (an ambulance is only confirmed dispatched once an operator accepts). Call 108 for life-threatening delays.
             </Text>
             <ActionButton label="Refresh Live Dispatch Status" variant="secondary" onPress={handleRefreshStatus} />
             <ActionButton
@@ -185,6 +214,31 @@ export default function EmergencySosScreen() {
           </View>
         )}
       </HealthcareCard>
+
+      {!isOffline && (
+        <HealthcareCard>
+          <Text style={{ fontWeight: '800', color: theme.text, marginBottom: 8 }}>
+            Nearby Verified Emergency Hospitals ({nearbyHospitals.length})
+          </Text>
+          {fetchingNearby && nearbyHospitals.length === 0 ? (
+            <SkeletonCard lines={2} />
+          ) : nearbyErr ? (
+            <ErrorBannerCard message={(nearbyErr as any)?.message || 'Unable to load nearby hospitals'} onRetry={() => refetchNearby()} />
+          ) : (
+            nearbyHospitals.slice(0, 3).map((h: any) => (
+              <View key={h.id} style={{ borderWidth: 1, borderColor: theme.cardBorder, borderRadius: 12, padding: 10, marginBottom: 8 }}>
+                <Text style={{ fontWeight: '800', color: theme.text }}>{h.name}</Text>
+                <Text style={{ color: theme.textMuted, fontSize: 12, marginBottom: 6 }}>
+                  {h.city} · {h.distanceKm != null ? `${h.distanceKm.toFixed(1)} km away` : 'ER Verified'}
+                </Text>
+                {!!h.emergencyPhone && (
+                  <ActionButton label={`Call ER: ${h.emergencyPhone}`} variant="outline" onPress={() => Linking.openURL(`tel:${h.emergencyPhone}`)} />
+                )}
+              </View>
+            ))
+          )}
+        </HealthcareCard>
+      )}
 
       <HealthcareCard>
         <Text style={{ fontWeight: '800', color: theme.text, marginBottom: 8 }}>Offline First-Aid Instructions (Bundled Local Pack)</Text>
@@ -206,6 +260,6 @@ const styles = StyleSheet.create({
   container: { flexGrow: 1, padding: 16, paddingTop: 40 },
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
   title: { fontSize: 20, fontWeight: '900' },
-  input: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14, marginBottom: 10 },
+  input: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14, marginBottom: 10, minHeight: 48 },
   chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 },
 });

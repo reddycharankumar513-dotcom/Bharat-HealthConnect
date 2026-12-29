@@ -39,22 +39,33 @@ export const HospitalAdminDashboard: React.FC = () => {
   const [overview, setOverview] = useState<any>(null);
   const [queueStats, setQueueStats] = useState<any>(null);
   const [appointments, setAppointments] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [fullscreenOps, setFullscreenOps] = useState(false);
   const [commandDarkMode, setCommandDarkMode] = useState(false);
 
-  const loadHospitalDashboard = () => {
-    api.get('/hospital/overview').then((res) => {
-      if (res.success) {
-        setHospital(res.hospital);
-        setOverview(res.overview);
+  const loadHospitalDashboard = async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const [ovRes, qRes, aptRes] = await Promise.all([
+        api.get('/hospital/overview'),
+        api.get('/queues/analytics'),
+        api.get('/v1/appointments'),
+      ]);
+      if (ovRes.success) {
+        setHospital(ovRes.hospital);
+        setOverview(ovRes.overview);
+      } else {
+        setLoadError(ovRes.message || 'Unable to load hospital overview.');
       }
-    });
-    api.get('/queues/analytics').then((res) => {
-      if (res.success) setQueueStats(res.analytics);
-    });
-    api.get('/v1/appointments').then((res) => {
-      if (res.success && Array.isArray(res.appointments)) setAppointments(res.appointments);
-    });
+      if (qRes.success) setQueueStats(qRes.analytics);
+      if (aptRes.success && Array.isArray(aptRes.appointments)) setAppointments(aptRes.appointments);
+    } catch (err: any) {
+      setLoadError(err?.message || 'Failed to reach hospital dashboard APIs.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -91,6 +102,25 @@ export const HospitalAdminDashboard: React.FC = () => {
             : 'space-y-6 pb-12'
       }`}
     >
+      {loading && (
+        <div className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101C26] text-xs font-semibold text-slate-500 animate-pulse">
+          Loading hospital operations, queues, and appointments...
+        </div>
+      )}
+
+      {loadError && (
+        <div className="p-4 rounded-2xl border border-rose-200 bg-rose-50 text-rose-800 text-xs flex items-center justify-between gap-3">
+          <span><strong>Error:</strong> {loadError}</span>
+          <button
+            type="button"
+            onClick={loadHospitalDashboard}
+            className="px-3 py-1.5 rounded-lg bg-rose-600 text-white font-bold text-[11px]"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* Top Clinical Governance Bar (Reference Image 2 clean style + Optional Ref 1 Command Mode) */}
       <div className={`rounded-2xl border p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${cardCls}`}>
         <div className="space-y-1 min-w-0">

@@ -7,20 +7,33 @@ import { HeartPulse, BedDouble, Sparkles, Activity, Users, CheckCircle2, Plus } 
 
 export const NurseDashboard: React.FC = () => {
   const { authUser, showToast } = useApp();
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [bedStats, setBedStats] = useState<any>(null);
   const [admissions, setAdmissions] = useState<any[]>([]);
   const [tasks, setTasks] = useState<any[]>([]);
   const [taskForm, setTaskForm] = useState({ patientName: '', bedNumber: '', title: '', category: 'VITALS', bp: '120/80', spo2: '98%' });
 
   const loadData = async () => {
-    const [bRes, aRes, tRes] = await Promise.all([
-      api.get('/beds/analytics'),
-      api.get('/beds/admissions?status=ADMITTED'),
-      api.get('/hospital/nurse-tasks')
-    ]);
-    if (bRes.success) setBedStats(bRes.analytics);
-    if (aRes.success) setAdmissions(aRes.admissions || []);
-    if (tRes.success) setTasks(tRes.tasks || []);
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const [bRes, aRes, tRes] = await Promise.all([
+        api.get('/beds/analytics'),
+        api.get('/beds/admissions?status=ADMITTED'),
+        api.get('/hospital/nurse-tasks')
+      ]);
+      if (bRes.success) setBedStats(bRes.analytics);
+      if (aRes.success) setAdmissions(aRes.admissions || []);
+      if (tRes.success) setTasks(tRes.tasks || []);
+      if (!bRes.success && !aRes.success && !tRes.success) {
+        setLoadError(bRes.message || aRes.message || tRes.message || 'Unable to load nursing station data.');
+      }
+    } catch (err: any) {
+      setLoadError(err?.message || 'Failed to load nursing station data.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -60,7 +73,7 @@ export const NurseDashboard: React.FC = () => {
           </span>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Nursing Station & Care Hub</h1>
           <p className="text-xs text-slate-300">
-            {authUser?.fullName || 'Nursing Officer'} &bull; Active inpatient monitoring, vitals documentation & ward tasks
+            {authUser?.fullName || 'Nursing Officer'} &bull; Active inpatient monitoring, vitals documentation &amp; ward tasks
           </p>
         </div>
 
@@ -69,6 +82,18 @@ export const NurseDashboard: React.FC = () => {
           <span>ICU Telemetry Hub</span>
         </Link>
       </div>
+
+      {loading && (
+        <div className="p-3 rounded-2xl bg-white border border-slate-200 text-xs text-slate-500 animate-pulse">
+          Loading ward occupancy, inpatient admissions, and nursing tasks...
+        </div>
+      )}
+      {loadError && (
+        <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center justify-between">
+          <span>{loadError}</span>
+          <button type="button" onClick={loadData} className="px-3 py-1 rounded-lg bg-rose-600 text-white font-bold">Retry</button>
+        </div>
+      )}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard title="Admitted Patients" value={admissions.length} subtitle="Under ward care" icon={<Users className="w-5 h-5 text-pink-600" />} iconBgColor="bg-pink-50" />

@@ -40,9 +40,14 @@ export const HospitalDiscoveryPage: React.FC = () => {
       {/* Header & Compact Filters */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-teal-700 dark:text-[#22D3EE]">
-            Map-First Healthcare Discovery (40% Search / 60% Interactive Map)
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-teal-700 dark:text-[#22D3EE]">
+              Map-First Healthcare Discovery (40% Search / 60% Interactive Map)
+            </span>
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+              Demo Directory Catalog
+            </span>
+          </div>
           <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#080F20] dark:text-white tracking-tight flex items-center gap-2 mt-1">
             <Building2 className="w-6 h-6 text-[#0D9488]" />
             <span>{t('hospitalDiscoveryTitle', language)}</span>

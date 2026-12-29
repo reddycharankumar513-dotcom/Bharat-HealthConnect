@@ -93,8 +93,8 @@ export const LightweightEmergencyMap: React.FC<MapProps> = ({
         </div>
       </div>
 
-      {/* Optional Google Maps Embed when VITE_GOOGLE_MAPS_API_KEY is supplied */}
-      {googleMapsKey && pickupLat != null && pickupLng != null ? (
+      {/* Optional Google Maps Embed when explicitly enabled via VITE_GOOGLE_MAPS_EMBED_ENABLED */}
+      {googleMapsKey && import.meta.env.VITE_GOOGLE_MAPS_EMBED_ENABLED === 'true' && pickupLat != null && pickupLng != null ? (
         <iframe
           title="Google Maps Emergency View"
           className="w-full h-56 border-0"

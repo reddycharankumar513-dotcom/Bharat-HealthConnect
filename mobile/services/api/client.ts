@@ -1,9 +1,12 @@
 import * as SecureStore from 'expo-secure-store';
+import * as FileSystem from 'expo-file-system';
 import Constants from 'expo-constants';
 
 const TOKEN_KEY = 'bhc_mobile_jwt_token';
 const USER_KEY = 'bhc_mobile_session_user';
 const BIOMETRIC_KEY = 'bhc_mobile_biometric_enabled';
+const SOS_TOKEN_KEY_PREFIX = 'bhc_mobile_sos_tok_';
+const memorySosTokens = new Map<string, string>();
 
 const extra = (Constants.expoConfig?.extra || {}) as Record<string, string>;
 
@@ -91,6 +94,32 @@ export async function getBiometricLockPreference(): Promise<boolean> {
   }
 }
 
+export async function saveSecureSosToken(sosRef: string, token: string): Promise<void> {
+  memorySosTokens.set(sosRef, token);
+  try {
+    await SecureStore.setItemAsync(`${SOS_TOKEN_KEY_PREFIX}${sosRef}`, token);
+  } catch {}
+}
+
+export async function getSecureSosToken(sosRef: string): Promise<string | null> {
+  const mem = memorySosTokens.get(sosRef);
+  if (mem) return mem;
+  try {
+    const val = await SecureStore.getItemAsync(`${SOS_TOKEN_KEY_PREFIX}${sosRef}`);
+    if (val) memorySosTokens.set(sosRef, val);
+    return val;
+  } catch {
+    return null;
+  }
+}
+
+export async function clearSecureSosToken(sosRef: string): Promise<void> {
+  memorySosTokens.delete(sosRef);
+  try {
+    await SecureStore.deleteItemAsync(`${SOS_TOKEN_KEY_PREFIX}${sosRef}`);
+  } catch {}
+}
+
 export class ApiClientError extends Error {
   status: number;
   code?: string;
@@ -113,7 +142,7 @@ async function executeFetchOnce<T = any>(
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
   body?: Record<string, unknown> | FormData,
-  opts: { timeoutMs?: number; skipAuth?: boolean } = {}
+  opts: { timeoutMs?: number; skipAuth?: boolean; headers?: Record<string, string> } = {}
 ): Promise<T> {
   if (isOfflineOverride) {
     throw new ApiClientError('Device is in manual or detected Offline Mode.', 0, 'OFFLINE_MODE');
@@ -122,6 +151,7 @@ async function executeFetchOnce<T = any>(
   const url = path.startsWith('http') ? path : `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`;
   const headers: Record<string, string> = {
     Accept: 'application/json',
+    ...(opts.headers || {}),
   };
 
   if (!opts.skipAuth) {
@@ -208,10 +238,11 @@ async function request<T = any>(
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
   body?: Record<string, unknown> | FormData,
-  opts: { timeoutMs?: number; skipAuth?: boolean; maxRetries?: number } = {}
+  opts: { timeoutMs?: number; skipAuth?: boolean; maxRetries?: number; headers?: Record<string, string> } = {}
 ): Promise<T> {
   if (method === 'GET') {
-    const dedupKey = `${opts.skipAuth ? 'pub' : 'auth'}:${path}`;
+    const hdrSuffix = opts.headers ? JSON.stringify(opts.headers) : '';
+    const dedupKey = `${opts.skipAuth ? 'pub' : 'auth'}:${path}:${hdrSuffix}`;
     const existing = inFlightGetRequests.get(dedupKey);
     if (existing) return existing;
 
@@ -241,9 +272,42 @@ async function request<T = any>(
 }
 
 export const mobileApi = {
-  get: <T = any>(path: string, opts?: { timeoutMs?: number; skipAuth?: boolean }) => request<T>('GET', path, undefined, opts),
-  post: <T = any>(path: string, body?: any, opts?: { timeoutMs?: number; skipAuth?: boolean }) => request<T>('POST', path, body, opts),
-  put: <T = any>(path: string, body?: any, opts?: { timeoutMs?: number; skipAuth?: boolean }) => request<T>('PUT', path, body, opts),
-  patch: <T = any>(path: string, body?: any, opts?: { timeoutMs?: number; skipAuth?: boolean }) => request<T>('PATCH', path, body, opts),
-  del: <T = any>(path: string, opts?: { timeoutMs?: number; skipAuth?: boolean }) => request<T>('DELETE', path, undefined, opts),
+  get: <T = any>(path: string, opts?: { timeoutMs?: number; skipAuth?: boolean; headers?: Record<string, string> }) =>
+    request<T>('GET', path, undefined, opts),
+  post: <T = any>(path: string, body?: any, opts?: { timeoutMs?: number; skipAuth?: boolean; headers?: Record<string, string> }) =>
+    request<T>('POST', path, body, opts),
+  put: <T = any>(path: string, body?: any, opts?: { timeoutMs?: number; skipAuth?: boolean; headers?: Record<string, string> }) =>
+    request<T>('PUT', path, body, opts),
+  patch: <T = any>(path: string, body?: any, opts?: { timeoutMs?: number; skipAuth?: boolean; headers?: Record<string, string> }) =>
+    request<T>('PATCH', path, body, opts),
+  del: <T = any>(path: string, opts?: { timeoutMs?: number; skipAuth?: boolean; headers?: Record<string, string> }) =>
+    request<T>('DELETE', path, undefined, opts),
 };
+
+export async function downloadAuthenticatedPdf(apiPath: string, filename: string): Promise<string> {
+  if (isOfflineOverride) {
+    throw new ApiClientError('Cannot download PDF while offline.', 0, 'OFFLINE_MODE');
+  }
+  const token = await getSecureToken();
+  if (!token) {
+    throw new ApiClientError('Authentication required to download protected medical PDFs.', 401, 'UNAUTHORIZED');
+  }
+  const url = apiPath.startsWith('http') ? apiPath : `${API_BASE_URL}${apiPath.startsWith('/') ? apiPath : `/${apiPath}`}`;
+  const dir = FileSystem.cacheDirectory || FileSystem.documentDirectory;
+  if (!dir) {
+    throw new ApiClientError('Local file cache unavailable.', 500, 'STORAGE_UNAVAILABLE');
+  }
+  const safeName = filename.replace(/[^A-Za-z0-9_.-]/g, '_');
+  const targetUri = `${dir}${safeName}`;
+  const res = await FileSystem.downloadAsync(url, targetUri, {
+    headers: { Authorization: `Bearer ${token}`, Accept: 'application/pdf' },
+  });
+  if (res.status !== 200) {
+    await FileSystem.deleteAsync(targetUri, { idempotent: true }).catch(() => {});
+    if (res.status === 403) {
+      throw new ApiClientError('Access Forbidden (HTTP 403): You are not authorized to download this document.', 403, 'FORBIDDEN');
+    }
+    throw new ApiClientError(`PDF download failed (HTTP ${res.status}).`, res.status, 'PDF_DOWNLOAD_ERROR');
+  }
+  return res.uri;
+}

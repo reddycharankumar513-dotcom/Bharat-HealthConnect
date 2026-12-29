@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, fireEvent } from '@testing-library/react-native';
+import { render, fireEvent, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import LoginScreen from '@/app/(auth)/login';
 import OnboardingScreen from '@/app/onboarding';
@@ -29,8 +29,9 @@ describe('Core Mobile Screens Rendering & Accessibility Interactions', () => {
     expect(getByText(/Step 2 of 5/i)).toBeTruthy();
   });
 
-  test('EmergencySosScreen renders 112/108 dialers & offline first-aid without login', () => {
+  test('EmergencySosScreen renders 112/108 dialers & offline first-aid without login', async () => {
     const { getByText } = wrap(<EmergencySosScreen />);
+    await waitFor(() => expect(getByText(/GPS Locked/i)).toBeTruthy());
     expect(getByText(/Call 112/i)).toBeTruthy();
     expect(getByText(/Call 108/i)).toBeTruthy();
     expect(getByText(/Offline First-Aid Instructions/i)).toBeTruthy();

@@ -77,6 +77,7 @@ export interface OrchestratorRequest {
   rawReportText?: string;
   imageId?: string;
   idempotencyKey?: string;
+  consentHistoryUsed?: boolean;
 }
 
 export async function orchestrateUserRequest(req: OrchestratorRequest, onProgress?: (event: any) => void) {
@@ -373,14 +374,15 @@ export async function orchestrateUserRequest(req: OrchestratorRequest, onProgres
         agentId: 'AGENT_SYMPTOM_ASSESSMENT',
         stepName: 'SYMPTOM_ASSESSMENT',
         run: async (ctx) => {
-          const prof = await SecureTools.getPatientProfile(ctx);
-          const rec = await SecureTools.getAuthorizedMedicalRecords(ctx);
+          const allowPhr = req.consentHistoryUsed !== false;
+          const prof = allowPhr ? await SecureTools.getPatientProfile(ctx) : { success: false, consentVerified: false, data: null };
+          const rec = allowPhr ? await SecureTools.getAuthorizedMedicalRecords(ctx) : { success: false, consentVerified: false, data: [] };
           const contextNote = prof.consentVerified && prof.data ? `Age/Profile context verified (${prof.data.gender || 'N/A'}, Blood ${prof.data.bloodGroup || 'N/A'}). ` : '';
           const recNote = rec.consentVerified && (rec.data?.length || 0) > 0 ? `${rec.data!.length} consented PHR items referenced. ` : '';
           return {
             dataSource: contextNote ? 'LIVE_PLATFORM_DATA' : 'GENERAL_CLINICAL_GUIDANCE',
             summary: `${contextNote}${recNote}Differential considerations depend on symptom duration, vital signs, and physical exam (uncertain without clinician exam). Never self-prescribe antibiotics or modify chronic doses.`,
-            structuredOutput: { consentUsed: prof.consentVerified, recommendClinicianVisit: true },
+            structuredOutput: { consentUsed: allowPhr && prof.consentVerified, recommendClinicianVisit: true },
             followUps: ['How many days have symptoms lasted?', 'What is your current temperature or BP reading?'],
           };
         },

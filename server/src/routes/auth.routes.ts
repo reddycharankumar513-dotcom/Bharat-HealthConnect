@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { db, sendRouteError } from '../db.js';
 import { authenticateToken, AuthenticatedRequest } from '../middleware/auth.js';
+import { getJwtSecret } from '../config/env.js';
 import { getFirebaseAuth, isFirebaseAdminConfigured } from '../services/firebaseAdmin.js';
 import { generateUniqueId } from '../services/uniqueIdService.js';
 import {
@@ -14,7 +15,6 @@ import {
 } from '../config/rbac.js';
 
 const router = Router();
-const JWT_SECRET = process.env.JWT_SECRET || 'bharat_healthconnect_secure_jwt_token_secret_2026_innovation';
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
 
 async function loadRoleOrgContext(user: Record<string, any>) {
@@ -30,13 +30,13 @@ async function loadRoleOrgContext(user: Record<string, any>) {
       ? db.organization.findUnique({ where: { id: user.organizationId } })
       : Promise.resolve(null),
     roleSet.has('DOCTOR') ? db.doctorProfile.findUnique({ where: { userId: user.id } }) : Promise.resolve(null),
-    ['HOSPITAL_ADMIN', 'RECEPTIONIST', 'NURSE', 'HOSPITAL_STAFF'].some((r) => roleSet.has(r))
+    ['HOSPITAL_ADMIN', 'HOSPITAL_RECEPTIONIST', 'RECEPTIONIST', 'NURSE', 'HOSPITAL_STAFF'].some((r) => roleSet.has(r))
       ? db.hospitalStaff.findUnique({ where: { userId: user.id } })
       : Promise.resolve(null),
     ['PHARMACIST', 'PHARMACY_ADMIN'].some((r) => roleSet.has(r))
       ? db.pharmacistProfile.findUnique({ where: { userId: user.id } })
       : Promise.resolve(null),
-    ['LAB_ADMIN', 'LAB_TECH'].some((r) => roleSet.has(r))
+    ['LAB_ADMIN', 'LAB_STAFF', 'LAB_TECH'].some((r) => roleSet.has(r))
       ? db.laboratoryStaff.findUnique({ where: { userId: user.id } })
       : Promise.resolve(null),
     roleSet.has('SUPPLIER') ? db.supplier.findUnique({ where: { userId: user.id } }) : Promise.resolve(null)
@@ -123,7 +123,7 @@ router.post('/login', async (req, res): Promise<void> => {
     // Generate JWT with session id
     const token = jwt.sign(
       { id: user.id, sid: tokenId, email: user.email, role: user.role, fullName: user.fullName },
-      JWT_SECRET,
+      getJwtSecret(),
       { expiresIn: (rememberMe ? '30d' : JWT_EXPIRES_IN) as any }
     );
 
@@ -217,6 +217,14 @@ router.post('/firebase-session', async (req, res): Promise<void> => {
     if (!user) {
       if (!emailClean) {
         res.status(400).json({ success: false, message: 'Verified email is required to provision user profile.' });
+        return;
+      }
+      if (decoded.email_verified === false && !process.env.FIREBASE_AUTH_EMULATOR_HOST) {
+        res.status(403).json({
+          success: false,
+          code: 'EMAIL_NOT_VERIFIED',
+          message: 'Please verify your email address before signing in with Firebase.',
+        });
         return;
       }
       const patientCode = await generateUniqueId('PATIENT');
@@ -480,7 +488,7 @@ router.post('/register', async (req, res): Promise<void> => {
 
     const token = jwt.sign(
       { id: newUser.id, sid: tokenId, email: newUser.email, role: newUser.role, fullName: newUser.fullName },
-      JWT_SECRET,
+      getJwtSecret(),
       { expiresIn: JWT_EXPIRES_IN as any }
     );
 

@@ -15,10 +15,11 @@ import {
 } from 'lucide-react';
 
 export const AdminProviderVerificationPage: React.FC = () => {
-  const { verificationRequests, updateVerificationStatus, showToast } = useApp();
+  const { verificationRequests, updateVerificationStatus } = useApp();
 
   const [filterType, setFilterType] = useState<string>('All');
   const [searchTerm, setSearchTerm] = useState('');
+  const [previewCredential, setPreviewCredential] = useState<{ providerName: string; regNumber: string; licenseNumber: string; docName: string } | null>(null);
 
   const filtered = verificationRequests.filter(req => {
     const matchesSearch = req.providerName.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -32,14 +33,19 @@ export const AdminProviderVerificationPage: React.FC = () => {
 
   return (
     <div className="space-y-6 pb-12">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
-          <FileCheck2 className="w-6 h-6 text-teal-600" />
-          Provider Licensing Verification & Empanelment Queue
-        </h1>
-        <p className="text-xs text-slate-500 mt-1">
-          Review medical degrees, state medical council licenses, NABH certificates, and drug retail permits
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
+            <FileCheck2 className="w-6 h-6 text-teal-600" />
+            Provider Licensing Verification &amp; Empanelment Queue
+          </h1>
+          <p className="text-xs text-slate-500 mt-1">
+            Review medical degrees, state medical council licenses, NABH certificates, and drug retail permits
+          </p>
+        </div>
+        <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+          Demo Local Sandbox Queue
+        </span>
       </div>
 
       {/* Filter and Search Bar */}
@@ -115,7 +121,14 @@ export const AdminProviderVerificationPage: React.FC = () => {
                     <button
                       key={idx}
                       type="button"
-                      onClick={() => showToast(`Opening demo document preview: ${doc}`, 'info')}
+                      onClick={() =>
+                        setPreviewCredential({
+                          providerName: req.providerName,
+                          regNumber: req.regNumber,
+                          licenseNumber: req.licenseNumber,
+                          docName: doc,
+                        })
+                      }
                       className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 hover:bg-purple-50 hover:text-purple-700 text-slate-600 text-xs rounded-lg transition-colors"
                     >
                       <FileText className="w-3.5 h-3.5 text-slate-400" />
@@ -154,6 +167,35 @@ export const AdminProviderVerificationPage: React.FC = () => {
           </div>
         ))}
       </div>
+
+      {previewCredential && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl border border-slate-200 max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <FileText className="w-4 h-4 text-teal-600" />
+                <span>Credential Document Metadata (Sandbox)</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setPreviewCredential(null)}
+                className="text-xs font-bold text-slate-500 hover:text-slate-800"
+              >
+                Close
+              </button>
+            </div>
+            <div className="space-y-2 text-xs text-slate-700 bg-slate-50 p-4 rounded-2xl border border-slate-200">
+              <div><strong>Provider:</strong> {previewCredential.providerName}</div>
+              <div><strong>Document:</strong> {previewCredential.docName}</div>
+              <div><strong>Registration No:</strong> {previewCredential.regNumber}</div>
+              <div><strong>License No:</strong> {previewCredential.licenseNumber}</div>
+              <p className="text-[11px] text-amber-700 pt-1">
+                Note: Submitted credential documents in this sandbox queue represent synthetic demonstration metadata.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

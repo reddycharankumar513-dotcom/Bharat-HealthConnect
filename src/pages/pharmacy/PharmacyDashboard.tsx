@@ -32,7 +32,18 @@ export const PharmacyDashboard: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState('All');
-  const [posCart, setPosCart] = useState<Array<{ id: string; batchId?: string; name: string; unitPrice: number; qty: number; maxQty: number; isExpired: boolean }>>([]);
+  const [posCart, setPosCart] = useState<Array<{ id: string; batchId?: string; name: string; unitPrice: number; qty: number; maxQty: number; isExpired: boolean }>>(() => {
+    try {
+      const saved = localStorage.getItem('bhc_pharmacy_pos_draft');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // Ignore malformed draft storage
+    }
+    return [];
+  });
   const [discountPct, setDiscountPct] = useState(0);
   const [paymentMode, setPaymentMode] = useState<'CASH' | 'UPI' | 'CARD'>('CASH');
   const [customerName, setCustomerName] = useState('');
@@ -546,7 +557,19 @@ export const PharmacyDashboard: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={() => showToast('Draft counter bill saved locally.', 'info')}
+                onClick={() => {
+                  try {
+                    if (posCart.length === 0) {
+                      localStorage.removeItem('bhc_pharmacy_pos_draft');
+                      showToast('Cleared saved POS draft.', 'info');
+                    } else {
+                      localStorage.setItem('bhc_pharmacy_pos_draft', JSON.stringify(posCart));
+                      showToast(`Saved draft counter bill (${posCart.length} item${posCart.length === 1 ? '' : 's'}).`, 'success');
+                    }
+                  } catch {
+                    showToast('Unable to access browser storage for POS draft.', 'error');
+                  }
+                }}
                 className="px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 font-bold"
               >
                 Save Draft

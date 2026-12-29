@@ -5,6 +5,7 @@ import { useRouter } from 'expo-router';
 import { healthcareApi } from '@/services/api/healthcareApi';
 import { WORKSPACES_28 } from '@/types';
 import { ActionButton, BadgePill, HealthcareCard, useAppTheme } from '@/components/ui/ThemePrimitives';
+import { WebOnlyNoticeCard } from '@/components/common/WebOnlyNoticeCard';
 import { COLORS } from '@/utils/theme';
 
 export default function CentralAdminDashboardScreen() {
@@ -29,6 +30,10 @@ export default function CentralAdminDashboardScreen() {
       contentContainerStyle={{ padding: 16 }}
       refreshControl={<RefreshControl refreshing={isFetching} onRefresh={() => refetch()} />}
     >
+      <WebOnlyNoticeCard
+        title="Central Administration Is Web-Only in Mobile v1"
+        description="Use the Bharat HealthConnect desktop web portal for multi-tenant governance, provider approvals, and audit log exports."
+      />
       <HealthcareCard>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <Text style={{ fontWeight: '900', fontSize: 18, color: theme.text }}>Central Platform Governance</Text>

@@ -26,7 +26,7 @@ service firebase.storage {
       allow read: if isAuthenticated() && (
         request.auth.token.laboratoryId == orgId ||
         (role() == 'PATIENT' && resource.metadata.patientUid == request.auth.uid) ||
-        (role() == 'DOCTOR' && resource.metadata.consentGranted == 'true')
+        (role() == 'DOCTOR' && resource.metadata.consentGranted == 'true' && resource.metadata.consentedDoctorUid == request.auth.uid)
       );
       allow write: if isAuthenticated() &&
         role() in ['LAB_ADMIN', 'LAB_STAFF'] &&
@@ -38,19 +38,23 @@ service firebase.storage {
     match /prescriptions/{patientUid}/{fileName} {
       allow read: if isAuthenticated() && (
         request.auth.uid == patientUid ||
-        role() in ['DOCTOR', 'PHARMACIST', 'PHARMACY_ADMIN']
+        (role() in ['DOCTOR', 'PHARMACIST', 'PHARMACY_ADMIN'] && resource.metadata.authorizedUid == request.auth.uid)
       );
       allow write: if isAuthenticated() &&
         (request.auth.uid == patientUid || role() == 'DOCTOR') &&
-        request.resource.size < 10 * 1024 * 1024;
+        request.resource.size < 10 * 1024 * 1024 &&
+        request.resource.contentType == 'application/pdf';
     }
 
     match /insurance-docs/{patientUid}/{fileName} {
       allow read: if isAuthenticated() && (
         request.auth.uid == patientUid ||
-        role() in ['INSURANCE_ADMIN', 'HOSPITAL_ADMIN']
+        (role() in ['INSURANCE_ADMIN', 'HOSPITAL_ADMIN'] && resource.metadata.consentGranted == 'true')
       );
-      allow write: if isAuthenticated() && request.auth.uid == patientUid && request.resource.size < 10 * 1024 * 1024;
+      allow write: if isAuthenticated() &&
+        request.auth.uid == patientUid &&
+        request.resource.size < 10 * 1024 * 1024 &&
+        request.resource.contentType.matches('(application/pdf|image/(jpeg|png|webp))');
     }
 
     // Deny everything else explicitly
